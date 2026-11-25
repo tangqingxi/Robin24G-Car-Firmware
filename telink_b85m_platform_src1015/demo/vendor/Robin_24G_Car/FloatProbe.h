@@ -78,6 +78,18 @@ typedef struct __attribute__((aligned(4))) {
 	u32 replace_conv_max_ticks;
 	u32 fixed_mul_ticks;
 	u32 fixed_div_ticks;
+	u32 bench_mul_count;
+	u32 bench_mul_sum_ticks;
+	u32 bench_mul_max_ticks;
+	u32 bench_div_count;
+	u32 bench_div_sum_ticks;
+	u32 bench_div_max_ticks;
+	u32 bench_i2f_count;
+	u32 bench_i2f_sum_ticks;
+	u32 bench_i2f_max_ticks;
+	u32 bench_f2i_count;
+	u32 bench_f2i_sum_ticks;
+	u32 bench_f2i_max_ticks;
 } FloatProbeResult;
 
 extern volatile FloatProbeResult g_float_probe;

@@ -12,6 +12,9 @@ static const float s_acc_coeff[3] = {
 static const float s_acc_off[3] = { -3.0f, -8.0f, -29.0f };
 static const float s_gyro_coeff = 279.0f / 262144.0f;
 static const float s_gyro_bias_q6[3] = { -93.0f, -232.0f, -381.0f };
+static const float s_gyro_bias_lsb[3] = {
+	-93.0f / 64.0f, -232.0f / 64.0f, -381.0f / 64.0f
+};
 static const float s_mps2_to_mg = 1000.0f / 9.80665f;
 static const float s_inv_clock = 1.0f / 24000000.0f;
 
@@ -54,9 +57,10 @@ void ImuFloatReplace_Run(ImuSample *sample)
 	u32 t0;
 	u32 t_acc;
 	u32 t_gyro;
-	u32 t_alpha = 0;
-	u32 t_lpf;
-	u32 t_conv;
+	u32 t_lpf0;
+	u32 t_lpf1;
+	u32 t_conv0;
+	u32 t_conv1;
 	u32 elapsed;
 	u32 i;
 
@@ -81,9 +85,7 @@ void ImuFloatReplace_Run(ImuSample *sample)
 	gyro_frd[1] = -(float)sample->raw_gyro[1];
 	gyro_frd[2] = -(float)sample->raw_gyro[2];
 	for (i = 0; i < 3; i++) {
-		float bias_lsb = s_gyro_bias_q6[i] / 64.0f;
-
-		rad_s[i] = (gyro_frd[i] - bias_lsb) * s_gyro_coeff;
+		rad_s[i] = (gyro_frd[i] - s_gyro_bias_lsb[i]) * s_gyro_coeff;
 		g_float_probe.replace_gyro_rad_s[i] = rad_s[i];
 	}
 	t_gyro = clock_time();
@@ -91,14 +93,19 @@ void ImuFloatReplace_Run(ImuSample *sample)
 				 &g_float_probe.replace_gyro_cal_max_ticks, t_gyro - t_acc);
 
 	if (!s_lpf_ok) {
+		t_lpf0 = clock_time();
 		s_lpf[0] = mps2[0];
 		s_lpf[1] = mps2[1];
 		s_lpf[2] = mps2[2];
 		s_lpf_ok = 1;
+		t_lpf1 = clock_time();
 	} else if (sample->dt_ticks > (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
 		// 超过 100 ms 保持上一拍滤波值。
+		t_lpf0 = clock_time();
+		t_lpf1 = clock_time();
 	} else if (dt_s > 0.0f) {
 		u32 t_alpha0;
+		u32 t_alpha1;
 
 		if (dt_us + 50 < s_alpha_dt_us || dt_us > s_alpha_dt_us + 50) {
 			float tau = (float)C_ACC_LPF_TAU_US * 0.000001f;
@@ -107,23 +114,24 @@ void ImuFloatReplace_Run(ImuSample *sample)
 			t_alpha0 = clock_time();
 			s_alpha = dt / (tau + dt);
 			s_alpha_dt_us = dt_us;
-			t_alpha = clock_time();
+			t_alpha1 = clock_time();
 			record_ticks(&g_float_probe.replace_alpha_sum_ticks,
 						 &g_float_probe.replace_alpha_max_ticks,
-						 t_alpha - t_alpha0);
+						 t_alpha1 - t_alpha0);
 		}
-		t_lpf = clock_time();
+		t_lpf0 = clock_time();
 		for (i = 0; i < 3; i++) {
 			s_lpf[i] += s_alpha * (mps2[i] - s_lpf[i]);
 		}
-		t_lpf = clock_time();
-		record_ticks(&g_float_probe.replace_lpf_sum_ticks,
-					 &g_float_probe.replace_lpf_max_ticks,
-					 t_lpf - (t_alpha ? t_alpha : t_gyro));
+		t_lpf1 = clock_time();
 	} else {
-		t_lpf = clock_time();
+		t_lpf0 = clock_time();
+		t_lpf1 = clock_time();
 	}
+	record_ticks(&g_float_probe.replace_lpf_sum_ticks,
+				 &g_float_probe.replace_lpf_max_ticks, t_lpf1 - t_lpf0);
 
+	t_conv0 = clock_time();
 	for (i = 0; i < 3; i++) {
 		g_float_probe.replace_lpf_mps2[i] = s_lpf[i];
 		sample->acc_mg[i] = float_to_s32(s_lpf[i] * s_mps2_to_mg);
@@ -132,9 +140,9 @@ void ImuFloatReplace_Run(ImuSample *sample)
 		g_float_probe.replace_gyro_q10[i] = sample->gyro_q10[i];
 	}
 	g_float_probe.replace_dt_s = dt_s;
-	t_conv = clock_time();
+	t_conv1 = clock_time();
 	record_ticks(&g_float_probe.replace_conv_sum_ticks,
-				 &g_float_probe.replace_conv_max_ticks, t_conv - t_lpf);
+				 &g_float_probe.replace_conv_max_ticks, t_conv1 - t_conv0);
 
 	elapsed = (u32)(clock_time() - t0);
 	g_float_probe.replace_count++;

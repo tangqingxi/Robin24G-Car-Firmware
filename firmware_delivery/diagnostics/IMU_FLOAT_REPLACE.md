@@ -7,8 +7,8 @@ firmware_delivery\diagnostics\Robin_24G_Car_imu_float_replace.bin
 ```
 
 ```text
-30724 字节
-SHA256 57BD0211C7D66F890FD24A517AD02F9A5D86AD39F0A1209615A59DBA7A20A873
+31156 字节
+SHA256 E203353EEC2CE3D53D418FE225B45E22667A5DAEE9AB1ED1A210D4C123A879DF
 烧录地址 0x4000
 ```
 
@@ -44,12 +44,12 @@ ImuMeasure_ReadRaw
 ## BDT 读取
 
 ```text
-Address: 0x841924
-Length:  0x00000190
-mem 0x841924 0x190
+Address: 0x841938
+Length:  0x000001C0
+mem 0x841938 0x1C0
 ```
 
-长度 400 字节。先确认：
+长度 448 字节。先确认：
 
 ```text
 magic == 0x464C4F54
@@ -82,6 +82,18 @@ mul64_pass = 1
 | `+0x184` | `replace_conv_max_ticks` | 转回 mg/Q10 最大 |
 | `+0x188` | `fixed_mul_ticks` | 固定向量 float 乘法耗时 |
 | `+0x18C` | `fixed_div_ticks` | 固定向量 float 除法耗时 |
+| `+0x190` | `bench_mul_count` | float 乘法次数 |
+| `+0x194` | `bench_mul_sum_ticks` | float 乘法累计 |
+| `+0x198` | `bench_mul_max_ticks` | float 乘法最大 |
+| `+0x19C` | `bench_div_count` | float 除法次数 |
+| `+0x1A0` | `bench_div_sum_ticks` | float 除法累计 |
+| `+0x1A4` | `bench_div_max_ticks` | float 除法最大 |
+| `+0x1A8` | `bench_i2f_count` | int→float 次数 |
+| `+0x1AC` | `bench_i2f_sum_ticks` | int→float 累计 |
+| `+0x1B0` | `bench_i2f_max_ticks` | int→float 最大 |
+| `+0x1B4` | `bench_f2i_count` | float→int 次数 |
+| `+0x1B8` | `bench_f2i_sum_ticks` | float→int 累计 |
+| `+0x1BC` | `bench_f2i_max_ticks` | float→int 最大 |
 | `+0x48` | `ctrl_max_ticks` | 整拍最大耗时 |
 | `+0x4C` | `remain_min_ticks` | PWM 写完最小剩余 |
 | `+0x50` | `missed_ticks` | 累计漏拍 |

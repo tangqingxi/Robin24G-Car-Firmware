@@ -8,6 +8,17 @@ static unsigned int now;
 
 unsigned int clock_time(void) { return ++now; }
 
+static int phases_within_total(void)
+{
+	u32 phases = g_float_probe.replace_acc_cal_sum_ticks
+		+ g_float_probe.replace_gyro_cal_sum_ticks
+		+ g_float_probe.replace_alpha_sum_ticks
+		+ g_float_probe.replace_lpf_sum_ticks
+		+ g_float_probe.replace_conv_sum_ticks;
+
+	return phases <= g_float_probe.replace_sum_ticks;
+}
+
 static int closef(float a, float b)
 {
 	float d = a - b;
@@ -58,6 +69,10 @@ int main(void)
 		fail = 1;
 	}
 	first = g_float_probe.replace_lpf_mps2[0];
+	if (!phases_within_total()) {
+		puts("FAIL first phase timing");
+		fail = 1;
+	}
 
 	// 100 ms 边界：仍应更新低通。
 	sample(&s, 200, 8, 2100, 0, 8, 0, 2400000);
@@ -67,6 +82,10 @@ int main(void)
 		fail = 1;
 	}
 	first = g_float_probe.replace_lpf_mps2[0];
+	if (!phases_within_total()) {
+		puts("FAIL 100ms phase timing");
+		fail = 1;
+	}
 
 	// 105 ms 边界：保持上一拍。
 	sample(&s, 300, 8, 2100, 0, 8, 0, 2520000);
@@ -81,6 +100,11 @@ int main(void)
 	ImuFloatReplace_Run(&s);
 	if (closef(g_float_probe.replace_lpf_mps2[0], first)) {
 		puts("FAIL recovery did not update");
+		fail = 1;
+	}
+
+	if (!phases_within_total()) {
+		puts("FAIL 105ms/recovery phase timing");
 		fail = 1;
 	}
 

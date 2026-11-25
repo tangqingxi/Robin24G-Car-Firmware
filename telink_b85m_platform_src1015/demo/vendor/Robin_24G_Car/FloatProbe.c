@@ -27,6 +27,10 @@ static volatile float s_fixed_exp[8] = {
 	-123.0f      // int -> float
 };
 static volatile s32 s_fixed_int_exp = -1;
+static volatile float s_bench_a = 1.5f;
+static volatile float s_bench_b = 2.25f;
+static volatile s32 s_bench_i = -123;
+static volatile float s_bench_sink;
 
 typedef union {
 	unsigned long long u;
@@ -35,6 +39,62 @@ typedef union {
 		u32 hi;
 	} w;
 } mul64_bits;
+
+static void bench_add(volatile u32 *count, volatile u32 *sum, volatile u32 *max, u32 value)
+{
+	(*count)++;
+	*sum += value;
+	if (value > *max) {
+		*max = value;
+	}
+}
+
+// 固定输入分别测 softfloat 乘、除和整数互转；平均值为 sum / count。
+static void bench_softfloat(void)
+{
+	u32 i;
+
+	for (i = 0; i < 16; i++) {
+		u32 t0 = clock_time();
+		volatile float r = s_bench_a * s_bench_b;
+		u32 dt = clock_time() - t0;
+
+		s_bench_sink += r;
+		bench_add(&g_float_probe.bench_mul_count,
+				  &g_float_probe.bench_mul_sum_ticks,
+				  &g_float_probe.bench_mul_max_ticks, dt);
+	}
+	for (i = 0; i < 16; i++) {
+		u32 t0 = clock_time();
+		volatile float r = s_bench_a / s_bench_b;
+		u32 dt = clock_time() - t0;
+
+		s_bench_sink += r;
+		bench_add(&g_float_probe.bench_div_count,
+				  &g_float_probe.bench_div_sum_ticks,
+				  &g_float_probe.bench_div_max_ticks, dt);
+	}
+	for (i = 0; i < 16; i++) {
+		u32 t0 = clock_time();
+		volatile float r = (float)s_bench_i;
+		u32 dt = clock_time() - t0;
+
+		s_bench_sink += r;
+		bench_add(&g_float_probe.bench_i2f_count,
+				  &g_float_probe.bench_i2f_sum_ticks,
+				  &g_float_probe.bench_i2f_max_ticks, dt);
+	}
+	for (i = 0; i < 16; i++) {
+		u32 t0 = clock_time();
+		volatile s32 r = (s32)s_bench_a;
+		u32 dt = clock_time() - t0;
+
+		s_bench_sink += (float)r;
+		bench_add(&g_float_probe.bench_f2i_count,
+				  &g_float_probe.bench_f2i_sum_ticks,
+				  &g_float_probe.bench_f2i_max_ticks, dt);
+	}
+}
 
 static u32 float_bits(float v)
 {
@@ -138,6 +198,7 @@ void FloatProbe_Init(void)
 
 	// 固定向量只在 200 Hz 调度启动前执行一次，不进入每次探针耗时。
 	fixed_test();
+	bench_softfloat();
 }
 
 void FloatProbe_Run(const int in[4], u32 tick, s32 acc_mg, s32 gyro_q10)
