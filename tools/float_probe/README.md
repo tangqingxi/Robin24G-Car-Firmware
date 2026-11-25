@@ -28,7 +28,21 @@ SOFTFLOAT_FAST_INT64 0
 SOFTFLOAT_FAST_DIV64TO32 0
 ```
 
-## 主机测试命令
+'## 镜像复跑命令
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\float_probe\build_acceptance.ps1
+```
+
+脚本从 `Robin_24G_Car_Flash` 复制临时工程到 `Robin_24G_Car_FloatProbeBuild`，编译 SoftFloat、打包 `libsoftfloat.a`、生成验收镜像到：
+
+```text
+E:\tmp\float_probe_build\Robin_24G_Car_float_probe_acceptance.bin
+```
+
+临时工程和产物都在临时目录，构建后删除 `Robin_24G_Car_FloatProbeBuild`。
+
+## 主机测试命令'
 
 仓库实际提供：
 
@@ -72,7 +86,7 @@ firmware_delivery\diagnostics\Robin_24G_Car_float_probe_acceptance.bin
 
 ```text
 30164 字节
-SHA256 9B8FEC6C2E14014D4055E9C44BA7F39644AB50FD30633B54922F581E25B23E68
+SHA256 53A3D744DA3CAD9AF2453BA2FB16FBEB6F49F30A02CFD42007986B4AAF2028F2
 烧录地址 0x4000
 ```
 

@@ -1,8 +1,8 @@
 {
   "current": {
     "flight_baseline": {
-      "role": "当前实飞基线（气压关闭）",
-      "file": "candidates/Robin_24G_Car_flight_control_baseline.bin",
+      "role": "当前实飞基线（唯一日常）",
+      "file": "Robin_24G_Car_flight_control_baseline.bin",
       "bytes": 24516,
       "sha256": "C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2",
       "flash_address": "0x4000",
@@ -11,7 +11,8 @@
       "yaw_kp_q8": 512,
       "yaw_p": 2.0,
       "acceptance": "主机回归和构建检查通过；实飞记录属于归档的 fb28cc3 镜像",
-      "baro_enabled": false
+      "baro_enabled": false,
+      "old_file": "candidates/Robin_24G_Car_flight_control_baseline.bin"
     },
     "bootloader": {
       "file": "candidates/Robin_24G_Bootloader_no_ota.bin",
@@ -54,70 +55,6 @@
     }
   },
   "archive": [
-    {
-      "role": "已通过无桨验收的回退件",
-      "file": "archive/Robin_24G_Car_flight_control_alignfix.bin",
-      "bytes": 24900,
-      "sha256": "008FB301A43782E1F74046C755FC8D942229C6468D68F18057C5E73AF8449087",
-      "flash_address": "0x4000",
-      "build_commit": "412d6b5"
-    },
-    {
-      "role": "对齐修复版解锁诊断",
-      "file": "archive/Robin_24G_Car_flight_arm_debug_alignfix.bin",
-      "bytes": 30452,
-      "sha256": "1FA9323EF35333E201C87A32E4AE6B00F87508C0CC725FFE93BDA10817A1E189",
-      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_FLIGHT_ARM_DEBUG=1",
-      "flash_address": "0x4000",
-      "app_remaining_bytes": 14604,
-      "build_commit": "412d6b5"
-    },
-    {
-      "role": "偏航取整修正前地面 UART 对照",
-      "file": "archive/Robin_24G_Car_ground_uart_diag.bin",
-      "bytes": 26164,
-      "sha256": "4A8B851CF902EFDBEEDA12EEF46BE3494B2D6BF0200BA4EBF773CD2F6192C3D2",
-      "flash_address": "0x4000",
-      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_GROUND_UART_DIAG=1",
-      "build_commit": "6712fd2"
-    },
-    {
-      "role": "偏航取整修正后地面 UART 对照",
-      "file": "archive/Robin_24G_Car_ground_uart_yaw_sym.bin",
-      "bytes": 26292,
-      "sha256": "A8C7D563416D8EE45288C79442780A1F83180A6F817D27F5D669BE9B128C776F",
-      "flash_address": "0x4000",
-      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_GROUND_UART_DIAG=1"
-    },
-    {
-      "role": "旧 200 Hz 飞控交付件",
-      "file": "archive/Robin_24G_Car_flight_control.bin",
-      "bytes": 28500,
-      "sha256": "AA3D53590D2C366EE203B9840207ABCA4E434E5281C77A72FB9F4C59AFEEAB60",
-      "build_commit": "f7cf2ae",
-      "build_flag": "-DC_FLIGHT_CONTROL_EN=1",
-      "monitor": "无实时图；历史报文可用 --l400",
-      "serial_protocol": "无实时串口；UART 底层保留",
-      "flash_address": "0x4000",
-      "behavior_baseline": "b3cb56f",
-      "size_limit_bytes": 45056,
-      "app_base": "0x4000",
-      "app_end": "0xF000",
-      "app_remaining_bytes": 16556
-    },
-    {
-      "role": "旧解锁诊断交付件",
-      "file": "archive/Robin_24G_Car_flight_arm_debug.bin",
-      "bytes": 33876,
-      "sha256": "DFDBE4E4C6888388EAC037DF88333A55E796A7C054A80C2C045A2705458A3955",
-      "build_commit": "f7cf2ae",
-      "behavior_baseline": "b3cb56f",
-      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_FLIGHT_ARM_DEBUG=1",
-      "flash_address": "0x4000",
-      "app_remaining_bytes": 11180,
-      "serial_protocol": "ADB/ADS/ADI/ADU/ADG/ADO/ADL/ADE",
-      "monitor": "uart_sensor_monitor.py --arm-debug"
-    },
     {
       "role": "拆分前 200 Hz 飞控回退",
       "file": "archive/Robin_24G_Car_flight_control_b3cb56f.bin",
@@ -182,28 +119,7 @@
       "note": "历史台架镜像，唯一件归档"
     },
     {
-      "role": "气压升降基础诊断",
-      "file": "archive/Robin_24G_Car_ground_baro_bdt.bin",
-      "bytes": 26804,
-      "sha256": "6BF6D562B93E8EFBB40C141BBE633C153CD78AF2C9180D0DD592CCF8BF600929",
-      "flash_address": "0x4000"
-    },
-    {
-      "role": "气压长时间漂移诊断",
-      "file": "archive/Robin_24G_Car_ground_baro_drift_bdt.bin",
-      "bytes": 26804,
-      "sha256": "1A470B06E3A6A46A6D4CE651F9716ED548F83B408DDF8AE815E01ACEFD8ED898",
-      "flash_address": "0x4000"
-    },
-    {
-      "role": "气压和温度双通道诊断",
-      "file": "archive/Robin_24G_Car_ground_baro_temp_bdt.bin",
-      "bytes": 27172,
-      "sha256": "D7F430B27BFF7470B5AB670A23F4A8A8151559F90A6E95E7E666B1C8D72DDDE8",
-      "flash_address": "0x4000"
-    },
-    {
-      "role": "出厂系数和离线温补诊断",
+      "role": "气压校准诊断归档",
       "file": "archive/Robin_24G_Car_ground_baro_cal_bdt.bin",
       "bytes": 27252,
       "sha256": "759E132068C330F6117FC953326BE2D9F14217F345C95FF90B74866B12542AEC",
@@ -252,5 +168,6 @@
       "flight_baseline",
       "bootloader"
     ]
-  }
+  },
+  "historical_commit": "5634942"
 }

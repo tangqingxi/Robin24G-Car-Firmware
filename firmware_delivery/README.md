@@ -1,43 +1,80 @@
-# 褰撳墠鍥轰欢浜や粯
+# 当前固件交付
 
-## 褰撳墠椋炶鍩虹嚎
+## 日常唯一飞行镜像
 
-| 鐢ㄩ€?| 闀滃儚 | 鐑у綍鍦板潃 |
+| 文件 | 用途 | 烧录地址 |
 |---|---|---|
-| **姝ｅ父椋炶锛堝敮涓€鐜拌锛?* | [Robin_24G_Car_flight_control_baseline.bin](candidates/Robin_24G_Car_flight_control_baseline.bin) | `0x4000` |
-| 鏃?OTA bootloader | [Robin_24G_Bootloader_no_ota.bin](candidates/Robin_24G_Bootloader_no_ota.bin) | `0x0` |
-| 閬ユ帶鍣ㄦ仮澶嶉暅鍍?| [Robin_24G_Remote_logkey.bin](candidates/Robin_24G_Remote_logkey.bin) | `0x0` |
-| 鍏酱鏍″噯缁存姢闀滃儚 | [269A 缁存姢鍥轰欢](daily/Robin_24G_Car_maint_269a.bin) | `0x4000` |
-| 瀹氱偣娓╄ˉ鍦伴潰璇婃柇 | [Robin_24G_Car_ground_baro_fixed_bdt.bin](candidates/Robin_24G_Car_ground_baro_fixed_bdt.bin) | `0x4000` |
+| [Robin_24G_Car_flight_control_baseline.bin](Robin_24G_Car_flight_control_baseline.bin) | **唯一现行飞行基线** | `0x4000` |
 
-褰撳墠椋炶鍩虹嚎锛?
 ```text
-婧愮爜鎻愪氦锛?9215e9
-鏋勫缓寮€鍏筹細-DC_FLIGHT_CONTROL_EN=1
-姘斿帇锛欳_FLIGHT_BARO_EN=0锛堥粯璁ゅ叧闂級
-瀛楄妭鏁帮細24516
-SHA256锛欳4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2
-鐑у綍鍦板潃锛?x4000
+源码基准：29215e9
+构建开关：-DC_FLIGHT_CONTROL_EN=1
+气压：C_FLIGHT_BARO_EN=0
+字节数：24516
+SHA256：C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2
+烧录地址：0x4000
 ```
 
-璇ラ暅鍍忓凡閫氳繃涓绘満鍥炲綊鍜屾甯搁琛屾瀯寤烘鏌ャ€?*瀹為璁板綍灞炰簬褰掓。鐨?`fb28cc3` 闀滃儚**锛屼笉鏄繖浠芥柊鍩虹嚎銆?
-鍘?`fb28cc3` 瀹為闀滃儚褰掓。锛?
+## 辅助固件
+
+| 文件 | 用途 | 烧录地址 |
+|---|---|---|
+| [Robin_24G_Bootloader_no_ota.bin](candidates/Robin_24G_Bootloader_no_ota.bin) | 无 OTA bootloader | `0x0` |
+| [Robin_24G_Remote_logkey.bin](candidates/Robin_24G_Remote_logkey.bin) | 遥控器恢复 | `0x0` |
+| [Robin_24G_Car_maint_269a.bin](daily/Robin_24G_Car_maint_269a.bin) | 六轴校准维护 | `0x4000` |
+
+## FloatProbe 诊断
+
+仅用于无桨验收，不作为飞行镜像：
+
 ```text
-archive/Robin_24G_Car_flight_control_fb28cc3.bin
-24948 瀛楄妭
-B9B98FF5B82105C150BFDD10078B9DD07987EBD3B0F065668E795610A6AF010C
+firmware_delivery\diagnostics\Robin_24G_Car_float_probe_acceptance.bin
+30164 字节
+SHA256 53A3D744DA3CAD9AF2453BA2FB16FBEB6F49F30A02CFD42007986B4AAF2028F2
 ```
 
-鍏朵粬姘斿帇椋炶鍊欓€夊拰閲嶅鐨勫叧闂増姘斿帇瀹炴祴浠跺凡绉诲埌 [褰掓。鐩綍](archive/)锛屼笉鍐嶄綅浜庡綋鍓嶄氦浠樼洰褰曘€?
-## 鏍￠獙
+构建和读数说明：
 
-鍦ㄤ粨搴撴牴鐩綍杩愯锛?
+```text
+tools\float_probe\README.md
+```
+
+## 目录约定
+
+唯一 Telink 工程：
+
+```text
+telink_b85m_platform_src1015\project\tlsr_tc32\tc122x
+```
+
+该目录保留：
+
+```text
+.project
+.cproject
+boot.link
+link/
+机载、Bootloader、遥控器构建配置
+```
+
+日常不再使用的 `BaroFixedFinal`、`BaroOffTask`、`BaroOnTask`、`OffVerify2/3`、`OnVerify2/3`、`FloatProbe` 构建目录已移除。
+
+历史候选、计时镜像、旧出厂镜像和旧诊断镜像恢复步骤见：
+
+```text
+firmware_delivery\INVENTORY.md
+```
+
+## 校验
+
 ```powershell
 python firmware_delivery\verify_hashes.py
 ```
 
-瀹屾暣鏂囦欢銆佸湴鍧€鍜屽搱甯岃 [BIN 娓呭崟](INVENTORY.md)銆傚師濮嬪惎鍔ㄣ€侀仴鎺у拰鏈鸿浇鍥轰欢淇濈暀鍦?[firmware_baseline](../firmware_baseline/)銆?
-## 璇存槑
+日常校验只检查唯一飞行镜像、辅助固件、当前 FloatProbe 和原始基线；历史镜像按 INVENTORY 的单文件命令恢复并核对。
 
-- 1 Hz 姘斿帇娴嬮噺鍜屽畾鐐规俯琛ヤ唬鐮佷繚鐣欙紝榛樿涓嶅惎鐢紱
-- 姝ｅ父椋炶浠嶄娇鐢?200 Hz 濮挎€佹帶鍒躲€佷繚鎶ら€昏緫銆佹贩鎺у拰鎵嬪姩娌归棬锛?- 鏈疆鏈儳褰曘€佹湭鎿嶄綔瀹炴満銆?
+## 说明
+
+- 飞控算法和参数未改；
+- 1 Hz 气压代码仍保留，默认关闭；
+- 本轮未烧录、未操作实机。
