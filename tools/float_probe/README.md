@@ -28,21 +28,15 @@ SOFTFLOAT_FAST_INT64 0
 SOFTFLOAT_FAST_DIV64TO32 0
 ```
 
-'## 镜像复跑命令
+## 镜像复跑命令
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\float_probe\build_acceptance.ps1
 ```
 
-脚本从 `Robin_24G_Car_Flash` 复制临时工程到 `Robin_24G_Car_FloatProbeBuild`，编译 SoftFloat、打包 `libsoftfloat.a`、生成验收镜像到：
+脚本编译 SoftFloat、打包 `libsoftfloat.a`，再通过 `tools/build_tc32_flight.py` 从当前源码构建。每次在 `E:\tmp\float_probe_build` 下创建独立目录，打印生成的 BIN 路径和 SHA256，同目录提供 ELF 和 map。新构建的 RAM 地址从对应 ELF 查；下文的哈希和地址对应已交付的验收镜像。
 
-```text
-E:\tmp\float_probe_build\Robin_24G_Car_float_probe_acceptance.bin
-```
-
-临时工程和产物都在临时目录，构建后删除 `Robin_24G_Car_FloatProbeBuild`。
-
-## 主机测试命令'
+## 主机测试命令
 
 仓库实际提供：
 

@@ -10,8 +10,15 @@ import sys
 
 MODULES = [
     "FlightLoop", "AttitudeEstimate", "FlightSafety", "MotorMixer", "BaroBdt", "BaroTempBdt", "BaroFixedBdt", "BaroFixed", "ImuMeasure", "PressSen_Lpc2623_Ready",
-    "RcInput", "AttitudeControl", "RateControl", "BaroMeasure",
+    "RcInput", "AttitudeControl", "RateControl", "BaroMeasure", "UserEuler",
 ]
+FLIGHT_PATHS = {
+    "FlightLoop": "flight", "FlightSafety": "flight", "RcInput": "flight",
+    "AttitudeEstimate": "flight/estimation", "UserEuler": "flight/estimation",
+    "AttitudeControl": "flight/control", "RateControl": "flight/control", "MotorMixer": "flight/control",
+    "ImuMeasure": "flight/measurement", "BaroMeasure": "flight/measurement", "BaroFixed": "flight/measurement",
+}
+SOURCE_PREFIX = "../../../../demo/vendor/Robin_24G_Car/"
 
 
 def main() -> int:
@@ -20,9 +27,24 @@ def main() -> int:
         return 2
     p = Path(sys.argv[1])
     s = p.read_text(encoding="utf-8-sig")
+    generated_sources = "\n".join(
+        subdir.read_text(encoding="utf-8-sig")
+        for subdir in p.parent.glob("flight/**/subdir.mk")
+    )
+
+    # 更新仍保留平铺源文件列表的旧生成规则。
+    for name, folder in FLIGHT_PATHS.items():
+        s = s.replace(f"{SOURCE_PREFIX}{name}.c", f"{SOURCE_PREFIX}{folder}/{name}.c")
+    include_root = f"-I{SOURCE_PREFIX.rstrip('/')}"
+    includes = " ".join(f"-I{SOURCE_PREFIX}{folder}" for folder in sorted(set(FLIGHT_PATHS.values())))
+    if f"{include_root}/flight " not in s:
+        s = s.replace(f"{include_root} ", f"{include_root} {includes} ")
 
     for name in MODULES:
-        src = f"../../../../demo/vendor/Robin_24G_Car/{name}.c"
+        folder = FLIGHT_PATHS.get(name)
+        src = f"{SOURCE_PREFIX}{folder + '/' if folder else ''}{name}.c"
+        if src in generated_sources:
+            continue
         obj = f"./vendor/Robin_24G_Car/{name}.o"
         if src not in s:
             marker = "../../../../demo/vendor/Robin_24G_Car/UserRxdFunc.c \\\n"
@@ -38,7 +60,8 @@ def main() -> int:
             if base_start < 0 or base_end < 0:
                 raise SystemExit("subdir.mk 缺少 UserRxdFunc 规则模板")
             base = s[base_start:base_end]
-            s = s[:base_end] + "\n\n" + base.replace("UserRxdFunc", name) + s[base_end:]
+            rule = base.replace(f"{SOURCE_PREFIX}UserRxdFunc.c", src).replace("UserRxdFunc.o", f"{name}.o")
+            s = s[:base_end] + "\n\n" + rule + s[base_end:]
 
     p.write_text(s, encoding="utf-8")
     print("patched", p)

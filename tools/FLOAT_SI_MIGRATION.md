@@ -182,9 +182,10 @@ front, rear, left, right = 190, 190, 190, 190
 ## 混控 C 实现核对
 
 ```powershell
-gcc -std=c99 -O2 -I telink_b85m_platform_src1015\demo\vendor\Robin_24G_Car ^
-  tools\regression\test_mixer_reference.c ^
-  telink_b85m_platform_src1015\demo\vendor\Robin_24G_Car\MotorMixer.c ^
+$control = 'telink_b85m_platform_src1015\demo\vendor\Robin_24G_Car\flight\control'
+gcc -std=c99 -O2 -I $control `
+  tools\regression\test_mixer_reference.c `
+  (Join-Path $control 'MotorMixer.c') `
   -o E:\tmp\mixer_test.exe
 E:\tmp\mixer_test.exe
 ```

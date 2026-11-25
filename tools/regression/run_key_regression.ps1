@@ -1,9 +1,13 @@
-# 关键回归：日志、CRC、boot 校验和 Python 工具。
+﻿# 关键回归：日志、CRC、boot 校验和 Python 工具。
 # 运行：powershell -ExecutionPolicy Bypass -File tools\regression\run_key_regression.ps1
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Root = Resolve-Path (Join-Path $Here '..\..')
 $Car = Join-Path $Root 'telink_b85m_platform_src1015\demo\vendor\Robin_24G_Car'
+$Flight = Join-Path $Car 'flight'
+$Measurement = Join-Path $Flight 'measurement'
+$Estimation = Join-Path $Flight 'estimation'
+$Control = Join-Path $Flight 'control'
 $Common = Join-Path $Root 'telink_b85m_platform_src1015\common'
 $Drv = Join-Path $Root 'telink_b85m_platform_src1015\chip\tc122x\drivers'
 $FwCommon = Join-Path $Root 'telink_b85m_platform_src1015\demo\vendor\common\common'
@@ -25,7 +29,8 @@ if (-not (Test-Path $Gcc)) {
 function Invoke-Case([string]$Name, [string[]]$Sources, [string[]]$Definitions, [string[]]$RunArgs = @()) {
     $exe = Join-Path $Tmp ($Name + '.exe')
     $gccArgs = @('-std=c99', '-O2', '-fno-builtin') + $Definitions +
-        @("-I$Common", "-I$FwCommon", "-I$Car", "-I$Boot", "-I$Drv") + $Sources + @('-o', $exe)
+        @("-I$Common", "-I$FwCommon", "-I$Car", "-I$Flight", "-I$Measurement",
+          "-I$Estimation", "-I$Control", "-I$Boot", "-I$Drv") + $Sources + @('-o', $exe)
     & $Gcc @gccArgs
     if ($LASTEXITCODE -ne 0) { throw ($Name + ' compile failed') }
     & $exe @RunArgs
@@ -44,12 +49,12 @@ try {
 
     Invoke-Case 'flight_order' @(
         (Join-Path $Here 'test_flight_order.c'),
-        (Join-Path $Car 'FlightLoop.c'),
-        (Join-Path $Car 'AttitudeEstimate.c'),
-        (Join-Path $Car 'ImuMeasure.c'),
-        (Join-Path $Car 'RcInput.c'),
-        (Join-Path $Car 'FlightSafety.c'),
-        (Join-Path $Car 'MotorMixer.c')
+        (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Estimation 'AttitudeEstimate.c'),
+        (Join-Path $Measurement 'ImuMeasure.c'),
+        (Join-Path $Flight 'RcInput.c'),
+        (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Control 'MotorMixer.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DFLIGHT_ORDER_TEST=1', '-fpack-struct')
 
@@ -60,8 +65,8 @@ try {
 
     Invoke-Case 'yaw_symmetry' @(
         (Join-Path $Here 'test_yaw_symmetry.c'),
-        (Join-Path $Car 'RateControl.c'),
-        (Join-Path $Car 'MotorMixer.c')
+        (Join-Path $Control 'RateControl.c'),
+        (Join-Path $Control 'MotorMixer.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
 
     Invoke-Case 'lpc2623_ready' @(
@@ -77,12 +82,12 @@ try {
 
     Invoke-Case 'imu_measure' @(
         (Join-Path $Here 'test_imu_measure.c'),
-        (Join-Path $Car 'ImuMeasure.c')
+        (Join-Path $Measurement 'ImuMeasure.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')
 
     Invoke-Case 'baro_fixed' @(
         (Join-Path $Here 'test_baro_fixed.c'),
-        (Join-Path $Car 'BaroFixed.c')
+        (Join-Path $Measurement 'BaroFixed.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DBARO_BDT_HOST_TEST=1',
         '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct',
         '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections')
@@ -96,20 +101,20 @@ try {
     Invoke-Case 'baro_fixed_diag' @(
         (Join-Path $Here 'test_baro_fixed_bdt.c'),
         (Join-Path $Car 'BaroFixedBdt.c'),
-        (Join-Path $Car 'BaroFixed.c')
+        (Join-Path $Measurement 'BaroFixed.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DBARO_BDT_HOST_TEST=1',
         '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct',
         '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections')
 
     Invoke-Case 'baro_fixed_actual' @(
         (Join-Path $Here 'test_baro_fixed_v4.c'),
-        (Join-Path $Car 'BaroFixed.c')
+        (Join-Path $Measurement 'BaroFixed.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
 
     Invoke-Case 'baro_measure' @(
         (Join-Path $Here 'test_baro_measure.c'),
-        (Join-Path $Car 'BaroMeasure.c'),
-        (Join-Path $Car 'BaroFixed.c')
+        (Join-Path $Measurement 'BaroMeasure.c'),
+        (Join-Path $Measurement 'BaroFixed.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
 
     Invoke-Case 'baro_drift' @(
@@ -121,15 +126,15 @@ try {
 
     $startupSources = @(
         (Join-Path $Here 'test_flight_startup.c'),
-        (Join-Path $Car 'FlightLoop.c'),
-        (Join-Path $Car 'AttitudeEstimate.c'),
-        (Join-Path $Car 'ImuMeasure.c'),
-        (Join-Path $Car 'RcInput.c'),
-        (Join-Path $Car 'FlightSafety.c'),
-        (Join-Path $Car 'MotorMixer.c'),
-        (Join-Path $Car 'AttitudeControl.c'),
-        (Join-Path $Car 'RateControl.c'),
-        (Join-Path $Car 'UserEuler.c'),
+        (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Estimation 'AttitudeEstimate.c'),
+        (Join-Path $Measurement 'ImuMeasure.c'),
+        (Join-Path $Flight 'RcInput.c'),
+        (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Control 'MotorMixer.c'),
+        (Join-Path $Control 'AttitudeControl.c'),
+        (Join-Path $Control 'RateControl.c'),
+        (Join-Path $Estimation 'UserEuler.c'),
         (Join-Path $Car 'GroundDiag.c')
     )
     $startupFlags = @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
@@ -137,8 +142,8 @@ try {
     Invoke-Case 'flight_startup_ground' $startupSources $startupFlags
     Invoke-Case 'flight_startup_missing_baro' ($startupSources + @(
         (Join-Path $Here 'test_baro_measure.c'),
-        (Join-Path $Car 'BaroMeasure.c'),
-        (Join-Path $Car 'BaroFixed.c')
+        (Join-Path $Measurement 'BaroMeasure.c'),
+        (Join-Path $Measurement 'BaroFixed.c')
     )) ($startupFlags + @('-DC_FLIGHT_BARO_EN=1', '-DBARO_MEASURE_FLIGHT_REPLAY=1'))
 
 

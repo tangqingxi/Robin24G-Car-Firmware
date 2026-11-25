@@ -1,21 +1,24 @@
-param(
-    [string]$ProjectRoot = '',
-    [string]$OutDir = 'E:\tmp\float_probe_build'
+﻿param(
+    [string]$SourceRoot = '',
+    [string]$OutDir = 'E:\tmp\float_probe_build',
+    [string]$Toolchain = 'E:\Tools\TelinkIoTStudio\opt\tc32'
 )
 
-# 从现有飞控工程复制临时工程，编译 SoftFloat 和 FloatProbe 验收镜像。
+# 从版本管理中的源码构建软浮点库和验收镜像。
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $ProjectRoot) { $ProjectRoot = Join-Path $repo 'telink_b85m_platform_src1015\project\tlsr_tc32\tc122x\Robin_24G_Car_Flash' }
-$sf = Join-Path $PSScriptRoot 'softfloat3'
-$gcc = 'E:\Tools\TelinkIoTStudio\opt\tc32\bin\tc32-elf-gcc.exe'
-$ar = 'E:\Tools\TelinkIoTStudio\opt\tc32\bin\tc32-elf-ar.exe'
-$make = 'E:\Tools\TelinkIoTStudio\mingw\bin\mingw32-make.exe'
-$env:PATH = 'E:\Tools\TelinkIoTStudio\opt\tc32\bin;E:\Tools\TelinkIoTStudio\bin;E:\Tools\TelinkIoTStudio\mingw\bin;' + $env:PATH
-$obj = Join-Path $OutDir 'sfobj'
-$project = Join-Path (Split-Path $ProjectRoot) 'Robin_24G_Car_FloatProbeBuild'
-
-if (Test-Path $OutDir) { Remove-Item $OutDir -Recurse -Force }
+if (-not $SourceRoot) { $SourceRoot = $repo }
+$SourceRoot = (Resolve-Path -LiteralPath $SourceRoot).Path
+$Toolchain = (Resolve-Path -LiteralPath $Toolchain).Path
+$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+if ($OutDir -eq $SourceRoot -or $OutDir.StartsWith($SourceRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
+    throw '构建输出必须放在源码目录外'
+}
+$sf = Join-Path $SourceRoot 'tools\float_probe\softfloat3'
+$gcc = Join-Path $Toolchain 'bin\tc32-elf-gcc.exe'
+$ar = Join-Path $Toolchain 'bin\tc32-elf-ar.exe'
+$buildDir = Join-Path $OutDir ('probe_' + [guid]::NewGuid().ToString('N'))
+$obj = Join-Path $buildDir 'sfobj'
 New-Item -ItemType Directory -Force $obj | Out-Null
 
 $srcNames = @(
@@ -46,37 +49,12 @@ foreach ($name in @('softfloat_raiseFlags.c', 'SoftFloat64.c', 'SoftFloatGcc.c')
         -o (Join-Path $obj ($name -replace '\.c$', '.o'))
     if ($LASTEXITCODE -ne 0) { throw "编译失败: $name" }
 }
-& $ar rcs (Join-Path $obj 'libsoftfloat.a') (Get-ChildItem $obj\*.o | ForEach-Object FullName)
+$library = Join-Path $obj 'libsoftfloat.a'
+$objects = @(Get-ChildItem -LiteralPath $obj -File -Filter '*.o' | Sort-Object Name | ForEach-Object FullName)
+& $ar rcs $library @objects
 if ($LASTEXITCODE -ne 0) { throw 'libsoftfloat.a 打包失败' }
 
-if (Test-Path $project) { Remove-Item $project -Recurse -Force }
-Copy-Item $ProjectRoot $project -Recurse
-$mk = Join-Path $project 'vendor\Robin_24G_Car\subdir.mk'
-$text = [IO.File]::ReadAllText($mk)
-$nl = "`r`n"
-$text = $text.Replace('../../../../demo/vendor/Robin_24G_Car/UserRxdFunc.c \', '../../../../demo/vendor/Robin_24G_Car/UserRxdFunc.c \' + $nl + '../../../../demo/vendor/Robin_24G_Car/FloatProbe.c \')
-$text = $text.Replace('./vendor/Robin_24G_Car/UserRxdFunc.o \', './vendor/Robin_24G_Car/UserRxdFunc.o \' + $nl + './vendor/Robin_24G_Car/FloatProbe.o \')
-$text = $text.Replace('-DC_FLIGHT_BARO_EN=0', '-DC_FLIGHT_BARO_EN=0 -DC_FLOAT_PROBE=1')
-$text += @'
-
-vendor/Robin_24G_Car/FloatProbe.o: ../../../../demo/vendor/Robin_24G_Car/FloatProbe.c vendor/Robin_24G_Car/subdir.mk
-	@echo 'Building file: $<'
-	@echo 'Invoking: TC32 Compiler'
-	tc32-elf-gcc -ffunction-sections -fdata-sections -I../../../../chip/tc122x/drivers -I../../../../demo/vendor/toy_common -I../../../../demo/vendor/common/tc122x/calibration -I../../../../demo/vendor/common/common -I../../../../demo/vendor/Robin_24G_Car -I../../../../common -DMCU_CORE_TC122X=1 -DBOOTLOADER_ENABLE=1 -DFPGA=0 -DFLASH_ENABLE=1 -DROBIN_24G_CAR=1 -DC_FLIGHT_CONTROL_EN=1 -DC_FLIGHT_BARO_EN=0 -DC_FLOAT_PROBE=1 -Wall -O2 -fpack-struct -fshort-enums -finline-small-functions -std=gnu99 -fshort-wchar -fms-extensions -c -o"$@" "$<"
-	@echo 'Finished building: $<'
-	@echo ' '
-'@
-[IO.File]::WriteAllText($mk, $text, (New-Object Text.UTF8Encoding($false)))
-Copy-Item (Join-Path $obj 'libsoftfloat.a') (Join-Path $project 'libsoftfloat.a') -Force
-
-Set-Location $project
-& $make clean 2>&1 | Out-Null
-$ErrorActionPreference = 'Continue'
-& $make LIBS='libsoftfloat.a -ldriver_tc122x_flash' all *> (Join-Path $OutDir 'build.log')
-$ErrorActionPreference = 'Stop'
-$bin = Join-Path $project 'Robin_24G_Car_Flash.bin'
-if (!(Test-Path $bin)) { throw '未生成 BIN' }
-$out = Join-Path $OutDir 'Robin_24G_Car_float_probe_acceptance.bin'
-Copy-Item $bin $out -Force
-$h = Get-FileHash $out -Algorithm SHA256
-"$out $($h.Hash) $((Get-Item $out).Length)"
+$builder = Join-Path $repo 'tools\build_tc32_flight.py'
+python -B $builder --source-root $SourceRoot --toolchain $Toolchain `
+    --out-dir $buildDir --probe-library $library
+if ($LASTEXITCODE -ne 0) { throw 'FloatProbe 构建失败' }

@@ -7,6 +7,7 @@
 
 | 类别 | 工具 | 用途 | 运行位置 |
 |---|---|---|---|
+| 构建与交付 | `build_tc32_flight.py` | 从版本管理中的配置构建正常飞控，输出配套 ELF、BIN 和 map | 仓库根目录 |
 | 构建与交付 | `check_bin_size.py` | 检查最终 BIN 是否超出应用区上限 | 仓库根目录 |
 | 构建与交付 | `package_flight_control.py` | 检查后原子复制最终 BIN 到交付路径 | 仓库根目录 |
 | 构建与交付 | `patch_flight_build.py` | 向 Telink `subdir.mk` 补齐飞控源文件和编译项目 | 仓库根目录 |
@@ -21,9 +22,11 @@
 ## 构建与交付
 
 ```powershell
+python tools\build_tc32_flight.py
 python tools\check_bin_size.py path\to\Robin_24G_Car_Flash.bin
-python tools\package_flight_control.py path\to\Robin_24G_Car_Flash.bin firmware_delivery\candidates\Robin_24G_Car_flight_control_baseline.bin
 ```
+
+正常飞控构建会在系统临时目录创建本次的输出子目录，并打印 BIN 路径和 SHA256。已验收的日常烧录文件见[固件交付](../firmware_delivery/README.md)。需要浮点验收时使用[浮点探针构建命令](float_probe/README.md)。
 
 正常飞行构建开关：
 
@@ -36,6 +39,17 @@ python tools\package_flight_control.py path\to\Robin_24G_Car_Flash.bin firmware_
 ```text
 -DC_FLIGHT_BARO_EN=1
 ```
+
+## 飞控源码索引
+
+以下路径相对于 [`Robin_24G_Car/flight/`](../telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/)。
+
+| 目录或文件 | 职责 |
+|---|---|
+| `measurement/` | `ImuMeasure` 六轴预处理、`BaroMeasure` 气压采样、`BaroFixed` 温补 |
+| `estimation/` | `AttitudeEstimate` 姿态状态管理、`UserEuler` 四元数滤波 |
+| `control/` | `AttitudeControl` 姿态外环、`RateControl` 角速度内环、`MotorMixer` 四路混控 |
+| `FlightLoop`、`FlightConfig`、`FlightSafety`、`RcInput` | 调度、参数、输出保护及遥控输入 |
 
 ## 六轴校准与串口
 
