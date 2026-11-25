@@ -120,3 +120,77 @@ right = thrust - dr + dy
 5. 混控。
 
 本文件只定义接口和换算；本轮不改变飞行逻辑。
+
+## 混控参考结果
+
+现有 C 实现使用 32 位整数算术右移，负数按向下取整，不应改成截断向零。
+
+测试输入：
+
+```text
+fb = 307
+corr_roll = 512
+corr_pitch = -256
+corr_yaw = 1024
+```
+
+C 实现输出：
+
+```text
+thrust = 330
+dr = 22
+dp = -10
+dy = 30
+front, rear, left, right = 290, 310, 382, 338
+```
+
+负输入：
+
+```text
+fb = -307
+corr_roll = -512
+corr_pitch = 256
+corr_yaw = -1024
+```
+
+输出：
+
+```text
+thrust = 60
+front, rear, left, right = 70, 66, 45, 59
+```
+
+中立输入：
+
+```text
+fb = 0, corr = 0,0,0
+front, rear, left, right = 190, 190, 190, 190
+```
+
+因此迁移到 float 时必须显式复现：
+
+- 负数右移的向下取整；
+- 统一 scale 的整数顺序；
+- 最终 PWM 限幅；
+- 电机顺序 front、rear、left、right。
+
+## 坐标系补充
+
+- 世界系固定为 NED，向下为正。
+- 当前六轴姿态的水平航向以开机时机头方向为零，偏航从 0 开始。
+- 当前四元数表示 FRD 到该水平系的旋转；迁移到 float 后保留该旋转和初始化约定。
+## 混控 C 实现核对
+
+```powershell
+gcc -std=c99 -O2 -I telink_b85m_platform_src1015\demo\vendor\Robin_24G_Car ^
+  tools\regression\test_mixer_reference.c ^
+  telink_b85m_platform_src1015\demo\vendor\Robin_24G_Car\MotorMixer.c ^
+  -o E:\tmp\mixer_test.exe
+E:\tmp\mixer_test.exe
+```
+
+结果：
+
+```text
+PASS mixer reference: positive/negative/neutral
+```

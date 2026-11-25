@@ -1,167 +1,204 @@
-# TC32 float 运行时诊断
+# TC32 FloatProbe 与 SoftFloat 运行库
 
-本目录记录单精度 float 在现行 TC32 工具链上的独立诊断结果。
+本目录提供单精度软浮点运行库和独立 FloatProbe 无桨诊断。
 
-## 源码
+## 上游固定版本
 
-- `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/FloatProbe.c`
-- `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/FloatProbe.h`
+- 项目：Berkeley SoftFloat Release 3e
+- 仓库：`https://github.com/ucb-bar/berkeley-softfloat-3`
+- 提交：`07ebd29db0cfb55723a79fbbffe99103ef38e305`
+- 许可证：见 `softfloat3/COPYING.txt`，保留原版权和许可声明。
 
-探针由 `FlightLoop_Process` 在 `C_FLOAT_PROBE=1` 时调用，输入取运行时遥控量和 IMU 样本，输出写入：
+只使用 SoftFloat 的 f32 路径；应用层仍然正常写 `float`。
+
+## 运行库组成
+
+`softfloat3/` 包含：
+
+- f32 加减乘除、比较、平方根、int/uint 与 f32 互转；
+- SoftFloat 必需的移位、舍入、NaN 传播、前导零辅助；
+- `SoftFloatGcc.c`：GCC TC32 需要的 `__addsf3`、`__subsf3`、
+  `__mulsf3`、`__divsf3`、`__floatsisf`、`__floatunsisf`、
+  `__fixsfsi`、`__ltsf2`、`__lesf2`、`__gtsf2`、`__gesf2`、
+  `__eqsf2`、`__nesf2`、`__unordsf2` 和 `sqrtf`；
+- `SoftFloat64.c`：TC32 缺失的 `__udivdi3` / `__umoddi3`，
+  用 32 位半字实现，供 f32 除法间接使用。
+
+`platform.h` 固定：
 
 ```text
-volatile FloatProbeResult g_float_probe
+LITTLEENDIAN 1
+SOFTFLOAT_FAST_INT64 0
+SOFTFLOAT_FAST_DIV64TO32 0
 ```
 
-`volatile` 操作数和全局结果避免常量折叠；链接时由正常入口引用，避免被裁掉。
-
-## 探针字段
-
-| 字段 | 运算 |
-|---|---|
-| `add` / `sub` / `mul` / `div` | float 四则运算 |
-| `cmp_lt` / `cmp_eq` | float 比较 |
-| `int_to_float` | int → float |
-| `float_to_int` | float → int |
-| `sqrt_in` / `sqrt_out` | 模长平方和及 `sqrtf` |
-| `acc_x_mps2` | mg → m/s² |
-| `gyro_x_rad_s` | Q10 → rad/s |
-| `dt_s` | 无符号 tick 差 → s |
-
-`g_float_probe.magic = 0x464C4F54`（`FLOT`）。
-
-## 构建
-
-以正常飞控工程为模板，复制一份工程并加入 `FloatProbe.c`：
+## 编译运行库
 
 ```powershell
-$src = 'telink_b85m_platform_src1015\project\tlsr_tc32\tc122x\Robin_24G_Car_Flash'
-$dst = 'telink_b85m_platform_src1015\project\tlsr_tc32\tc122x\Robin_24G_Car_FloatProbe'
-Copy-Item $src $dst -Recurse
+$sf = 'tools\float_probe\softfloat3'
+$obj = 'E:\tmp\sfobj'
+$gcc = 'E:\Tools\TelinkIoTStudio\opt\tc32\bin\tc32-elf-gcc.exe'
+$ar = 'E:\Tools\TelinkIoTStudio\opt\tc32\bin\tc32-elf-ar.exe'
+
+# 以下文件全部用 tc32-elf-gcc 编译，再打包 libsoftfloat.a：
+# softfloat_state.c f32_add.c f32_sub.c f32_mul.c f32_div.c
+# f32_sqrt.c f32_eq.c f32_lt.c f32_le.c i32_to_f32.c ui32_to_f32.c
+# f32_to_i32.c s_addMagsF32.c s_subMagsF32.c s_mulAddF32.c
+# s_normSubnormalF32Sig.c s_normRoundPackToF32.c s_roundPackToF32.c
+# s_shiftRightJam32.c s_roundToI32.c s_countLeadingZeros32.c
+# s_countLeadingZeros64.c s_countLeadingZeros8.c s_shiftRightJam64.c
+# s_shortShiftRightJam64.c s_approxRecipSqrt32_1.c
+# s_approxRecipSqrt_1Ks.c s_commonNaNToF32UI.c s_propagateNaNF32UI.c
+# softfloat_raiseFlags.c SoftFloat64.c SoftFloatGcc.c
 ```
 
-在复制工程的 `vendor/Robin_24G_Car/subdir.mk`：
-
-1. 把 `FloatProbe.c` 加入 `C_SRCS` 和 `OBJS`；
-2. 为 `FloatProbe.c` 增加编译规则；
-3. 给 `FlightLoop.c` 和 `FloatProbe.c` 编译命令加：
+编译参数：
 
 ```text
--DC_FLOAT_PROBE=1
+-std=gnu99 -O2 -fpack-struct
+-I tools/float_probe/softfloat3
+-I tools/float_probe/softfloat3/source
+-I tools/float_probe/softfloat3/source/include
 ```
 
-正常飞控参数保持：
+## 测试向量
+
+主机用同一份 SoftFloat 源编译：
+
+```powershell
+python tools\float_probe\host_softfloat_test.py
+```
+
+结果：
+
+```text
+PASS SoftFloat f32 vectors
+```
+
+覆盖：
+
+- 正负数加减乘除；
+- 零除得到 Inf；
+- `-1.75f -> -1` 截断；
+- `sqrt(9)=3`、`sqrt(2)` 位模式；
+- int/uint 与 float 互转；
+- NaN 相等比较和 unordered 比较。
+
+## FloatProbe 镜像
+
+镜像：
+
+```text
+firmware_delivery\diagnostics\Robin_24G_Car_float_probe_softfloat3.bin
+```
+
+```text
+29668 字节
+SHA256 B9614B760C9878D2818D155056D244F9250AF6F505CDE2CB935CB59D43BA124F
+烧录地址 0x4000
+```
+
+构建参数：
 
 ```text
 -DC_FLIGHT_CONTROL_EN=1
 -DC_FLIGHT_BARO_EN=0
+-DC_FLOAT_PROBE=1
 ```
 
-实际编译入口：
-
-```powershell
-mingw32-make clean
-mingw32-make all
-```
-
-编译阶段通过：
+链接时加入：
 
 ```text
-Building file: FloatProbe.c
-Finished building: FloatProbe.c
+libsoftfloat.a -ldriver_tc122x_flash
 ```
 
-## 链接结果
-
-默认链接：
+最终 ELF 保留：
 
 ```text
-tc32-elf-ld --gc-sections ... ./vendor/Robin_24G_Car/FloatProbe.o ...
+FloatProbe_Init
+FloatProbe_Run
+g_float_probe
+__addsf3
+__mulsf3
+__divsf3
+__udivdi3
+__umoddi3
+sqrtf
 ```
 
-失败：
+## RAM 读数
+
+`g_float_probe` 地址：
 
 ```text
-undefined reference to `__floatsisf'
-undefined reference to `__addsf3'
-undefined reference to `__subsf3'
-undefined reference to `__mulsf3'
-undefined reference to `__divsf3'
-undefined reference to `__ltsf2'
-undefined reference to `__eqsf2'
-undefined reference to `__fixsfsi'
-undefined reference to `__floatunsisf'
-undefined reference to `sqrtf'
+0x8418E0
 ```
 
-加入同级运行库尝试：
+长度：60 字节。
 
-```powershell
-mingw32-make LIBS='-LE:/Tools/TelinkIoTStudio/opt/tc32/tc32-elf/lib -ldriver_tc122x_flash -lm -lc' all
-```
+| 偏移 | 字段 | 类型 |
+|---:|---|---|
+| `+0x00` | `magic` | `u32`，`0x464C4F54` |
+| `+0x04` | `seq` | `u32` |
+| `+0x08` | `add` | float |
+| `+0x0C` | `sub` | float |
+| `+0x10` | `mul` | float |
+| `+0x14` | `div` | float |
+| `+0x18` | `cmp_lt` | float |
+| `+0x1C` | `cmp_eq` | float |
+| `+0x20` | `int_to_float` | float |
+| `+0x24` | `float_to_int` | `s32` |
+| `+0x28` | `sqrt_in` | float |
+| `+0x2C` | `sqrt_out` | float |
+| `+0x30` | `acc_x_mps2` | float |
+| `+0x34` | `gyro_x_rad_s` | float |
+| `+0x38` | `dt_s` | float |
 
-结果：
+实际输入：
 
-- `sqrtf` 可由 `libc.a` 解析；
-- 上述 `__*sf*` 软浮点符号仍缺失；
-- `tc32-elf-gcc -print-file-name=libgcc.a` 返回 `libgcc.a`，实际文件不存在；
-- 工具链目录中没有 TC32 版 `libgcc.a`。
+- `in[0..3]` 来自运行时 `rc.cmd`；
+- `acc_mg`、`gyro_q10` 来自当前 IMU 样本；
+- `tick` 来自 IMU 读取成功时刻，`dt_s` 用无符号差值。
 
-## 不兼容运行库排查
+## 预期值
 
-找到的 `__addsf3` 等实现位于：
+主机向量：
 
 ```text
-E:\Tools\TelinkIoTStudio\RDS\V5.1.2\toolchains\nds32le-elf-mculib-v5\lib\gcc\riscv32-elf\10.3.0\libgcc.a
+1.5 + 2.25       = 3.75       0x40700000
+-1.5 - 2.25      = -3.75      0xC0700000
+2.0 * -3.5       = -7.0       0xC0E00000
+-7.0 / 2.0       = -3.5       0xC0600000
+1.0 / 0.0        = +Inf       0x7F800000
+sqrt(9)          = 3.0        0x40400000
+sqrt(2)          = 1.4142135  0x3FB504F3
+-123 int         = -123.0     0xC2F60000
+4000000000 uint   = 4.0e9      0x4F6E6B28
+-1.75 -> int     = -1
 ```
 
-架构检查：
+板端读取时先核对：
 
 ```text
-file format elf32-little
-architecture: UNKNOWN! (RISC-V 库)
+magic == 0x464C4F54
+seq 递增
 ```
 
-当前 SDK 运行库：
+然后按同一遥控/IMU 输入与上面公式核对。
+
+## 计时方法
+
+本镜像未内置 GPIO 计时，可在 `FloatProbe_Run` 前后加测试 GPIO 翻转，或用 `clock_time()` 读前后值：
 
 ```text
-tc32-elf\lib\libc.a
-file format elf32-littletc32
-architecture: tc32
+float_probe_ticks = t_after - t_before
+us = ticks / 24
 ```
 
-RISC-V 的 `libgcc.a` 不能与 TC32 目标链接，未采用。
+建议测最大和平均运行时间，并用 BDT 读取 RAM 结果；该探针只用于数值和软浮点耗时，不改变飞控。
 
-'## 主机期望值
+## 间接依赖
 
-```text
-1000 mg          = 9.80665 m/s²
-1024 Q10        = 1.0 rad/s
-0xFFFFFFF0 -> 0x10 = 32 tick = 1.333333 us
-3000 (0.01°)    = 0.5235988 rad
-1013250 (0.1Pa) = 101325 Pa
-16384 Q15       = 0.5
-```
-
-## 主机验证'
-
-```powershell
-python tools\regression\test_si_conversion.py
-```
-
-结果：
-
-```text
-PASS SI conversion: acc, gyro, tick wrap, angle, pressure, q, P, mixer
-```
-
-## 结论
-
-本轮不能生成可链接的 TC32 float 诊断镜像：
-
-- 编译器能生成 float 代码；
-- `sqrtf` 可由 `libc.a` 解析；
-- TC32 缺少对应的 `__floatsisf`、`__addsf3`、`__subsf3`、`__mulsf3`、`__divsf3`、`__ltsf2`、`__eqsf2`、`__fixsfsi`、`__floatunsisf` 运行时；
-- 现有 RISC-V `libgcc.a` 架构不兼容。
-
-后续必须提供 TC32 ABI 的 soft-float 运行库，或在仓库内引入经过验证的 soft-float 实现，才能完成下一步模块迁移和板端镜像。
+- `__udivdi3`、`__umoddi3` 已由 `SoftFloat64.c` 提供；
+- `nx` 不需要 64 位乘法、移位或比较的库符号；
+- 最终 ELF 中 `PressSen_Lpc2623.o` 仍带有未被使用的 double 引用，相关段被 `--gc-sections` 丢弃，不属于 FloatProbe 路径。

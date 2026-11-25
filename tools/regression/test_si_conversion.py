@@ -47,17 +47,17 @@ def main():
     thrust = 190 + int(307 * 140 / 307)
     assert thrust == 330
     roll, pitch, yaw = 512, -256, 1024
-    dr = int(roll * 2880 / 65536)
-    dp = int(pitch * 2400 / 65536)
-    dy = int(yaw * 1920 / 65536)
-    assert dr == 22
-    assert dp == -9
-    assert dy == 30
+    # TC32 算术右移对负数是向下取整，不能用 Python int() 截断。
+    dr = roll * 2880 >> 16
+    dp = pitch * 2400 >> 16
+    dy = yaw * 1920 >> 16
+    assert dp == -10
+    assert dp == -10
     front = thrust + dp - dy
     rear = thrust - dp - dy
     left = thrust + dr + dy
     right = thrust - dr + dy
-    assert (front, rear, left, right) == (291, 309, 382, 338)
+    assert (front, rear, left, right) == (290, 310, 382, 338)
 
     # 最终 PWM 限幅方向：四路只在 45..400 内。
     for v in (front, rear, left, right):
