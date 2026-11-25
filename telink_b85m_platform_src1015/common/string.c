@@ -203,19 +203,35 @@ void zeromem4(void *data, unsigned int len){
 	memset4(data, 0, len);
 }
 
-unsigned long int __muldi3(unsigned long int a, unsigned long int b)
-{
-	unsigned long int res = 0;
-	unsigned long int cnt = a;
+/* TC32 的 unsigned long 只有 32 位；GCC 的 __muldi3 ABI 必须使用 64 位参数和返回值。 */
+typedef union {
+	unsigned long long u;
+	struct {
+		unsigned int lo;
+		unsigned int hi;
+	} w;
+} mul64_parts;
 
-	while (cnt)
-	{
-	  if (cnt & 1)
-		res += b;
-	  b <<= 1;
-	  cnt >>= 1;
+unsigned long long __muldi3(unsigned long long a, unsigned long long b)
+{
+	mul64_parts aa = { .u = a };
+	mul64_parts bb = { .u = b };
+	mul64_parts res = { .u = 0 };
+	int i;
+
+	for (i = 0; i < 64; i++) {
+		if (aa.w.lo & 1u) {
+			unsigned int old = res.w.lo;
+
+			res.w.lo += bb.w.lo;
+			res.w.hi += bb.w.hi + (res.w.lo < old ? 1u : 0u);
+		}
+		bb.w.hi = (bb.w.hi << 1) | (bb.w.lo >> 31);
+		bb.w.lo <<= 1;
+		aa.w.lo = (aa.w.lo >> 1) | (aa.w.hi << 31);
+		aa.w.hi >>= 1;
 	}
-	return res;
+	return res.u;
 }
 
 

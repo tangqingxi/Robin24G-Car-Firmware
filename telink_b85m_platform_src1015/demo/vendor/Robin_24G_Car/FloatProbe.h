@@ -36,6 +36,11 @@ typedef struct __attribute__((aligned(4))) {
 	float fixed_actual[8];
 	s32 fixed_int_expected;
 	s32 fixed_int_actual;
+	u32 mul64_hi_actual;
+	u32 mul64_lo_actual;
+	u32 mul64_hi_expected;
+	u32 mul64_lo_expected;
+	u32 mul64_pass;
 } FloatProbeResult;
 
 extern volatile FloatProbeResult g_float_probe;

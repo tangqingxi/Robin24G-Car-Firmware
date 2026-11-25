@@ -2,7 +2,6 @@
 #include <math.h>
 #include "lib/include/stimer.h"
 
-
 volatile FloatProbeResult g_float_probe;
 static u32 s_last_tick;
 static u8 s_have_tick;
@@ -13,6 +12,10 @@ static volatile float s_fixed_b = 2.25f;
 static volatile float s_fixed_c = -1.75f;
 static volatile float s_fixed_d = 9.0f;
 static volatile s32 s_fixed_int = -123;
+static volatile unsigned long long s_mul64_a = 0x123456789ABCDEF0ULL;
+static volatile unsigned long long s_mul64_b = 0x10ULL;
+static volatile u32 s_mul64_hi = 0x23456789u;
+static volatile u32 s_mul64_lo = 0xABCDEF00u;
 static volatile float s_fixed_exp[8] = {
 	3.75f,       // add
 	-0.75f,      // sub
@@ -24,6 +27,14 @@ static volatile float s_fixed_exp[8] = {
 	-123.0f      // int -> float
 };
 static volatile s32 s_fixed_int_exp = -1;
+
+typedef union {
+	unsigned long long u;
+	struct {
+		u32 lo;
+		u32 hi;
+	} w;
+} mul64_bits;
 
 static u32 float_bits(float v)
 {
@@ -43,9 +54,12 @@ static void fixed_test(void)
 	volatile float c = s_fixed_c;
 	volatile float d = s_fixed_d;
 	volatile s32 iv = s_fixed_int;
+	volatile unsigned long long ma = s_mul64_a;
+	volatile unsigned long long mb = s_mul64_b;
+	mul64_bits prod;
 	float actual[8];
 	u32 mask = 0;
-	u32 i;
+	u32 n;
 
 	actual[0] = a + b;
 	actual[1] = a - b;
@@ -56,11 +70,11 @@ static void fixed_test(void)
 	actual[6] = sqrtf(d);
 	actual[7] = (float)iv;
 
-	for (i = 0; i < 8; i++) {
-		g_float_probe.fixed_expected[i] = s_fixed_exp[i];
-		g_float_probe.fixed_actual[i] = actual[i];
-		if (float_bits(actual[i]) == float_bits(s_fixed_exp[i])) {
-			mask |= (u32)1u << i;
+	for (n = 0; n < 8; n++) {
+		g_float_probe.fixed_expected[n] = s_fixed_exp[n];
+		g_float_probe.fixed_actual[n] = actual[n];
+		if (float_bits(actual[n]) == float_bits(s_fixed_exp[n])) {
+			mask |= (u32)1u << n;
 		}
 	}
 	g_float_probe.fixed_int_expected = s_fixed_int_exp;
@@ -70,6 +84,15 @@ static void fixed_test(void)
 	}
 	g_float_probe.fixed_mask = mask;
 	g_float_probe.fixed_pass = (mask == 0x1FFu) ? 1u : 0u;
+
+	// 64 位乘法向量：高 32 位必须非零，用来核对 GCC __muldi3 ABI。
+	prod.u = ma * mb;
+	g_float_probe.mul64_hi_actual = prod.w.hi;
+	g_float_probe.mul64_lo_actual = prod.w.lo;
+	g_float_probe.mul64_hi_expected = s_mul64_hi;
+	g_float_probe.mul64_lo_expected = s_mul64_lo;
+	g_float_probe.mul64_pass = (prod.w.hi == s_mul64_hi
+								&& prod.w.lo == s_mul64_lo) ? 1u : 0u;
 }
 
 void FloatProbe_Init(void)
@@ -98,8 +121,16 @@ void FloatProbe_Init(void)
 	g_float_probe.ctrl_start = 0;
 	g_float_probe.fixed_mask = 0;
 	g_float_probe.fixed_pass = 0;
+	g_float_probe.mul64_hi_actual = 0;
+	g_float_probe.mul64_lo_actual = 0;
+	g_float_probe.mul64_hi_expected = 0;
+	g_float_probe.mul64_lo_expected = 0;
+	g_float_probe.mul64_pass = 0;
 	s_last_tick = 0;
 	s_have_tick = 0;
+
+	// 固定向量只在 200 Hz 调度启动前执行一次，不进入每次探针耗时。
+	fixed_test();
 }
 
 void FloatProbe_Run(const int in[4], u32 tick, s32 acc_mg, s32 gyro_q10)
@@ -131,8 +162,6 @@ void FloatProbe_Run(const int in[4], u32 tick, s32 acc_mg, s32 gyro_q10)
 	g_float_probe.acc_x_mps2 = (float)acc_mg * 0.001f * 9.80665f;
 	g_float_probe.gyro_x_rad_s = (float)gyro_q10 / 1024.0f;
 	g_float_probe.dt_s = (float)dt / 24000000.0f;
-
-	fixed_test();
 
 	elapsed = (u32)(clock_time() - t0);
 	g_float_probe.probe_count++;

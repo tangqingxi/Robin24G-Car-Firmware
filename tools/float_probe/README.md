@@ -79,8 +79,8 @@ firmware_delivery\diagnostics\Robin_24G_Car_float_probe_acceptance.bin
 ```
 
 ```text
-30164 字节
-SHA256 53A3D744DA3CAD9AF2453BA2FB16FBEB6F49F30A02CFD42007986B4AAF2028F2
+30356 字节
+SHA256 C8DD8F34A28F6042985817870C95F8DEE2C7282763EE8E6AAA055EC29E9E4395
 烧录地址 0x4000
 ```
 
@@ -119,21 +119,21 @@ sqrtf
 RAM 诊断块：
 
 ```text
-地址：0x841920
-长度：168 字节（0xA8）
+地址：0x841900
+长度：188 字节（0xBC）
 ```
 
 BDT Memory 面板填写：
 
 ```text
-Address: 0x841920
-Length:  0x000000A8
+Address: 0x841900
+Length:  0x000000BC
 ```
 
 若使用的 BDT 命令行版本支持 `mem`，执行：
 
 ```text
-mem 0x841920 0xA8
+mem 0x841900 0xBC
 ```
 
 读取后先确认：
@@ -174,6 +174,11 @@ magic == 0x464C4F54
 | `+0x80` | `fixed_actual[0..7]` | 固定实际值，8 个 float |
 | `+0xA0` | `fixed_int_expected` | `-1` |
 | `+0xA4` | `fixed_int_actual` | 实际 float→int |
+| `+0xA8` | `mul64_hi_actual` | 64 位乘法实际高 32 位 |
+| `+0xAC` | `mul64_lo_actual` | 64 位乘法实际低 32 位 |
+| `+0xB0` | `mul64_hi_expected` | 预期高 32 位 |
+| `+0xB4` | `mul64_lo_expected` | 预期低 32 位 |
+| `+0xB8` | `mul64_pass` | 64 位乘法通过标志 |
 
 `fixed_mask` 位：
 
@@ -213,6 +218,8 @@ cmp_eq         0.0
 sqrt           3.0        0x40400000
 int_to_float  -123.0      0xC2F60000
 float_to_int  -1
+mul64_hi     0x23456789
+mul64_lo     0xABCDEF00
 ```
 
 板端期望：
@@ -220,9 +227,10 @@ float_to_int  -1
 ```text
 fixed_pass = 1
 fixed_mask = 0x1FF
+mul64_pass = 1
 ```
 
-## 实时输入
+## 固定向量执行时机\n\n固定向量在 `FloatProbe_Init` 中执行一次，位于 200 Hz 调度启动前；`FloatProbe_Run` 只测实时探针耗时。\n\n## 实时输入
 
 `FloatProbe_Run` 仍然消费：
 
@@ -254,7 +262,7 @@ us = ticks / 24
 ## 台架步骤
 
 1. 不装桨，烧录 `Robin_24G_Car_float_probe_acceptance.bin`。
-2. BDT 读取 `0x841920`，长度 `0xA8`。
+2. BDT 读取 `0x841900`，长度 `0xBC`。
 3. 确认 `magic=0x464C4F54`，`fixed_pass=1`、`fixed_mask=0x1FF`。
 4. 用遥控器完成解锁、急停和失联。
 5. 读取 `probe_*`、`ctrl_max_ticks`、`remain_min_ticks`、`missed_ticks`。

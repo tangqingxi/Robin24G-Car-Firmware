@@ -31,7 +31,7 @@ firmware_delivery/candidates/Robin_24G_Car_flight_control_baseline.bin
 
 | 文件 | 用途 | 字节 | SHA256 |
 |---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_float_probe_acceptance.bin` | FloatProbe 无桨验收 | 30164 | `53A3D744DA3CAD9AF2453BA2FB16FBEB6F49F30A02CFD42007986B4AAF2028F2` |
+| `firmware_delivery/diagnostics/Robin_24G_Car_float_probe_acceptance.bin` | FloatProbe 无桨验收 | 30356 | `C8DD8F34A28F6042985817870C95F8DEE2C7282763EE8E6AAA055EC29E9E4395` |
 
 ## 历史镜像恢复
 
