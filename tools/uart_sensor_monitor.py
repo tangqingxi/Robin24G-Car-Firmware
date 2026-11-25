@@ -35,6 +35,7 @@ Robin_24G_Car 六轴传感器串口监视器（配合固件 0x26 0x9A 波形帧�
   python uart_sensor_monitor.py --port COM3 --csv bench.csv --window 20
   python uart_sensor_monitor.py --port COM3 --no-plot --duration 60
   python uart_sensor_monitor.py --simulate --duration 10     # 无硬件自测
+  python uart_sensor_monitor.py --azhb --port COM12 --duration 60  # AZ/HB 双曲线
 
 台架姿态估计固件（文本协议，--attitude）：
   python uart_sensor_monitor.py --port COM3 --attitude
@@ -2490,11 +2491,13 @@ def main():
                     help="陀螺灵敏度（默认 16.4 LSB/dps，±2000dps）")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--attitude", action="store_true",
-                      help="按台架固件的文本协议采集（ATT/STA 行，画横滚/俯仰/相对偏航）")
+                      help="按台架固件文本协议采集（ATT/STA）")
     mode.add_argument("--flight-control", "--l400", dest="l400", action="store_true",
-                      help="按 200Hz 飞控协议采集（FCQ/FCS；--l400 为兼容别名）")
+                      help="按 200Hz 飞控协议采集（FCQ/FCS，--l400 兼容别名）")
     mode.add_argument("--ground-diag", action="store_true",
-                      help="地面 YAW 10Hz 诊断（四元数/偏航控制/PWM/振动四组曲线）")
+                      help="地面 YAW 10Hz 诊断")
+    mode.add_argument("--azhb", action="store_true",
+                      help="AZ/HB/ST 串口 CSV 与双曲线（115200 8N1）")
     args = ap.parse_args()
 
     if args.list:
@@ -2503,6 +2506,9 @@ def main():
     if args.ground_diag:
         from ground_diag_monitor import run_ground_diag
         return run_ground_diag(args, SerialSource, pick_port)
+    if args.azhb:
+        from azhb_monitor import run_azhb
+        return run_azhb(args, SerialSource, pick_port)
     run(args)
 
 

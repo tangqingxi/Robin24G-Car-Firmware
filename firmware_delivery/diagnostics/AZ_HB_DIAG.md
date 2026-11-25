@@ -135,3 +135,11 @@ remain_min_ticks > 0
 ```
 
 本轮只做观测，不把 az/hb 接入控制；油门保持手动。
+
+## 一键 GUI 采集
+
+```powershell
+python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --azhb --port COM12 --duration 60
+```
+
+窗口打开后自动采集，上下两图共用板端时间轴；CSV 自动写入 `E:\泡沫纸飞机\code\data\logs`。AZ/HB/ST 原始记录仍为 15 列；GUI CSV 另加本地接收时刻和共用相对时间列。
