@@ -103,4 +103,4 @@ python firmware_delivery\verify_hashes.py
 
 | 文件 | 用途 | 字节 | SHA256 |
 |---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_full_float_proto.bin` | 全浮点控制拍诊断 | 30212 | `C4638DAABD777D06A83958D2305FC0F0708E62D43DE1704AA0F10884DC591DF3` |
+| `firmware_delivery/diagnostics/Robin_24G_Car_full_float_proto.bin` | 全浮点控制拍诊断 | 30388 | `7B8150319721BE51ED041E856508405C45F2534C78B9F076C168FF8142DFC6FF` |

@@ -7,8 +7,8 @@ firmware_delivery\diagnostics\Robin_24G_Car_full_float_proto.bin
 ```
 
 ```text
-30212 字节
-SHA256 C4638DAABD777D06A83958D2305FC0F0708E62D43DE1704AA0F10884DC591DF3
+30388 字节
+SHA256 7B8150319721BE51ED041E856508405C45F2534C78B9F076C168FF8142DFC6FF
 烧录地址 0x4000
 ```
 
@@ -51,9 +51,9 @@ SHA256 C4638DAABD777D06A83958D2305FC0F0708E62D43DE1704AA0F10884DC591DF3
 ## BDT 读取
 
 ```text
-Address: 0x841960
+Address: 0x841968
 Length:  0x00000214
-mem 0x841960 0x214
+mem 0x841968 0x214
 ```
 
 长度：532 字节。先确认：
@@ -144,3 +144,10 @@ firmware_delivery\Robin_24G_Car_flight_control_baseline.bin
 C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2
 0x4000
 ```
+
+## 低通与长间隔差异
+
+- 低通沿用 5305 µs 时间常数，采样间隔变化超过 50 µs 才重算系数；
+- 超过 100 ms 的样本保持上一拍滤波值；
+- 超过 100 ms 时四元数不推进，保留上一拍姿态；
+- 与现行定点实现的差异是：定点 alpha 为 Q15 量化，浮点版为连续 float；定点低通和姿态更新对 Q 格式截断，浮点版保留小数。

@@ -19,6 +19,9 @@ static const float s_rad_to_q10 = 1024.0f;
 static float s_q[4];
 static float s_lpf[3];
 static float s_gyro_prev[3];
+static float s_alpha;
+static u32 s_alpha_dt_us;
+static u8 s_lpf_ok;
 static u8 s_ready;
 static u8 s_have_prev;
 
@@ -57,6 +60,9 @@ void FullFloatProto_Init(void)
 		s_gyro_prev[i] = 0.0f;
 		s_pwm[i] = 0.0f;
 	}
+	s_alpha = 0.0f;
+	s_alpha_dt_us = 0;
+	s_lpf_ok = 0;
 	s_pwm[3] = 0.0f;
 	s_ready = 0;
 	s_have_prev = 0;
@@ -86,13 +92,35 @@ u8 FullFloatProto_Run(ImuMeasure *imu, const int cmd[4])
 		gyro[i] = (((float)((i == 1 || i == 2)
 			? -(float)s.raw_gyro[i] : (float)s.raw_gyro[i]))
 			- s_gyro_bias_q6[i] / 64.0f) * s_gyro_coeff;
-		if (!s_have_prev) s_lpf[i] = acc[i];
-		else s_lpf[i] += 0.3f * (acc[i] - s_lpf[i]);
+	}
+	if (!s_lpf_ok) {
+		for (i = 0; i < 3; i++) s_lpf[i] = acc[i];
+		s_lpf_ok = 1;
+	} else if (s.dt_ticks <= (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
+		u32 dt_us = (s.dt_ticks + FLIGHT_TICKS_PER_US / 2)
+					/ FLIGHT_TICKS_PER_US;
+
+		if (s.dt_ticks > 0
+			&& (dt_us + 50 < s_alpha_dt_us || dt_us > s_alpha_dt_us + 50)) {
+			float tau = (float)C_ACC_LPF_TAU_US * 0.000001f;
+			float dt = (float)dt_us * 0.000001f;
+
+			s_alpha = dt / (tau + dt);
+			s_alpha_dt_us = dt_us;
+		}
+		if (s.dt_ticks > 0) {
+			for (i = 0; i < 3; i++)
+				s_lpf[i] += s_alpha * (acc[i] - s_lpf[i]);
+		}
 	}
 	if (!s_ready) quat_init_from_accel(s_lpf);
 
 	dt = (float)s.dt_ticks / 24000000.0f;
 	if (!s_have_prev) dt = 0.0f;
+	if (s.dt_ticks > (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
+		// 超过 100 ms：本拍不推进四元数，保留上一拍姿态。
+		dt = 0.0f;
+	}
 	s_have_prev = 1;
 	q0 = s_q[0]; q1 = s_q[1]; q2 = s_q[2]; q3 = s_q[3];
 	a_norm = sqrtf(s_lpf[0] * s_lpf[0] + s_lpf[1] * s_lpf[1]
@@ -129,10 +157,13 @@ u8 FullFloatProto_Run(ImuMeasure *imu, const int cmd[4])
 	for (i = 0; i < 3; i++) s_gyro_prev[i] = gyro[i];
 	t_att = clock_time();
 
+	// 目标角：0.01° 转弧度，30° 对应 0.5236 rad。
 	roll_t = ((float)cmd[3] / FLIGHT_STICK_MAX)
-			 * ((float)FLIGHT_MAX_TILT_DEG100 * 0.0001f);
+			 * ((float)FLIGHT_MAX_TILT_DEG100
+				* (3.14159265f / 18000.0f));
 	pitch_t = -((float)cmd[2] / FLIGHT_STICK_MAX)
-			  * ((float)FLIGHT_MAX_TILT_DEG100 * 0.0001f);
+			  * ((float)FLIGHT_MAX_TILT_DEG100
+				 * (3.14159265f / 18000.0f));
 	sr = roll_t; cr = 1.0f - 0.5f * roll_t * roll_t;
 	sp = pitch_t; cp = 1.0f - 0.5f * pitch_t * pitch_t;
 	tx = sp; ty = -sr * cp; tz = -cr * cp;
@@ -158,9 +189,10 @@ u8 FullFloatProto_Run(ImuMeasure *imu, const int cmd[4])
 	t_ctrl = clock_time();
 
 	thr = (float)MotorMixer_Thrust(cmd[0]);
-	dr = corr[0] * (float)MOTOR_ROLL_DIFF_GAIN_Q16 / 65536.0f;
-	dp = corr[1] * (float)MOTOR_PITCH_DIFF_GAIN_Q16 / 65536.0f;
-	dy = corr[2] * (float)MOTOR_YAW_DIFF_GAIN_Q16 / 65536.0f;
+	// corr 为 rad/s；原 Q10×Q16>>16 等价于乘 Q16 后除 64。
+	dr = corr[0] * (float)MOTOR_ROLL_DIFF_GAIN_Q16 / 64.0f;
+	dp = corr[1] * (float)MOTOR_PITCH_DIFF_GAIN_Q16 / 64.0f;
+	dy = corr[2] * (float)MOTOR_YAW_DIFF_GAIN_Q16 / 64.0f;
 	dr = clampf(dr, MOTOR_DIFF_LIMIT);
 	dp = clampf(dp, MOTOR_DIFF_LIMIT);
 	dy = clampf(dy, MOTOR_DIFF_LIMIT);
