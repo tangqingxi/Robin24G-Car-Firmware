@@ -7,8 +7,8 @@ firmware_delivery\diagnostics\Robin_24G_Car_imu_float_replace.bin
 ```
 
 ```text
-31156 字节
-SHA256 E203353EEC2CE3D53D418FE225B45E22667A5DAEE9AB1ED1A210D4C123A879DF
+31748 字节
+SHA256 9724C4AE1E486375E08F7E266757877B16418EB0C80EE6F3AD80FAEC809F0DE5
 烧录地址 0x4000
 ```
 
@@ -45,11 +45,11 @@ ImuMeasure_ReadRaw
 
 ```text
 Address: 0x841938
-Length:  0x000001C0
-mem 0x841938 0x1C0
+Length:  0x000001D8
+mem 0x841938 0x1D8
 ```
 
-长度 448 字节。先确认：
+长度 472 字节。先确认：
 
 ```text
 magic == 0x464C4F54
@@ -94,6 +94,12 @@ mul64_pass = 1
 | `+0x1B4` | `bench_f2i_count` | float→int 次数 |
 | `+0x1B8` | `bench_f2i_sum_ticks` | float→int 累计 |
 | `+0x1BC` | `bench_f2i_max_ticks` | float→int 最大 |
+| `+0x1C0` | `div_current_count` | 当前 64 位除法次数 |
+| `+0x1C4` | `div_current_sum_ticks` | 当前 64 位除法累计 |
+| `+0x1C8` | `div_current_max_ticks` | 当前 64 位除法最大 |
+| `+0x1CC` | `div_recip_count` | 倒数近似除法次数 |
+| `+0x1D0` | `div_recip_sum_ticks` | 倒数近似除法累计 |
+| `+0x1D4` | `div_recip_max_ticks` | 倒数近似除法最大 |
 | `+0x48` | `ctrl_max_ticks` | 整拍最大耗时 |
 | `+0x4C` | `remain_min_ticks` | PWM 写完最小剩余 |
 | `+0x50` | `missed_ticks` | 累计漏拍 |

@@ -90,6 +90,12 @@ typedef struct __attribute__((aligned(4))) {
 	u32 bench_f2i_count;
 	u32 bench_f2i_sum_ticks;
 	u32 bench_f2i_max_ticks;
+	u32 div_current_count;
+	u32 div_current_sum_ticks;
+	u32 div_current_max_ticks;
+	u32 div_recip_count;
+	u32 div_recip_sum_ticks;
+	u32 div_recip_max_ticks;
 } FloatProbeResult;
 
 extern volatile FloatProbeResult g_float_probe;

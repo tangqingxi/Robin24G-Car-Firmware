@@ -56,7 +56,7 @@ float32_t f32_div( float32_t a, float32_t b )
     bool signZ;
     struct exp16_sig32 normExpSig;
     int_fast16_t expZ;
-#ifdef SOFTFLOAT_FAST_DIV64TO32
+#if defined(SOFTFLOAT_FAST_DIV64TO32) && !defined(SOFTFLOAT_USE_RECIP_DIV)
     uint_fast64_t sig64A;
     uint_fast32_t sigZ;
 #else
@@ -116,7 +116,7 @@ float32_t f32_div( float32_t a, float32_t b )
     expZ = expA - expB + 0x7E;
     sigA |= 0x00800000;
     sigB |= 0x00800000;
-#ifdef SOFTFLOAT_FAST_DIV64TO32
+#if defined(SOFTFLOAT_FAST_DIV64TO32) && !defined(SOFTFLOAT_USE_RECIP_DIV)
     if ( sigA < sigB ) {
         --expZ;
         sig64A = (uint_fast64_t) sigA<<31;

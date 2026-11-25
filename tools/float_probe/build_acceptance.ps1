@@ -45,7 +45,7 @@ foreach ($name in @('s_commonNaNToF32UI.c', 's_propagateNaNF32UI.c')) {
         -o (Join-Path $obj ($name -replace '\.c$', '.o'))
     if ($LASTEXITCODE -ne 0) { throw "编译失败: $name" }
 }
-foreach ($name in @('softfloat_raiseFlags.c', 'SoftFloat64.c', 'SoftFloatGcc.c')) {
+foreach ($name in @('softfloat_raiseFlags.c', 'SoftFloat64.c', 'SoftFloatGcc.c', 'f32_div_recip.c')) {
     & $gcc -c -O2 -std=gnu99 -fpack-struct @incs (Join-Path $sf $name) `
         -o (Join-Path $obj ($name -replace '\.c$', '.o'))
     if ($LASTEXITCODE -ne 0) { throw "编译失败: $name" }

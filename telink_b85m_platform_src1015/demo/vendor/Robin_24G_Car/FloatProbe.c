@@ -2,6 +2,9 @@
 #include <math.h>
 #include "lib/include/stimer.h"
 
+float __divsf3(float a, float b);
+float __divsf3_current(float a, float b);
+
 volatile FloatProbeResult g_float_probe;
 static u32 s_last_tick;
 static u8 s_have_tick;
@@ -73,6 +76,26 @@ static void bench_softfloat(void)
 		bench_add(&g_float_probe.bench_div_count,
 				  &g_float_probe.bench_div_sum_ticks,
 				  &g_float_probe.bench_div_max_ticks, dt);
+	}
+	for (i = 0; i < 16; i++) {
+		u32 t0 = clock_time();
+		volatile float r = __divsf3_current(s_bench_a, s_bench_b);
+		u32 dt = clock_time() - t0;
+
+		s_bench_sink += r;
+		bench_add(&g_float_probe.div_current_count,
+				  &g_float_probe.div_current_sum_ticks,
+				  &g_float_probe.div_current_max_ticks, dt);
+	}
+	for (i = 0; i < 16; i++) {
+		u32 t0 = clock_time();
+		volatile float r = __divsf3(s_bench_a, s_bench_b);
+		u32 dt = clock_time() - t0;
+
+		s_bench_sink += r;
+		bench_add(&g_float_probe.div_recip_count,
+				  &g_float_probe.div_recip_sum_ticks,
+				  &g_float_probe.div_recip_max_ticks, dt);
 	}
 	for (i = 0; i < 16; i++) {
 		u32 t0 = clock_time();

@@ -25,6 +25,7 @@ $src += @(
     (Join-Path $sf 'softfloat_raiseFlags.c'),
     (Join-Path $sf 'SoftFloat64.c'),
     (Join-Path $sf 'SoftFloatGcc.c'),
+    (Join-Path $sf 'f32_div_recip.c'),
     (Join-Path $here 'SoftFloatTest.c')
 )
 

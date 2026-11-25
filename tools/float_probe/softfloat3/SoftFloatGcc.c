@@ -41,7 +41,15 @@ float __mulsf3(float a, float b)
 	return to_float(f32_mul(from_float(a), from_float(b)));
 }
 
+float32_t f32_div_recip(float32_t a, float32_t b);
+
 float __divsf3(float a, float b)
+{
+	// 诊断镜像默认使用倒数近似加修正路径。
+	return to_float(f32_div_recip(from_float(a), from_float(b)));
+}
+
+float __divsf3_current(float a, float b)
 {
 	return to_float(f32_div(from_float(a), from_float(b)));
 }
