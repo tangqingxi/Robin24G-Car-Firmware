@@ -53,6 +53,10 @@ typedef struct __attribute__((aligned(4))) {
 	float bypass_gyro_rad_s[3];
 	float bypass_lpf_mps2[3];
 	float bypass_dt_s;
+	u32 bypass_cal_sum_ticks;
+	u32 bypass_cal_max_ticks;
+	u32 bypass_lpf_sum_ticks;
+	u32 bypass_lpf_max_ticks;
 } FloatProbeResult;
 
 extern volatile FloatProbeResult g_float_probe;

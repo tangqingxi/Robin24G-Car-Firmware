@@ -83,7 +83,7 @@ python firmware_delivery\verify_hashes.py
 
 | 模式 | 镜像 | 字节 | SHA256 |
 |---|---|---:|---|
-| 关闭每拍探针 | `diagnostics/Robin_24G_Car_imu_float_control.bin` | 29972 | `583732173AD596C52A48586BC6CCADB2DC50FBB51D1B42D638071820A9E5FD36` |
-| 每拍旁路 float | `diagnostics/Robin_24G_Car_imu_float_bypass.bin` | 30500 | `7AFDE85C59A262F7AE289859C7D161D57AD715DC55002AEC4EB86A8A3CE0988B` |
+| 关闭每拍探针 | `diagnostics/Robin_24G_Car_imu_float_control.bin` | 29972 | `D7636CFDCF1580D58434ECDD3C9EE0708C583EA1BFD2AB93997A73B992476848` |
+| 每拍旁路 float | `diagnostics/Robin_24G_Car_imu_float_bypass.bin` | 30628 | `3FD91E7EF026365EA1B8D7D44038B748C169D4AE546E9D9A70BA57CD4870CA78` |
 
 BDT 地址和字段见 `diagnostics/IMU_FLOAT_COMPARE.md`。

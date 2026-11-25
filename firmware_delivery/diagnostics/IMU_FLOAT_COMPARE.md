@@ -4,8 +4,8 @@
 
 | 模式 | 镜像 | 字节 | SHA256 | g_float_probe |
 |---|---|---:|---|---|
-| 对照：关闭每拍探针 | `Robin_24G_Car_imu_float_control.bin` | 29972 | `583732173AD596C52A48586BC6CCADB2DC50FBB51D1B42D638071820A9E5FD36` | `0x841900` |
-| 旁路：每拍 IMU float | `Robin_24G_Car_imu_float_bypass.bin` | 30500 | `7AFDE85C59A262F7AE289859C7D161D57AD715DC55002AEC4EB86A8A3CE0988B` | `0x841910` |
+| 对照：关闭每拍探针 | `Robin_24G_Car_imu_float_control.bin` | 29972 | `D7636CFDCF1580D58434ECDD3C9EE0708C583EA1BFD2AB93997A73B992476848` | `0x841900` |
+| 旁路：每拍 IMU float | `Robin_24G_Car_imu_float_bypass.bin` | 30628 | `3FD91E7EF026365EA1B8D7D44038B748C169D4AE546E9D9A70BA57CD4870CA78` | `0x841918` |
 
 两版均：
 
@@ -26,16 +26,16 @@
 
 ```text
 Address: 0x841900
-Length:  0x00000104
-mem 0x841900 0x104
+Length:  0x00000114
+mem 0x841900 0x114
 ```
 
 旁路：
 
 ```text
-Address: 0x841910
-Length:  0x00000104
-mem 0x841910 0x104
+Address: 0x841918
+Length:  0x00000114
+mem 0x841918 0x114
 ```
 
 长度 260 字节。两版都先确认：
@@ -74,6 +74,10 @@ mul64_lo = 0xABCDEF00
 | `+0xE8` | `bypass_gyro_rad_s[3]` | 三轴 float 角速度 |
 | `+0xF4` | `bypass_lpf_mps2[3]` | 三轴 float 低通输出 |
 | `+0x100` | `bypass_dt_s` | 本拍浮点时间间隔 |
+| `+0x104` | `bypass_cal_sum_ticks` | 校准累计 tick |
+| `+0x108` | `bypass_cal_max_ticks` | 校准最大 tick |
+| `+0x10C` | `bypass_lpf_sum_ticks` | 低通累计 tick |
+| `+0x110` | `bypass_lpf_max_ticks` | 低通最大 tick |
 
 原有控制/PWM 字段：
 
