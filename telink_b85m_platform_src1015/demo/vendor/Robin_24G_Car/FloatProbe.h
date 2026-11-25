@@ -66,6 +66,18 @@ typedef struct __attribute__((aligned(4))) {
 	float replace_dt_s;
 	s32 replace_acc_mg[3];
 	s32 replace_gyro_q10[3];
+	u32 replace_acc_cal_sum_ticks;
+	u32 replace_acc_cal_max_ticks;
+	u32 replace_gyro_cal_sum_ticks;
+	u32 replace_gyro_cal_max_ticks;
+	u32 replace_alpha_sum_ticks;
+	u32 replace_alpha_max_ticks;
+	u32 replace_lpf_sum_ticks;
+	u32 replace_lpf_max_ticks;
+	u32 replace_conv_sum_ticks;
+	u32 replace_conv_max_ticks;
+	u32 fixed_mul_ticks;
+	u32 fixed_div_ticks;
 } FloatProbeResult;
 
 extern volatile FloatProbeResult g_float_probe;

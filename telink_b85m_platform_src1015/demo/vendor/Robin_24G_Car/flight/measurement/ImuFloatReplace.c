@@ -25,6 +25,14 @@ static s32 float_to_s32(float v)
 	return (s32)(v >= 0.0f ? v + 0.5f : v - 0.5f);
 }
 
+static void record_ticks(volatile u32 *sum, volatile u32 *max, u32 value)
+{
+	*sum += value;
+	if (value > *max) {
+		*max = value;
+	}
+}
+
 void ImuFloatReplace_Init(void)
 {
 	s_lpf[0] = 0.0f;
@@ -37,40 +45,50 @@ void ImuFloatReplace_Init(void)
 
 void ImuFloatReplace_Run(ImuSample *sample)
 {
-	volatile float raw0 = (float)sample->raw_acc[0];
-	volatile float raw1 = (float)sample->raw_acc[1];
-	volatile float raw2 = (float)sample->raw_acc[2];
-	volatile float g0 = (float)sample->raw_gyro[0];
-	volatile float g1 = -(float)sample->raw_gyro[1];
-	volatile float g2 = -(float)sample->raw_gyro[2];
 	float acc_frd[3];
 	float gyro_frd[3];
 	float mps2[3];
 	float rad_s[3];
-	float dt_s = (float)sample->dt_ticks * s_inv_clock;
-	u32 dt_us = (sample->dt_ticks + FLIGHT_TICKS_PER_US / 2)
-				/ FLIGHT_TICKS_PER_US;
-	u32 t0 = clock_time();
+	float dt_s;
+	u32 dt_us;
+	u32 t0;
+	u32 t_acc;
+	u32 t_gyro;
+	u32 t_alpha = 0;
+	u32 t_lpf;
+	u32 t_conv;
 	u32 elapsed;
 	u32 i;
 
-	// 首次浮点转换之前开始计时。
-	acc_frd[0] = raw0;
-	acc_frd[1] = -raw1;
-	acc_frd[2] = -raw2;
-	gyro_frd[0] = g0;
-	gyro_frd[1] = g1;
-	gyro_frd[2] = g2;
+	// 计时起点放在首次 float 转换之前。
+	t0 = clock_time();
+	dt_s = (float)sample->dt_ticks * s_inv_clock;
+	dt_us = (sample->dt_ticks + FLIGHT_TICKS_PER_US / 2)
+			/ FLIGHT_TICKS_PER_US;
+
+	acc_frd[0] = (float)sample->raw_acc[0];
+	acc_frd[1] = -(float)sample->raw_acc[1];
+	acc_frd[2] = -(float)sample->raw_acc[2];
+	for (i = 0; i < 3; i++) {
+		mps2[i] = (acc_frd[i] - s_acc_off[i]) * s_acc_coeff[i];
+		g_float_probe.replace_acc_mps2[i] = mps2[i];
+	}
+	t_acc = clock_time();
+	record_ticks(&g_float_probe.replace_acc_cal_sum_ticks,
+				 &g_float_probe.replace_acc_cal_max_ticks, t_acc - t0);
+
+	gyro_frd[0] = (float)sample->raw_gyro[0];
+	gyro_frd[1] = -(float)sample->raw_gyro[1];
+	gyro_frd[2] = -(float)sample->raw_gyro[2];
 	for (i = 0; i < 3; i++) {
 		float bias_lsb = s_gyro_bias_q6[i] / 64.0f;
-		float gyro_q10;
 
-		mps2[i] = (acc_frd[i] - s_acc_off[i]) * s_acc_coeff[i];
-		gyro_q10 = (gyro_frd[i] - bias_lsb) * (s_gyro_coeff * 1024.0f);
-		rad_s[i] = gyro_q10 / 1024.0f;
-		g_float_probe.replace_acc_mps2[i] = mps2[i];
+		rad_s[i] = (gyro_frd[i] - bias_lsb) * s_gyro_coeff;
 		g_float_probe.replace_gyro_rad_s[i] = rad_s[i];
 	}
+	t_gyro = clock_time();
+	record_ticks(&g_float_probe.replace_gyro_cal_sum_ticks,
+				 &g_float_probe.replace_gyro_cal_max_ticks, t_gyro - t_acc);
 
 	if (!s_lpf_ok) {
 		s_lpf[0] = mps2[0];
@@ -80,16 +98,30 @@ void ImuFloatReplace_Run(ImuSample *sample)
 	} else if (sample->dt_ticks > (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
 		// 超过 100 ms 保持上一拍滤波值。
 	} else if (dt_s > 0.0f) {
+		u32 t_alpha0;
+
 		if (dt_us + 50 < s_alpha_dt_us || dt_us > s_alpha_dt_us + 50) {
 			float tau = (float)C_ACC_LPF_TAU_US * 0.000001f;
 			float dt = (float)dt_us * 0.000001f;
 
+			t_alpha0 = clock_time();
 			s_alpha = dt / (tau + dt);
 			s_alpha_dt_us = dt_us;
+			t_alpha = clock_time();
+			record_ticks(&g_float_probe.replace_alpha_sum_ticks,
+						 &g_float_probe.replace_alpha_max_ticks,
+						 t_alpha - t_alpha0);
 		}
+		t_lpf = clock_time();
 		for (i = 0; i < 3; i++) {
 			s_lpf[i] += s_alpha * (mps2[i] - s_lpf[i]);
 		}
+		t_lpf = clock_time();
+		record_ticks(&g_float_probe.replace_lpf_sum_ticks,
+					 &g_float_probe.replace_lpf_max_ticks,
+					 t_lpf - (t_alpha ? t_alpha : t_gyro));
+	} else {
+		t_lpf = clock_time();
 	}
 
 	for (i = 0; i < 3; i++) {
@@ -100,6 +132,9 @@ void ImuFloatReplace_Run(ImuSample *sample)
 		g_float_probe.replace_gyro_q10[i] = sample->gyro_q10[i];
 	}
 	g_float_probe.replace_dt_s = dt_s;
+	t_conv = clock_time();
+	record_ticks(&g_float_probe.replace_conv_sum_ticks,
+				 &g_float_probe.replace_conv_max_ticks, t_conv - t_lpf);
 
 	elapsed = (u32)(clock_time() - t0);
 	g_float_probe.replace_count++;

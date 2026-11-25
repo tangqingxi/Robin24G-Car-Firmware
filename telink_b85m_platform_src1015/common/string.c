@@ -206,32 +206,33 @@ void zeromem4(void *data, unsigned int len){
 /* TC32 的 unsigned long 只有 32 位；GCC 的 __muldi3 ABI 必须使用 64 位参数和返回值。 */
 typedef union {
 	unsigned long long u;
-	struct {
-		unsigned int lo;
-		unsigned int hi;
-	} w;
-} mul64_parts;
+	unsigned short h[4];
+} mul64_limb;
 
 unsigned long long __muldi3(unsigned long long a, unsigned long long b)
 {
-	mul64_parts aa = { .u = a };
-	mul64_parts bb = { .u = b };
-	mul64_parts res = { .u = 0 };
-	int i;
+	mul64_limb aa = { .u = a };
+	mul64_limb bb = { .u = b };
+	mul64_limb rr = { .u = 0 };
+	unsigned int carry = 0;
+	unsigned int k;
 
-	for (i = 0; i < 64; i++) {
-		if (aa.w.lo & 1u) {
-			unsigned int old = res.w.lo;
+	// 16 位分肢的 32 位部分积，避免 64 位乘法递归，也避免逐位移位循环。
+	for (k = 0; k < 4; k++) {
+		unsigned long long sum = carry;
+		unsigned int i;
 
-			res.w.lo += bb.w.lo;
-			res.w.hi += bb.w.hi + (res.w.lo < old ? 1u : 0u);
+		for (i = 0; i < 4; i++) {
+			unsigned int j = k - i;
+
+			if (j < 4) {
+				sum += (unsigned int)aa.h[i] * bb.h[j];
+			}
 		}
-		bb.w.hi = (bb.w.hi << 1) | (bb.w.lo >> 31);
-		bb.w.lo <<= 1;
-		aa.w.lo = (aa.w.lo >> 1) | (aa.w.hi << 31);
-		aa.w.hi >>= 1;
+		rr.h[k] = (unsigned short)sum;
+		carry = (unsigned int)(sum >> 16);
 	}
-	return res.u;
+	return rr.u;
 }
 
 

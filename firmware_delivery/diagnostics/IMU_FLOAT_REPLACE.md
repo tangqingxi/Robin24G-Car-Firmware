@@ -7,8 +7,8 @@ firmware_delivery\diagnostics\Robin_24G_Car_imu_float_replace.bin
 ```
 
 ```text
-30452 字节
-SHA256 9C6F22E4C429A43B92017AA9BE6EF4972A8221DD3855BB131B0447ECE94A2FC8
+30724 字节
+SHA256 57BD0211C7D66F890FD24A517AD02F9A5D86AD39F0A1209615A59DBA7A20A873
 烧录地址 0x4000
 ```
 
@@ -45,11 +45,11 @@ ImuMeasure_ReadRaw
 
 ```text
 Address: 0x841924
-Length:  0x00000160
-mem 0x841924 0x160
+Length:  0x00000190
+mem 0x841924 0x190
 ```
 
-长度 352 字节。先确认：
+长度 400 字节。先确认：
 
 ```text
 magic == 0x464C4F54
@@ -70,6 +70,18 @@ mul64_pass = 1
 | `+0x114` | `replace_count` | 浮点预处理次数 |
 | `+0x118` | `replace_sum_ticks` | 浮点预处理累计耗时 |
 | `+0x11C` | `replace_max_ticks` | 浮点预处理最大耗时 |
+| `+0x160` | `replace_acc_cal_sum_ticks` | 加计校准累计 |
+| `+0x164` | `replace_acc_cal_max_ticks` | 加计校准最大 |
+| `+0x168` | `replace_gyro_cal_sum_ticks` | 陀螺校准累计 |
+| `+0x16C` | `replace_gyro_cal_max_ticks` | 陀螺校准最大 |
+| `+0x170` | `replace_alpha_sum_ticks` | 低通系数重算累计 |
+| `+0x174` | `replace_alpha_max_ticks` | 低通系数重算最大 |
+| `+0x178` | `replace_lpf_sum_ticks` | 低通更新累计 |
+| `+0x17C` | `replace_lpf_max_ticks` | 低通更新最大 |
+| `+0x180` | `replace_conv_sum_ticks` | 转回 mg/Q10 累计 |
+| `+0x184` | `replace_conv_max_ticks` | 转回 mg/Q10 最大 |
+| `+0x188` | `fixed_mul_ticks` | 固定向量 float 乘法耗时 |
+| `+0x18C` | `fixed_div_ticks` | 固定向量 float 除法耗时 |
 | `+0x48` | `ctrl_max_ticks` | 整拍最大耗时 |
 | `+0x4C` | `remain_min_ticks` | PWM 写完最小剩余 |
 | `+0x50` | `missed_ticks` | 累计漏拍 |

@@ -63,8 +63,15 @@ static void fixed_test(void)
 
 	actual[0] = a + b;
 	actual[1] = a - b;
-	actual[2] = a * b;
-	actual[3] = a / b;
+	{
+		u32 t0 = clock_time();
+
+		actual[2] = a * b;
+		g_float_probe.fixed_mul_ticks = clock_time() - t0;
+		t0 = clock_time();
+		actual[3] = a / b;
+		g_float_probe.fixed_div_ticks = clock_time() - t0;
+	}
 	actual[4] = (a < b) ? 1.0f : 0.0f;
 	actual[5] = (a == b) ? 1.0f : 0.0f;
 	actual[6] = sqrtf(d);
