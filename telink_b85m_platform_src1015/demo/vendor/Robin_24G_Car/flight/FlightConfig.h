@@ -28,6 +28,10 @@
 
 #ifndef C_IMU_FLOAT_REPLACE
 #define C_IMU_FLOAT_REPLACE 0
+
+#ifndef C_FULL_FLOAT_PROTO
+#define C_FULL_FLOAT_PROTO 0
+#endif
 #endif
 #endif
 

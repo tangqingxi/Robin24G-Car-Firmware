@@ -20,6 +20,10 @@
 #if C_IMU_FLOAT_REPLACE
 #include "ImuFloatReplace.h"
 #endif
+#if C_FULL_FLOAT_PROTO
+#include "FullFloatProto.h"
+#include "UserPwm.h"
+#endif
 #ifdef FLIGHT_STARTUP_TEST
 static u8 s_replay_att_updated;
 #endif
@@ -153,6 +157,9 @@ void FlightLoop_Init(void)
 #if C_IMU_FLOAT_REPLACE
 	ImuFloatReplace_Init();
 #endif
+#if C_FULL_FLOAT_PROTO
+	FullFloatProto_Init();
+#endif
 	if (s_fl.inited) {
 		return;
 	}
@@ -278,6 +285,18 @@ void FlightLoop_Process(void)
 	RcInput_UpdateTimeouts(&s_fl.rc, now);
 	// 必须在下面的 t3488_read_6axis/Euler 之前完成四路清零。
 	FlightLoop_PreSampleSafety();
+#if C_FULL_FLOAT_PROTO
+	FullFloatProto_Run(&s_fl.imu, s_fl.rc.cmd);
+	LFmotDuty = 0;
+	LBmotDuty = 0;
+	RBmotDuty = 0;
+	RFmotDuty = 0;
+	Update4MotPwmDuty();
+#if C_FLOAT_PROBE
+	FloatProbe_CtrlEnd(s_fl.next_tick, s_fl.missed_ticks);
+#endif
+	return;
+#endif
 
 		{
 		ImuSample imu;

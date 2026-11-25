@@ -96,6 +96,15 @@ typedef struct __attribute__((aligned(4))) {
 	u32 div_recip_count;
 	u32 div_recip_sum_ticks;
 	u32 div_recip_max_ticks;
+	u32 full_count;
+	u32 full_imu_ticks;
+	u32 full_att_ticks;
+	u32 full_ctrl_ticks;
+	u32 full_mix_ticks;
+	u32 full_total_ticks;
+	u32 full_max_ticks;
+	float full_q[4];
+	float full_pwm[4];
 } FloatProbeResult;
 
 extern volatile FloatProbeResult g_float_probe;

@@ -99,3 +99,8 @@ python firmware_delivery\verify_hashes.py
 | 文件 | 用途 | 字节 | SHA256 |
 |---|---|---:|---|
 | `firmware_delivery/diagnostics/Robin_24G_Car_imu_float_replace.bin` | IMU 浮点预处理替换诊断 | 31748 | `9724C4AE1E486375E08F7E266757877B16418EB0C80EE6F3AD80FAEC809F0DE5` |
+## 全浮点飞控原型
+
+| 文件 | 用途 | 字节 | SHA256 |
+|---|---|---:|---|
+| `firmware_delivery/diagnostics/Robin_24G_Car_full_float_proto.bin` | 全浮点控制拍诊断 | 30212 | `C4638DAABD777D06A83958D2305FC0F0708E62D43DE1704AA0F10884DC591DF3` |

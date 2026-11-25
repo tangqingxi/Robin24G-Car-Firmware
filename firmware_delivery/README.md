@@ -102,3 +102,18 @@ mem 0x841938 0x1D8
 ```
 
 说明见 `diagnostics/IMU_FLOAT_REPLACE.md`。
+## 全浮点飞控原型
+
+```text
+firmware_delivery\diagnostics\Robin_24G_Car_full_float_proto.bin
+30212 字节
+SHA256 C4638DAABD777D06A83958D2305FC0F0708E62D43DE1704AA0F10884DC591DF3
+```
+
+BDT：
+
+```text
+mem 0x841960 0x214
+```
+
+说明见 `diagnostics/FULL_FLOAT_PROTO.md`。
