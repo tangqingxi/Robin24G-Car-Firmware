@@ -17,6 +17,9 @@
 #if C_IMU_FLOAT_BYPASS
 #include "ImuFloatBypass.h"
 #endif
+#if C_IMU_FLOAT_REPLACE
+#include "ImuFloatReplace.h"
+#endif
 #ifdef FLIGHT_STARTUP_TEST
 static u8 s_replay_att_updated;
 #endif
@@ -146,6 +149,9 @@ void FlightLoop_Init(void)
 #endif
 #if C_IMU_FLOAT_BYPASS
 	ImuFloatBypass_Init();
+#endif
+#if C_IMU_FLOAT_REPLACE
+	ImuFloatReplace_Init();
 #endif
 	if (s_fl.inited) {
 		return;
@@ -278,7 +284,15 @@ void FlightLoop_Process(void)
 #if C_FLIGHT_TIMING_DIAG
 		FlightTiming_ImuBegin((FlightTiming *)&g_flight_timing);
 #endif
+#if C_IMU_FLOAT_REPLACE
+		u8 read_fail = ImuMeasure_ReadRaw(&s_fl.imu, &imu);
+
+		if (!read_fail) {
+			ImuFloatReplace_Run(&imu);
+		}
+#else
 		u8 read_fail = ImuMeasure_Update(&s_fl.imu, &imu);
+#endif
 
 		for (i = 0; i < 3; i++) {
 			raw_a[i] = imu.raw_acc[i];

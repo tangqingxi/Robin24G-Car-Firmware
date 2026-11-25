@@ -94,3 +94,8 @@ python firmware_delivery\verify_hashes.py
 |---|---|---:|---|
 | `firmware_delivery/diagnostics/Robin_24G_Car_imu_float_control.bin` | 关闭每拍探针对照 | 29972 | `D7636CFDCF1580D58434ECDD3C9EE0708C583EA1BFD2AB93997A73B992476848` |
 | `firmware_delivery/diagnostics/Robin_24G_Car_imu_float_bypass.bin` | 每拍 IMU float 旁路 | 30628 | `3FD91E7EF026365EA1B8D7D44038B748C169D4AE546E9D9A70BA57CD4870CA78` |
+## IMU 浮点替换
+
+| 文件 | 用途 | 字节 | SHA256 |
+|---|---|---:|---|
+| `firmware_delivery/diagnostics/Robin_24G_Car_imu_float_replace.bin` | IMU 浮点预处理替换诊断 | 30452 | `9C6F22E4C429A43B92017AA9BE6EF4972A8221DD3855BB131B0447ECE94A2FC8` |

@@ -25,6 +25,10 @@
 
 #ifndef C_IMU_FLOAT_BYPASS
 #define C_IMU_FLOAT_BYPASS 0
+
+#ifndef C_IMU_FLOAT_REPLACE
+#define C_IMU_FLOAT_REPLACE 0
+#endif
 #endif
 
 #ifndef C_FLOAT_PROBE

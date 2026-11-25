@@ -25,3 +25,5 @@ Get-FileHash firmware_delivery\archive\Robin_24G_Car_timing_before_a76d5b6.bin -
 ```
 
 旧文件列表和哈希见 `firmware_delivery/INVENTORY.md`。
+
+IMU 浮点替换见 `IMU_FLOAT_REPLACE.md`。

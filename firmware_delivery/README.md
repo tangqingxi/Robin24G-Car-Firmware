@@ -87,3 +87,18 @@ python firmware_delivery\verify_hashes.py
 | 每拍旁路 float | `diagnostics/Robin_24G_Car_imu_float_bypass.bin` | 30628 | `3FD91E7EF026365EA1B8D7D44038B748C169D4AE546E9D9A70BA57CD4870CA78` |
 
 BDT 地址和字段见 `diagnostics/IMU_FLOAT_COMPARE.md`。
+## IMU 浮点替换
+
+```text
+firmware_delivery\diagnostics\Robin_24G_Car_imu_float_replace.bin
+30452 字节
+SHA256 9C6F22E4C429A43B92017AA9BE6EF4972A8221DD3855BB131B0447ECE94A2FC8
+```
+
+BDT：
+
+```text
+mem 0x841924 0x160
+```
+
+说明见 `diagnostics/IMU_FLOAT_REPLACE.md`。
