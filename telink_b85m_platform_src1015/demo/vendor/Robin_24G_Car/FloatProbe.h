@@ -3,10 +3,11 @@
 
 #include "types.h"
 
-// 运行时 float 运算诊断结果；通过 BDT 直接读取本结构。
+// 运行时 float 与 RAM 计时结果；通过 BDT 直接读取本结构。
 typedef struct __attribute__((aligned(4))) {
 	u32 magic;
 	u32 seq;
+
 	float add;
 	float sub;
 	float mul;
@@ -20,11 +21,28 @@ typedef struct __attribute__((aligned(4))) {
 	float acc_x_mps2;
 	float gyro_x_rad_s;
 	float dt_s;
+
+	u32 probe_count;
+	u32 probe_sum_ticks;
+	u32 probe_max_ticks;
+	u32 ctrl_max_ticks;
+	u32 remain_min_ticks;
+	u32 missed_ticks;
+	u32 ctrl_start;
+
+	u32 fixed_mask;
+	u32 fixed_pass;
+	float fixed_expected[8];
+	float fixed_actual[8];
+	s32 fixed_int_expected;
+	s32 fixed_int_actual;
 } FloatProbeResult;
 
 extern volatile FloatProbeResult g_float_probe;
 
 void FloatProbe_Init(void);
 void FloatProbe_Run(const int in[4], u32 tick, s32 acc_mg, s32 gyro_q10);
+void FloatProbe_CtrlBegin(u32 now);
+void FloatProbe_CtrlEnd(u32 next_tick, u16 missed_ticks);
 
 #endif /* FLOAT_PROBE_H */

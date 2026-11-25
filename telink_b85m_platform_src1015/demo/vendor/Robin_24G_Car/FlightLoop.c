@@ -243,6 +243,9 @@ void FlightLoop_Process(void)
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_CtrlBegin((FlightTiming *)&g_flight_timing, now);
 #endif
+#if C_FLOAT_PROBE
+	FloatProbe_CtrlBegin(now);
+#endif
 	if (s_fl.stats_init) {
 		u32 gap = now - s_fl.last_actual;
 		u16 gap_ms = (u16)((gap + FLIGHT_TICKS_PER_MS / 2)
@@ -329,6 +332,9 @@ void FlightLoop_Process(void)
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_CtrlEnd((FlightTiming *)&g_flight_timing, s_fl.next_tick);
 	g_flight_timing.missed_ticks = s_fl.missed_ticks;
+#endif
+#if C_FLOAT_PROBE
+	FloatProbe_CtrlEnd(s_fl.next_tick, s_fl.missed_ticks);
 #endif
 
 #if C_FLIGHT_BARO_EN

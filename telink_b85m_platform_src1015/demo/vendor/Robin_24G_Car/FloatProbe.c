@@ -1,9 +1,76 @@
 #include "FloatProbe.h"
 #include <math.h>
+#include "lib/include/stimer.h"
+
 
 volatile FloatProbeResult g_float_probe;
 static u32 s_last_tick;
 static u8 s_have_tick;
+
+// 已知测试输入和预期值都用 volatile，防止编译器提前算掉。
+static volatile float s_fixed_a = 1.5f;
+static volatile float s_fixed_b = 2.25f;
+static volatile float s_fixed_c = -1.75f;
+static volatile float s_fixed_d = 9.0f;
+static volatile s32 s_fixed_int = -123;
+static volatile float s_fixed_exp[8] = {
+	3.75f,       // add
+	-0.75f,      // sub
+	3.375f,      // mul
+	0.6666667f,  // div
+	1.0f,        // cmp_lt
+	0.0f,        // cmp_eq
+	3.0f,        // sqrt
+	-123.0f      // int -> float
+};
+static volatile s32 s_fixed_int_exp = -1;
+
+static u32 float_bits(float v)
+{
+	union {
+		float f;
+		u32 u;
+	} x;
+
+	x.f = v;
+	return x.u;
+}
+
+static void fixed_test(void)
+{
+	volatile float a = s_fixed_a;
+	volatile float b = s_fixed_b;
+	volatile float c = s_fixed_c;
+	volatile float d = s_fixed_d;
+	volatile s32 iv = s_fixed_int;
+	float actual[8];
+	u32 mask = 0;
+	u32 i;
+
+	actual[0] = a + b;
+	actual[1] = a - b;
+	actual[2] = a * b;
+	actual[3] = a / b;
+	actual[4] = (a < b) ? 1.0f : 0.0f;
+	actual[5] = (a == b) ? 1.0f : 0.0f;
+	actual[6] = sqrtf(d);
+	actual[7] = (float)iv;
+
+	for (i = 0; i < 8; i++) {
+		g_float_probe.fixed_expected[i] = s_fixed_exp[i];
+		g_float_probe.fixed_actual[i] = actual[i];
+		if (float_bits(actual[i]) == float_bits(s_fixed_exp[i])) {
+			mask |= (u32)1u << i;
+		}
+	}
+	g_float_probe.fixed_int_expected = s_fixed_int_exp;
+	g_float_probe.fixed_int_actual = (s32)c;
+	if (g_float_probe.fixed_int_actual == s_fixed_int_exp) {
+		mask |= (u32)1u << 8;
+	}
+	g_float_probe.fixed_mask = mask;
+	g_float_probe.fixed_pass = (mask == 0x1FFu) ? 1u : 0u;
+}
 
 void FloatProbe_Init(void)
 {
@@ -22,11 +89,19 @@ void FloatProbe_Init(void)
 	g_float_probe.acc_x_mps2 = 0.0f;
 	g_float_probe.gyro_x_rad_s = 0.0f;
 	g_float_probe.dt_s = 0.0f;
+	g_float_probe.probe_count = 0;
+	g_float_probe.probe_sum_ticks = 0;
+	g_float_probe.probe_max_ticks = 0;
+	g_float_probe.ctrl_max_ticks = 0;
+	g_float_probe.remain_min_ticks = 0xFFFFFFFFu;
+	g_float_probe.missed_ticks = 0;
+	g_float_probe.ctrl_start = 0;
+	g_float_probe.fixed_mask = 0;
+	g_float_probe.fixed_pass = 0;
 	s_last_tick = 0;
 	s_have_tick = 0;
 }
 
-// 所有操作数来自运行时输入，volatile 阻止常量折叠。
 void FloatProbe_Run(const int in[4], u32 tick, s32 acc_mg, s32 gyro_q10)
 {
 	volatile float a = (float)in[0];
@@ -35,6 +110,8 @@ void FloatProbe_Run(const int in[4], u32 tick, s32 acc_mg, s32 gyro_q10)
 	volatile float d = (float)in[3];
 	volatile float den = (float)(in[1] + 1);
 	u32 dt = s_have_tick ? (u32)(tick - s_last_tick) : 0u;
+	u32 t0 = clock_time();
+	u32 elapsed;
 	float norm2;
 
 	g_float_probe.add = a + b;
@@ -54,7 +131,38 @@ void FloatProbe_Run(const int in[4], u32 tick, s32 acc_mg, s32 gyro_q10)
 	g_float_probe.acc_x_mps2 = (float)acc_mg * 0.001f * 9.80665f;
 	g_float_probe.gyro_x_rad_s = (float)gyro_q10 / 1024.0f;
 	g_float_probe.dt_s = (float)dt / 24000000.0f;
+
+	fixed_test();
+
+	elapsed = (u32)(clock_time() - t0);
+	g_float_probe.probe_count++;
+	g_float_probe.probe_sum_ticks += elapsed;
+	if (elapsed > g_float_probe.probe_max_ticks) {
+		g_float_probe.probe_max_ticks = elapsed;
+	}
 	g_float_probe.seq++;
 	s_last_tick = tick;
 	s_have_tick = 1;
+}
+
+void FloatProbe_CtrlBegin(u32 now)
+{
+	g_float_probe.ctrl_start = now;
+}
+
+void FloatProbe_CtrlEnd(u32 next_tick, u16 missed_ticks)
+{
+	u32 d = (u32)(clock_time() - g_float_probe.ctrl_start);
+	s32 remain = (s32)(next_tick - clock_time());
+
+	if (d > g_float_probe.ctrl_max_ticks) {
+		g_float_probe.ctrl_max_ticks = d;
+	}
+	if (remain < 0) {
+		remain = 0;
+	}
+	if ((u32)remain < g_float_probe.remain_min_ticks) {
+		g_float_probe.remain_min_ticks = (u32)remain;
+	}
+	g_float_probe.missed_ticks = missed_ticks;
 }
