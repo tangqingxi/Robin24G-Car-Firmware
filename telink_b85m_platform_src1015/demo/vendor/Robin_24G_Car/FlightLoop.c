@@ -11,6 +11,9 @@
 #include "my_t3488.h"
 #include "ImuMeasure.h"
 #include "AttitudeEstimate.h"
+#if C_FLOAT_PROBE
+#include "FloatProbe.h"
+#endif
 #ifdef FLIGHT_STARTUP_TEST
 static u8 s_replay_att_updated;
 #endif
@@ -134,6 +137,9 @@ void FlightLoop_Init(void)
 
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_Init((FlightTiming *)&g_flight_timing);
+#endif
+#if C_FLOAT_PROBE
+	FloatProbe_Init();
 #endif
 	if (s_fl.inited) {
 		return;
@@ -282,6 +288,10 @@ void FlightLoop_Process(void)
 			}
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
+#if C_FLOAT_PROBE
+			FloatProbe_Run(s_fl.rc.cmd, imu.tick, imu.acc_mg[0],
+						   imu.gyro_q10[0]);
+#endif
 #if C_FLIGHT_TIMING_DIAG
 			FlightTiming_ImuEnd((FlightTiming *)&g_flight_timing);
 #endif
