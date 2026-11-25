@@ -41,13 +41,25 @@ typedef struct __attribute__((aligned(4))) {
 	u32 mul64_hi_expected;
 	u32 mul64_lo_expected;
 	u32 mul64_pass;
+	u32 ctrl_late_max_ticks;
+	u32 ctrl_late_sum_ticks;
+	u32 ctrl_count;
+	u32 missed_start;
+	u32 new_missed_ticks;
+	u32 bypass_count;
+	u32 bypass_sum_ticks;
+	u32 bypass_max_ticks;
+	float bypass_acc_mps2[3];
+	float bypass_gyro_rad_s[3];
+	float bypass_lpf_mps2[3];
+	float bypass_dt_s;
 } FloatProbeResult;
 
 extern volatile FloatProbeResult g_float_probe;
 
 void FloatProbe_Init(void);
 void FloatProbe_Run(const int in[4], u32 tick, s32 acc_mg, s32 gyro_q10);
-void FloatProbe_CtrlBegin(u32 now);
+void FloatProbe_CtrlBegin(u32 now, u32 planned, u16 missed_ticks);
 void FloatProbe_CtrlEnd(u32 next_tick, u16 missed_ticks);
 
 #endif /* FLOAT_PROBE_H */

@@ -1,5 +1,6 @@
 # 诊断镜像说明
 
+IMU float 两种模式见 `IMU_FLOAT_COMPARE.md`。
 本目录仅保留当前 FloatProbe 诊断；计时镜像和历史诊断已移到 Git 历史，按 `firmware_delivery/INVENTORY.md` 恢复。
 
 ## FloatProbe 验收

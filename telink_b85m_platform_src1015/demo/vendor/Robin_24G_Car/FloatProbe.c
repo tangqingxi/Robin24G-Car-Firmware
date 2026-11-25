@@ -174,9 +174,19 @@ void FloatProbe_Run(const int in[4], u32 tick, s32 acc_mg, s32 gyro_q10)
 	s_have_tick = 1;
 }
 
-void FloatProbe_CtrlBegin(u32 now)
+void FloatProbe_CtrlBegin(u32 now, u32 planned, u16 missed_ticks)
 {
+	u32 late = (u32)(now - planned);
+
 	g_float_probe.ctrl_start = now;
+	if (g_float_probe.ctrl_count == 0) {
+		g_float_probe.missed_start = missed_ticks;
+	}
+	g_float_probe.ctrl_count++;
+	g_float_probe.ctrl_late_sum_ticks += late;
+	if (late > g_float_probe.ctrl_late_max_ticks) {
+		g_float_probe.ctrl_late_max_ticks = late;
+	}
 }
 
 void FloatProbe_CtrlEnd(u32 next_tick, u16 missed_ticks)
@@ -194,4 +204,6 @@ void FloatProbe_CtrlEnd(u32 next_tick, u16 missed_ticks)
 		g_float_probe.remain_min_ticks = (u32)remain;
 	}
 	g_float_probe.missed_ticks = missed_ticks;
+	g_float_probe.new_missed_ticks = (u32)missed_ticks
+									  - g_float_probe.missed_start;
 }

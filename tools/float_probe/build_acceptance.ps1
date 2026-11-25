@@ -1,7 +1,8 @@
-﻿param(
+param(
     [string]$SourceRoot = '',
     [string]$OutDir = 'E:\tmp\float_probe_build',
-    [string]$Toolchain = 'E:\Tools\TelinkIoTStudio\opt\tc32'
+    [string]$Toolchain = 'E:\Tools\TelinkIoTStudio\opt\tc32',
+    [string[]]$Define = @()
 )
 
 # 从版本管理中的源码构建软浮点库和验收镜像。
@@ -12,7 +13,7 @@ $SourceRoot = (Resolve-Path -LiteralPath $SourceRoot).Path
 $Toolchain = (Resolve-Path -LiteralPath $Toolchain).Path
 $OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
 if ($OutDir -eq $SourceRoot -or $OutDir.StartsWith($SourceRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    throw '构建输出必须放在源码目录外'
+    throw 'build output must be outside source'
 }
 $sf = Join-Path $SourceRoot 'tools\float_probe\softfloat3'
 $gcc = Join-Path $Toolchain 'bin\tc32-elf-gcc.exe'
@@ -55,6 +56,8 @@ $objects = @(Get-ChildItem -LiteralPath $obj -File -Filter '*.o' | Sort-Object N
 if ($LASTEXITCODE -ne 0) { throw 'libsoftfloat.a 打包失败' }
 
 $builder = Join-Path $repo 'tools\build_tc32_flight.py'
+$defineArgs = @()
+foreach ($d in $Define) { $defineArgs += ('--define=' + $d) }
 python -B $builder --source-root $SourceRoot --toolchain $Toolchain `
-    --out-dir $buildDir --probe-library $library
+    --out-dir $buildDir --probe-library $library @defineArgs
 if ($LASTEXITCODE -ne 0) { throw 'FloatProbe 构建失败' }

@@ -14,6 +14,9 @@
 #if C_FLOAT_PROBE
 #include "FloatProbe.h"
 #endif
+#if C_IMU_FLOAT_BYPASS
+#include "ImuFloatBypass.h"
+#endif
 #ifdef FLIGHT_STARTUP_TEST
 static u8 s_replay_att_updated;
 #endif
@@ -141,6 +144,9 @@ void FlightLoop_Init(void)
 #if C_FLOAT_PROBE
 	FloatProbe_Init();
 #endif
+#if C_IMU_FLOAT_BYPASS
+	ImuFloatBypass_Init();
+#endif
 	if (s_fl.inited) {
 		return;
 	}
@@ -244,7 +250,7 @@ void FlightLoop_Process(void)
 	FlightTiming_CtrlBegin((FlightTiming *)&g_flight_timing, now);
 #endif
 #if C_FLOAT_PROBE
-	FloatProbe_CtrlBegin(now);
+	FloatProbe_CtrlBegin(now, planned, s_fl.missed_ticks);
 #endif
 	if (s_fl.stats_init) {
 		u32 gap = now - s_fl.last_actual;
@@ -291,9 +297,12 @@ void FlightLoop_Process(void)
 			}
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
-#if C_FLOAT_PROBE
+#if C_FLOAT_PROBE_LIVE
 			FloatProbe_Run(s_fl.rc.cmd, imu.tick, imu.acc_mg[0],
 						   imu.gyro_q10[0]);
+#endif
+#if C_IMU_FLOAT_BYPASS
+			ImuFloatBypass_Run(&imu);
 #endif
 #if C_FLIGHT_TIMING_DIAG
 			FlightTiming_ImuEnd((FlightTiming *)&g_flight_timing);

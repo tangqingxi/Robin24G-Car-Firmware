@@ -78,3 +78,12 @@ python firmware_delivery\verify_hashes.py
 - 飞控算法和参数未改；
 - 1 Hz 气压代码仍保留，默认关闭；
 - 本轮未烧录、未操作实机。
+
+## IMU float 无桨对照
+
+| 模式 | 镜像 | 字节 | SHA256 |
+|---|---|---:|---|
+| 关闭每拍探针 | `diagnostics/Robin_24G_Car_imu_float_control.bin` | 29972 | `583732173AD596C52A48586BC6CCADB2DC50FBB51D1B42D638071820A9E5FD36` |
+| 每拍旁路 float | `diagnostics/Robin_24G_Car_imu_float_bypass.bin` | 30500 | `7AFDE85C59A262F7AE289859C7D161D57AD715DC55002AEC4EB86A8A3CE0988B` |
+
+BDT 地址和字段见 `diagnostics/IMU_FLOAT_COMPARE.md`。

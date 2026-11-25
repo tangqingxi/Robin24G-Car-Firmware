@@ -11,7 +11,7 @@ import tempfile
 from check_bin_size import check_bin_size
 
 
-def build(source_root, toolchain, out_dir, probe_library):
+def build(source_root, toolchain, out_dir, probe_library, extra_defines=None):
     sdk = source_root / "telink_b85m_platform_src1015"
     config = sdk / "cmake_configs" / "TC_PLATFORM_SDK_122X_cmake.json"
     targets = json.loads(config.read_text(encoding="utf-8"))["targets"]
@@ -46,6 +46,8 @@ def build(source_root, toolchain, out_dir, probe_library):
     libraries = [f"-l{library}" for library in target["linker_libraries"]]
     if probe_library:
         c_options.append("-DC_FLOAT_PROBE=1")
+        for extra in (extra_defines or []):
+            c_options.extend(extra.replace(",", " ").split())
         libraries.insert(0, probe_library)
 
     objects = []
@@ -77,6 +79,7 @@ def main():
     parser.add_argument("--toolchain", type=Path, default=Path(r"E:\Tools\TelinkIoTStudio\opt\tc32"))
     parser.add_argument("--out-dir", type=Path, help="构建输出的父目录，每次创建独立子目录")
     parser.add_argument("--probe-library", type=Path, help="启用 FloatProbe 并链接指定的软浮点库")
+    parser.add_argument("--define", action="append", default=[], help="额外的 C 宏定义，可重复")
     args = parser.parse_args()
     root = args.source_root.resolve(strict=True)
     parent = args.out_dir.resolve() if args.out_dir else Path(tempfile.gettempdir()).resolve()
@@ -85,7 +88,7 @@ def main():
     parent.mkdir(parents=True, exist_ok=True)
     out_dir = Path(tempfile.mkdtemp(prefix="robin_tc32_", dir=parent))
     library = args.probe_library.resolve(strict=True) if args.probe_library else None
-    build(root, args.toolchain.resolve(strict=True), out_dir, library)
+    build(root, args.toolchain.resolve(strict=True), out_dir, library, args.define)
 
 
 if __name__ == "__main__":
