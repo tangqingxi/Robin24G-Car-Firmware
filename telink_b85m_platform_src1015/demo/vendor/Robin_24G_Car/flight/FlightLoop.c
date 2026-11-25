@@ -17,6 +17,10 @@ static u8 s_replay_att_updated;
 #if C_FLIGHT_BARO_EN
 #include "BaroMeasure.h"
 #endif
+#if C_AZ_HB_DIAG
+#include "BaroAltitude.h"
+#include "VerticalAccel.h"
+#endif
 
 // 当前实飞基线：200 Hz / 5 ms 调度 FlightLoop_Process。
 // 每拍顺序：RcInput 超时 → PreSampleSafety 先清四路 PWM
@@ -50,6 +54,28 @@ static FlightLoopState s_fl;
 volatile FlightTiming g_flight_timing;
 #endif
 
+#if C_AZ_HB_DIAG
+volatile struct __attribute__((aligned(4))) {
+	u32 magic;
+	u32 az_updates;
+	u32 az_valid;
+	u32 az_invalid;
+	u32 az_dropped;
+	u32 az_tick;
+	u32 az_mm_s2;
+	u32 hb_updates;
+	u32 hb_valid;
+	u32 hb_invalid;
+	u32 hb_tick;
+	u32 hb_mm;
+	u32 hb_seq;
+	u32 hb_seen_seq;
+	u32 hb_dropped;
+} g_az_hb_diag;
+static VerticalAccel s_vaccel;
+static BaroAltitude s_baro_alt;
+#endif
+
 #if C_FLIGHT_BARO_EN
 // 仅供 BDT 从 RAM 观察，8 个小端 32 位字。控制循环持续刷新。
 static volatile struct __attribute__((aligned(4))) {
@@ -78,6 +104,26 @@ static void flight_baro_step(void)
 			s_flight_baro_diag.sample_tick = sample.tick;
 			s_flight_baro_diag.pressure_01pa = sample.pressure_01pa;
 			s_flight_baro_diag.samples = sample.sequence;
+#if C_AZ_HB_DIAG
+			if (sample.sequence != g_az_hb_diag.hb_seen_seq) {
+				if (g_az_hb_diag.hb_seen_seq
+					&& sample.sequence > g_az_hb_diag.hb_seen_seq + 1) {
+					g_az_hb_diag.hb_dropped +=
+						sample.sequence - g_az_hb_diag.hb_seen_seq - 1;
+				}
+				g_az_hb_diag.hb_seen_seq = sample.sequence;
+				g_az_hb_diag.hb_updates++;
+				if (BaroAltitude_Update(&s_baro_alt, &sample, now, 1)) {
+					g_az_hb_diag.hb_valid = 1;
+					g_az_hb_diag.hb_tick = sample.tick;
+					g_az_hb_diag.hb_mm = s_baro_alt.hb_mm;
+					g_az_hb_diag.hb_seq = sample.sequence;
+				} else {
+					g_az_hb_diag.hb_valid = 0;
+					g_az_hb_diag.hb_invalid++;
+				}
+			}
+#endif
 		}
 	}
 	s_flight_baro_diag.current_tick = now;
@@ -134,6 +180,25 @@ void FlightLoop_Init(void)
 
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_Init((FlightTiming *)&g_flight_timing);
+#endif
+#if C_AZ_HB_DIAG
+	g_az_hb_diag.magic = 0x415A4842u; // "AZHB"
+	g_az_hb_diag.az_updates = 0;
+	g_az_hb_diag.az_valid = 0;
+	g_az_hb_diag.az_invalid = 0;
+	g_az_hb_diag.az_dropped = 0;
+	g_az_hb_diag.az_tick = 0;
+	g_az_hb_diag.az_mm_s2 = 0;
+	g_az_hb_diag.hb_updates = 0;
+	g_az_hb_diag.hb_valid = 0;
+	g_az_hb_diag.hb_invalid = 0;
+	g_az_hb_diag.hb_tick = 0;
+	g_az_hb_diag.hb_mm = 0;
+	g_az_hb_diag.hb_seq = 0;
+	g_az_hb_diag.hb_seen_seq = 0;
+	g_az_hb_diag.hb_dropped = 0;
+	VerticalAccel_Init(&s_vaccel);
+	BaroAltitude_Init(&s_baro_alt);
 #endif
 	if (s_fl.inited) {
 		return;
@@ -273,6 +338,10 @@ void FlightLoop_Process(void)
 			FlightTiming_ImuEnd((FlightTiming *)&g_flight_timing);
 #endif
 			imu_ok = 0;
+#if C_AZ_HB_DIAG
+			g_az_hb_diag.az_dropped++;
+			g_az_hb_diag.az_valid = 0;
+#endif
 			AttitudeControl_ClearOutputs(&s_fl.attc);
 			RateControl_ClearOutputs(&s_fl.ratec);
 			FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_ATT);
@@ -282,6 +351,21 @@ void FlightLoop_Process(void)
 			}
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
+#if C_AZ_HB_DIAG
+			g_az_hb_diag.az_updates++;
+			if (AttitudeEstimate_IsReady(&s_fl.attitude)
+				&& VerticalAccel_Update(&s_vaccel,
+					AttitudeEstimate_GetState(&s_fl.attitude),
+					imu.acc_mg, imu.tick, g_az_hb_diag.az_updates,
+					1, 1)) {
+				g_az_hb_diag.az_valid = 1;
+				g_az_hb_diag.az_tick = imu.tick;
+				g_az_hb_diag.az_mm_s2 = s_vaccel.az_mm_s2;
+			} else {
+				g_az_hb_diag.az_valid = 0;
+				g_az_hb_diag.az_invalid++;
+			}
+#endif
 #if C_FLIGHT_TIMING_DIAG
 			FlightTiming_ImuEnd((FlightTiming *)&g_flight_timing);
 #endif

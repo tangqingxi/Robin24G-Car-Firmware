@@ -11,7 +11,7 @@ import tempfile
 from check_bin_size import check_bin_size
 
 
-def build(source_root, toolchain, out_dir):
+def build(source_root, toolchain, out_dir, extra_defines=None):
     sdk = source_root / "telink_b85m_platform_src1015"
     config = sdk / "cmake_configs" / "TC_PLATFORM_SDK_122X_cmake.json"
     targets = json.loads(config.read_text(encoding="utf-8"))["targets"]
@@ -41,7 +41,10 @@ def build(source_root, toolchain, out_dir):
     c_options = options("c_compile_options")
     if "-DC_FLIGHT_CONTROL_EN=1" not in c_options:
         c_options.append("-DC_FLIGHT_CONTROL_EN=1")
-    c_options.append("-DC_FLIGHT_BARO_EN=0")
+    if not any("C_FLIGHT_BARO_EN" in d for d in (extra_defines or [])):
+        c_options.append("-DC_FLIGHT_BARO_EN=0")
+    for extra in (extra_defines or []):
+        c_options.extend(extra.replace(",", " ").split())
     asm_options = options("asm_compile_options")
     libraries = [f"-l{library}" for library in target["linker_libraries"]]
 
@@ -71,6 +74,7 @@ def main():
     parser.add_argument("--source-root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--toolchain", type=Path, default=Path(r"E:\Tools\TelinkIoTStudio\opt\tc32"))
     parser.add_argument("--out-dir", type=Path, help="构建输出的父目录，每次创建独立子目录")
+    parser.add_argument("--define", action="append", default=[], help="额外的 C 宏定义，可重复")
     args = parser.parse_args()
     root = args.source_root.resolve(strict=True)
     parent = args.out_dir.resolve() if args.out_dir else Path(tempfile.gettempdir()).resolve()
@@ -78,7 +82,7 @@ def main():
         parser.error("构建输出必须放在源码目录外")
     parent.mkdir(parents=True, exist_ok=True)
     out_dir = Path(tempfile.mkdtemp(prefix="robin_tc32_", dir=parent))
-    build(root, args.toolchain.resolve(strict=True), out_dir)
+    build(root, args.toolchain.resolve(strict=True), out_dir, args.define)
 
 
 if __name__ == "__main__":

@@ -122,6 +122,11 @@ try {
         (Join-Path $Estimation 'BaroAltitude.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
 
+    Invoke-Case 'vertical_accel' @(
+        (Join-Path $Here 'test_vertical_accel.c'),
+        (Join-Path $Estimation 'VerticalAccel.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
+
     Invoke-Case 'baro_drift' @(
         (Join-Path $Here 'test_baro_bdt.c'),
         (Join-Path $Car 'BaroBdt.c')

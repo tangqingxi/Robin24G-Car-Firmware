@@ -47,3 +47,19 @@ python firmware_delivery\verify_hashes.py
 - 1 Hz 气压测量和定点温补保留，默认关闭；
 - 唯一 Telink 工程仍为 `telink_b85m_platform_src1015\project\tlsr_tc32\tc122x`；
 - 本轮未烧录、未操作实机。
+
+## az / hb 诊断
+
+```text
+firmware_delivery\diagnostics\Robin_24G_Car_azhb_diag.bin
+28740 字节
+SHA256 C8ABDFF3ACAB60BCED5607CAB156F020391A7480475238C9B572D711212962A3
+```
+
+BDT：
+
+```text
+mem 0x841944 0x64
+```
+
+说明见 `diagnostics/AZ_HB_DIAG.md`。
