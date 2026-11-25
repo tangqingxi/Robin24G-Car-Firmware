@@ -52,14 +52,14 @@ python firmware_delivery\verify_hashes.py
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_azhb_diag.bin
-30116 字节
-SHA256 273E6951B33A3071671FBAA3EE518438B28619B927256D20220F19228AFA8551
+30628 字节
+SHA256 97A727E8301F1B28B2A9D3C4517B3294CD55A309DAFF55953AB1DCD79B01E76F
 ```
 
 BDT：
 
 ```text
-mem 0x841A9C 0x80
+mem 0x841BD4 0x8C
 ```
 
 说明见 `diagnostics/AZ_HB_DIAG.md`。

@@ -103,4 +103,4 @@ a5a86ad
 
 | 文件 | 用途 | 字节 | SHA256 |
 |---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_azhb_diag.bin` | 定点 az/hb 同步观测 | 30116 | `273E6951B33A3071671FBAA3EE518438B28619B927256D20220F19228AFA8551` |
+| `firmware_delivery/diagnostics/Robin_24G_Car_azhb_diag.bin` | 定点 az/hb 同步观测 | 30628 | `97A727E8301F1B28B2A9D3C4517B3294CD55A309DAFF55953AB1DCD79B01E76F` |

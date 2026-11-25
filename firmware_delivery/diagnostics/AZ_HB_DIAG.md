@@ -7,8 +7,8 @@ firmware_delivery\diagnostics\Robin_24G_Car_azhb_diag.bin
 ```
 
 ```text
-30116 字节
-SHA256 273E6951B33A3071671FBAA3EE518438B28619B927256D20220F19228AFA8551
+30628 字节
+SHA256 97A727E8301F1B28B2A9D3C4517B3294CD55A309DAFF55953AB1DCD79B01E76F
 烧录地址 0x4000
 ```
 
@@ -59,12 +59,12 @@ ST,tick,0,0,0,0,0,0,pwm_max,full_max,remain_min,missed,az_drop,hb_drop,tx_drop
 两块连续：
 
 ```text
-Address: 0x841A9C
-Length:  0x00000080
-mem 0x841A9C 0x80
+Address: 0x841BD4
+Length:  0x0000008C
+mem 0x841BD4 0x8C
 ```
 
-`g_flight_timing` 位于 `0x841A9C`：
+`g_flight_timing` 位于 `0x841BD4`：
 
 | 偏移 | 字段 |
 |---:|---|
@@ -72,7 +72,7 @@ mem 0x841A9C 0x80
 | `+0x14` | `remain_min_ticks`：PWM 写完最小余量 |
 | `+0x18` | `missed_ticks`：累计漏拍 |
 
-`g_az_hb_diag` 位于 `0x841AC4`：
+`g_az_hb_diag` 位于 `0x841BFC`：
 
 | 偏移 | 字段 |
 |---:|---|
@@ -98,6 +98,9 @@ mem 0x841A9C 0x80
 | `+0x4C` | `missed_ticks` |
 | `+0x50` | `missed_start` |
 | `+0x54` | `uart_drop` |
+| `+0x58` | `az_log_drop` | AZ 队列覆盖/丢帧 |
+| `+0x5C` | `hb_log_drop` | HB 队列覆盖/丢帧 |
+| `+0x60` | `st_log_drop` | ST 队列覆盖/丢帧 |
 
 `full_max_ticks` 包含 PWM 之后的气压处理和 AZ/HB/ST 入队；它的统计口径比 `pwm_max_ticks` 更完整。
 

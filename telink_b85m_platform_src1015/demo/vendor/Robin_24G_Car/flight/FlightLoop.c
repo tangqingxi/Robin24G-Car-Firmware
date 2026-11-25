@@ -79,6 +79,9 @@ volatile struct __attribute__((aligned(4))) {
 	u32 missed_ticks;
 	u32 missed_start;
 	u32 uart_drop;
+	u32 az_log_drop;
+	u32 hb_log_drop;
+	u32 st_log_drop;
 } g_az_hb_diag;
 static VerticalAccel s_vaccel;
 static BaroAltitude s_baro_alt;
@@ -135,6 +138,9 @@ static void flight_baro_step(void)
 				} else {
 					g_az_hb_diag.hb_valid = 0;
 					g_az_hb_diag.hb_invalid++;
+					g_az_hb_diag.hb_zero_ready = s_baro_alt.zero_ready;
+					AzHbLog_Hb(sample.tick, sample.sequence,
+							   0, 0, s_baro_alt.zero_ready);
 				}
 			}
 #endif
@@ -219,6 +225,9 @@ void FlightLoop_Init(void)
 	g_az_hb_diag.hb_seen_seq = 0;
 	g_az_hb_diag.hb_dropped = 0;
 	g_az_hb_diag.hb_zero_ready = 0;
+	g_az_hb_diag.az_log_drop = 0;
+	g_az_hb_diag.hb_log_drop = 0;
+	g_az_hb_diag.st_log_drop = 0;
 	g_az_hb_diag.pwm_max_ticks = 0;
 	g_az_hb_diag.full_max_ticks = 0;
 	g_az_hb_diag.remain_min_ticks = 0xFFFFFFFFu;
@@ -448,20 +457,30 @@ void FlightLoop_Process(void)
 #endif
 #if C_AZ_HB_DIAG
 	{
-		u32 end = clock_time();
-		u32 total = end - s_ctrl_entry;
-		s32 remain = (s32)(s_fl.next_tick - end);
-		u32 new_missed = (u32)s_fl.missed_ticks
-			- g_az_hb_diag.missed_start;
+		u32 end;
+		u32 total;
+		u32 new_missed;
+		s32 remain;
 
+		g_az_hb_diag.pwm_max_ticks = g_flight_timing.ctrl_max_ticks;
+		// 日志发送尝试在当前拍内完成，并计入整拍耗时。
+		AzHbLog_Service();
+		end = clock_time();
+		total = end - s_ctrl_entry;
+		remain = (s32)(s_fl.next_tick - end);
+		new_missed = (u32)s_fl.missed_ticks
+			- g_az_hb_diag.missed_start;
 		if (remain < 0) remain = 0;
 		if ((u32)remain < s_remain_min) s_remain_min = (u32)remain;
-		g_az_hb_diag.pwm_max_ticks = g_flight_timing.ctrl_max_ticks;
 		if (total > g_az_hb_diag.full_max_ticks)
 			g_az_hb_diag.full_max_ticks = total;
 		g_az_hb_diag.remain_min_ticks = s_remain_min;
 		g_az_hb_diag.missed_ticks = new_missed;
 		g_az_hb_diag.uart_drop = AzHbLog_GetTxDrop();
+		g_az_hb_diag.az_log_drop = AzHbLog_GetAzDrop();
+		g_az_hb_diag.hb_log_drop = AzHbLog_GetHbDrop();
+		g_az_hb_diag.st_log_drop = AzHbLog_GetStDrop();
+		// ST 记录截至上一拍；下一拍 Service 发送。
 		AzHbLog_Stats(end, g_az_hb_diag.pwm_max_ticks,
 					  g_az_hb_diag.full_max_ticks,
 					  g_az_hb_diag.remain_min_ticks,
