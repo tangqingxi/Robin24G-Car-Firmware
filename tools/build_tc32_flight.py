@@ -11,7 +11,7 @@ import tempfile
 from check_bin_size import check_bin_size
 
 
-def build(source_root, toolchain, out_dir, probe_library, extra_defines=None):
+def build(source_root, toolchain, out_dir):
     sdk = source_root / "telink_b85m_platform_src1015"
     config = sdk / "cmake_configs" / "TC_PLATFORM_SDK_122X_cmake.json"
     targets = json.loads(config.read_text(encoding="utf-8"))["targets"]
@@ -44,23 +44,16 @@ def build(source_root, toolchain, out_dir, probe_library, extra_defines=None):
     c_options.append("-DC_FLIGHT_BARO_EN=0")
     asm_options = options("asm_compile_options")
     libraries = [f"-l{library}" for library in target["linker_libraries"]]
-    if probe_library:
-        c_options.append("-DC_FLOAT_PROBE=1")
-        for extra in (extra_defines or []):
-            c_options.extend(extra.replace(",", " ").split())
-        libraries.insert(0, probe_library)
 
     objects = []
     for source in sorted(sources):
-        if source.name == "FloatProbe.c" and not probe_library:
-            continue
         obj = out_dir / "obj" / source.relative_to(sdk).with_suffix(".o")
         obj.parent.mkdir(parents=True, exist_ok=True)
         compile_options = asm_options if source.suffix == ".S" else c_options
         run([gcc, *compile_options, "-c", "-o", obj, source])
         objects.append(obj)
 
-    name = "Robin_24G_Car_float_probe_acceptance" if probe_library else target["name"]
+    name = target["name"]
     elf = out_dir / f"{name}.elf"
     bin_file = out_dir / f"{name}.bin"
     run([ld, *options("linker_options"), f"-Map={out_dir / (name + '.map')}",
@@ -78,8 +71,6 @@ def main():
     parser.add_argument("--source-root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--toolchain", type=Path, default=Path(r"E:\Tools\TelinkIoTStudio\opt\tc32"))
     parser.add_argument("--out-dir", type=Path, help="构建输出的父目录，每次创建独立子目录")
-    parser.add_argument("--probe-library", type=Path, help="启用 FloatProbe 并链接指定的软浮点库")
-    parser.add_argument("--define", action="append", default=[], help="额外的 C 宏定义，可重复")
     args = parser.parse_args()
     root = args.source_root.resolve(strict=True)
     parent = args.out_dir.resolve() if args.out_dir else Path(tempfile.gettempdir()).resolve()
@@ -87,8 +78,7 @@ def main():
         parser.error("构建输出必须放在源码目录外")
     parent.mkdir(parents=True, exist_ok=True)
     out_dir = Path(tempfile.mkdtemp(prefix="robin_tc32_", dir=parent))
-    library = args.probe_library.resolve(strict=True) if args.probe_library else None
-    build(root, args.toolchain.resolve(strict=True), out_dir, library, args.define)
+    build(root, args.toolchain.resolve(strict=True), out_dir)
 
 
 if __name__ == "__main__":

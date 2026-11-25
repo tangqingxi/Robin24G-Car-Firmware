@@ -10,7 +10,6 @@ typedef struct __attribute__((aligned(4))) {
 	u32 tick;
 	u32 dt_ticks;
 	s16 raw_acc[3];
-	s16 raw_gyro[3];
 	u8 valid;
 } ImuSample;
 
@@ -19,7 +18,6 @@ typedef struct __attribute__((aligned(4))) {
 	s32 gyro_rem[3];
 	s32 lpf[3];
 	s32 last_raw[3];
-	s32 last_raw_gyro[3];
 	u32 lpf_alpha;
 	u32 lpf_alpha_dt_us;
 	u32 last_tick;
@@ -38,7 +36,6 @@ typedef char imu_last_tick_align[(__builtin_offsetof(ImuMeasure, last_tick) & 3u
 
 void ImuMeasure_Init(ImuMeasure *m);
 // 读取、映射、校准并更新低通；返回 0 表示本次有效。
-u8 ImuMeasure_ReadRaw(ImuMeasure *m, ImuSample *out);
 u8 ImuMeasure_Update(ImuMeasure *m, ImuSample *out);
 
 #endif /* IMU_MEASURE_H */

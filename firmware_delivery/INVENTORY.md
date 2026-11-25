@@ -88,19 +88,13 @@ python firmware_delivery\verify_hashes.py
 
 历史恢复文件的哈希必须单独核对；不要放入 `candidates` 作为日常飞行镜像。
 
-## IMU float 对照
+## 浮点试验历史
 
-| 文件 | 用途 | 字节 | SHA256 |
-|---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_imu_float_control.bin` | 关闭每拍探针对照 | 29972 | `D7636CFDCF1580D58434ECDD3C9EE0708C583EA1BFD2AB93997A73B992476848` |
-| `firmware_delivery/diagnostics/Robin_24G_Car_imu_float_bypass.bin` | 每拍 IMU float 旁路 | 30628 | `3FD91E7EF026365EA1B8D7D44038B748C169D4AE546E9D9A70BA57CD4870CA78` |
-## IMU 浮点替换
+浮点试验镜像不保留在当前交付目录，统一通过 Git 历史查看：
 
-| 文件 | 用途 | 字节 | SHA256 |
-|---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_imu_float_replace.bin` | IMU 浮点预处理替换诊断 | 31748 | `9724C4AE1E486375E08F7E266757877B16418EB0C80EE6F3AD80FAEC809F0DE5` |
-## 全浮点飞控原型
+```text
+a5a86ad
+全浮点无桨诊断：整拍最大 18.520 ms，累计新增漏拍 4221，最小余量 0
+```
 
-| 文件 | 用途 | 字节 | SHA256 |
-|---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_full_float_proto.bin` | 全浮点控制拍诊断 | 30388 | `7B8150319721BE51ED041E856508405C45F2534C78B9F076C168FF8142DFC6FF` |
+历史镜像只用于对照，不参与日常校验。

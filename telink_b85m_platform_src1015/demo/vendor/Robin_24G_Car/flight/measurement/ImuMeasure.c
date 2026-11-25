@@ -16,51 +16,12 @@ void ImuMeasure_Init(ImuMeasure *m)
 		m->gyro_rem[i] = 0;
 		m->lpf[i] = 0;
 		m->last_raw[i] = 0;
-		m->last_raw_gyro[i] = 0;
 	}
 	m->lpf_alpha = 0;
 	m->lpf_alpha_dt_us = 0;
 	m->last_tick = 0;
 	m->lpf_ok = 0;
 	m->have_tick = 0;
-}
-
-// 只读取原始六轴并计算采样间隔；浮点替换诊断用，不执行定点校准和低通。
-u8 ImuMeasure_ReadRaw(ImuMeasure *m, ImuSample *out)
-{
-	short raw_a[3], raw_g[3];
-	u32 tick;
-	u32 dt_ticks = 0;
-	u8 i;
-
-	out->valid = 0;
-	if (t3488_read_6axis(raw_a, raw_g)) {
-		for (i = 0; i < 3; i++) {
-			out->raw_acc[i] = (s16)m->last_raw[i];
-			out->raw_gyro[i] = (s16)m->last_raw_gyro[i];
-		}
-		return 1;
-	}
-
-	tick = clock_time();
-	for (i = 0; i < 3; i++) {
-		out->raw_acc[i] = raw_a[i];
-		out->raw_gyro[i] = raw_g[i];
-		m->last_raw[i] = raw_a[i];
-		m->last_raw_gyro[i] = raw_g[i];
-	}
-	if (!m->have_tick) {
-		m->last_tick = tick;
-		m->have_tick = 1;
-		dt_ticks = 0;
-	} else {
-		dt_ticks = tick - m->last_tick;
-		m->last_tick = tick;
-	}
-	out->tick = tick;
-	out->dt_ticks = dt_ticks;
-	out->valid = 1;
-	return 0;
 }
 
 u8 ImuMeasure_Update(ImuMeasure *m, ImuSample *out)

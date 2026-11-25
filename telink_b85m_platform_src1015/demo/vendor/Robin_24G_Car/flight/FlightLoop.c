@@ -11,19 +11,6 @@
 #include "my_t3488.h"
 #include "ImuMeasure.h"
 #include "AttitudeEstimate.h"
-#if C_FLOAT_PROBE
-#include "FloatProbe.h"
-#endif
-#if C_IMU_FLOAT_BYPASS
-#include "ImuFloatBypass.h"
-#endif
-#if C_IMU_FLOAT_REPLACE
-#include "ImuFloatReplace.h"
-#endif
-#if C_FULL_FLOAT_PROTO
-#include "FullFloatProto.h"
-#include "UserPwm.h"
-#endif
 #ifdef FLIGHT_STARTUP_TEST
 static u8 s_replay_att_updated;
 #endif
@@ -148,18 +135,6 @@ void FlightLoop_Init(void)
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_Init((FlightTiming *)&g_flight_timing);
 #endif
-#if C_FLOAT_PROBE
-	FloatProbe_Init();
-#endif
-#if C_IMU_FLOAT_BYPASS
-	ImuFloatBypass_Init();
-#endif
-#if C_IMU_FLOAT_REPLACE
-	ImuFloatReplace_Init();
-#endif
-#if C_FULL_FLOAT_PROTO
-	FullFloatProto_Init();
-#endif
 	if (s_fl.inited) {
 		return;
 	}
@@ -262,9 +237,6 @@ void FlightLoop_Process(void)
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_CtrlBegin((FlightTiming *)&g_flight_timing, now);
 #endif
-#if C_FLOAT_PROBE
-	FloatProbe_CtrlBegin(now, planned, s_fl.missed_ticks);
-#endif
 	if (s_fl.stats_init) {
 		u32 gap = now - s_fl.last_actual;
 		u16 gap_ms = (u16)((gap + FLIGHT_TICKS_PER_MS / 2)
@@ -285,33 +257,13 @@ void FlightLoop_Process(void)
 	RcInput_UpdateTimeouts(&s_fl.rc, now);
 	// 必须在下面的 t3488_read_6axis/Euler 之前完成四路清零。
 	FlightLoop_PreSampleSafety();
-#if C_FULL_FLOAT_PROTO
-	FullFloatProto_Run(&s_fl.imu, s_fl.rc.cmd);
-	LFmotDuty = 0;
-	LBmotDuty = 0;
-	RBmotDuty = 0;
-	RFmotDuty = 0;
-	Update4MotPwmDuty();
-#if C_FLOAT_PROBE
-	FloatProbe_CtrlEnd(s_fl.next_tick, s_fl.missed_ticks);
-#endif
-	return;
-#endif
 
 		{
 		ImuSample imu;
 #if C_FLIGHT_TIMING_DIAG
 		FlightTiming_ImuBegin((FlightTiming *)&g_flight_timing);
 #endif
-#if C_IMU_FLOAT_REPLACE
-		u8 read_fail = ImuMeasure_ReadRaw(&s_fl.imu, &imu);
-
-		if (!read_fail) {
-			ImuFloatReplace_Run(&imu);
-		}
-#else
 		u8 read_fail = ImuMeasure_Update(&s_fl.imu, &imu);
-#endif
 
 		for (i = 0; i < 3; i++) {
 			raw_a[i] = imu.raw_acc[i];
@@ -330,13 +282,6 @@ void FlightLoop_Process(void)
 			}
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
-#if C_FLOAT_PROBE_LIVE
-			FloatProbe_Run(s_fl.rc.cmd, imu.tick, imu.acc_mg[0],
-						   imu.gyro_q10[0]);
-#endif
-#if C_IMU_FLOAT_BYPASS
-			ImuFloatBypass_Run(&imu);
-#endif
 #if C_FLIGHT_TIMING_DIAG
 			FlightTiming_ImuEnd((FlightTiming *)&g_flight_timing);
 #endif
@@ -374,9 +319,6 @@ void FlightLoop_Process(void)
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_CtrlEnd((FlightTiming *)&g_flight_timing, s_fl.next_tick);
 	g_flight_timing.missed_ticks = s_fl.missed_ticks;
-#endif
-#if C_FLOAT_PROBE
-	FloatProbe_CtrlEnd(s_fl.next_tick, s_fl.missed_ticks);
 #endif
 
 #if C_FLIGHT_BARO_EN

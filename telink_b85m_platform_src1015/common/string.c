@@ -203,36 +203,19 @@ void zeromem4(void *data, unsigned int len){
 	memset4(data, 0, len);
 }
 
-/* TC32 的 unsigned long 只有 32 位；GCC 的 __muldi3 ABI 必须使用 64 位参数和返回值。 */
-typedef union {
-	unsigned long long u;
-	unsigned short h[4];
-} mul64_limb;
-
-unsigned long long __muldi3(unsigned long long a, unsigned long long b)
+unsigned long int __muldi3(unsigned long int a, unsigned long int b)
 {
-	mul64_limb aa = { .u = a };
-	mul64_limb bb = { .u = b };
-	mul64_limb rr = { .u = 0 };
-	unsigned int carry = 0;
-	unsigned int k;
+	unsigned long int res = 0;
+	unsigned long int cnt = a;
 
-	// 16 位分肢的 32 位部分积，避免 64 位乘法递归，也避免逐位移位循环。
-	for (k = 0; k < 4; k++) {
-		unsigned long long sum = carry;
-		unsigned int i;
-
-		for (i = 0; i < 4; i++) {
-			unsigned int j = k - i;
-
-			if (j < 4) {
-				sum += (unsigned int)aa.h[i] * bb.h[j];
-			}
-		}
-		rr.h[k] = (unsigned short)sum;
-		carry = (unsigned int)(sum >> 16);
+	while (cnt)
+	{
+	  if (cnt & 1)
+		res += b;
+	  b <<= 1;
+	  cnt >>= 1;
 	}
-	return rr.u;
+	return res;
 }
 
 
