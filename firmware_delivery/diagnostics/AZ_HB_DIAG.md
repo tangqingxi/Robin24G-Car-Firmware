@@ -1,4 +1,4 @@
-# az 与 hb 同步诊断
+# az / hb 同步采集诊断
 
 ## 镜像
 
@@ -7,8 +7,8 @@ firmware_delivery\diagnostics\Robin_24G_Car_azhb_diag.bin
 ```
 
 ```text
-28740 字节
-SHA256 C8ABDFF3ACAB60BCED5607CAB156F020391A7480475238C9B572D711212962A3
+30116 字节
+SHA256 273E6951B33A3071671FBAA3EE518438B28619B927256D20220F19228AFA8551
 烧录地址 0x4000
 ```
 
@@ -21,86 +21,114 @@ SHA256 C8ABDFF3ACAB60BCED5607CAB156F020391A7480475238C9B572D711212962A3
 -DC_FLIGHT_CONTROL_EN=1
 ```
 
-气压只在诊断镜像中开启，日常基线仍为关闭。
+气压只在诊断镜像中开启，日常基线仍关闭。
 
-## 诊断块
+## COM12 CSV
 
-两个块连续，可一次读取：
+COM12 使用现有非阻塞 `UartTrySend`。发送忙时只增加 `tx_drop`，不等待，不阻塞控制拍。
 
-```text
-Address: 0x841944
-Length:  0x00000064
-mem 0x841944 0x64
+从仓库根目录采集 60 秒：
+
+```powershell
+$p=New-Object System.IO.Ports.SerialPort COM12,115200,None,8,one; $p.ReadTimeout=500; $p.Open(); $w=[IO.File]::CreateText("$PWD\azhb.csv"); $end=(Get-Date).AddSeconds(60); while((Get-Date) -lt $end){ try { $w.WriteLine($p.ReadLine()) } catch {} }; $w.Close(); $p.Close()
 ```
 
-`g_flight_timing` 从 `0x841944` 开始；`g_az_hb_diag` 从 `0x84196C` 开始。
+CSV 行类型：
 
-### 控制耗时
+```text
+AZ,tick,seq,value,valid,att_ready,imu_valid,zero_ready,pwm_max,full_max,remain_min,missed,az_drop,hb_drop,tx_drop
+HB,tick,seq,value,valid,att_ready,imu_valid,zero_ready,pwm_max,full_max,remain_min,missed,az_drop,hb_drop,tx_drop
+ST,tick,0,0,0,0,0,0,pwm_max,full_max,remain_min,missed,az_drop,hb_drop,tx_drop
+```
 
-相对 `0x841944`：
+- `AZ`：有效姿态和 IMU 更新后输出，目标约 200 Hz；
+- `HB`：只在新的 1 Hz 气压样本到达时输出；
+- `ST`：约 1 Hz 输出整拍统计；
+- `az_drop`：IMU 读失败或缺样；
+- `hb_drop`：气压序号跳变；
+- `tx_drop`：串口忙导致的发送丢帧。
+
+有效性：
+
+- `AZ.valid=1` 仅当本拍 IMU 读取成功且 `att_updated=1`；
+- 姿态未更新、IMU 读失败、超过 100 ms 间隔、重复 tick 均无效；
+- `HB.zero_ready` 表示零点已建立；过期样本不输出有效 HB，并计入 `hb_invalid`。
+
+## BDT 备用读取
+
+两块连续：
+
+```text
+Address: 0x841A9C
+Length:  0x00000080
+mem 0x841A9C 0x80
+```
+
+`g_flight_timing` 位于 `0x841A9C`：
 
 | 偏移 | 字段 |
 |---:|---|
-| `+0x00` | timing magic `0x54494D47` |
-| `+0x10` | `ctrl_max_ticks` |
-| `+0x14` | `remain_min_ticks` |
-| `+0x18` | `missed_ticks` |
+| `+0x10` | `ctrl_max_ticks`：PWM 写完最大耗时 |
+| `+0x14` | `remain_min_ticks`：PWM 写完最小余量 |
+| `+0x18` | `missed_ticks`：累计漏拍 |
 
-这些字段由现有 `FlightTiming` 输出，统计控制拍入口到 PWM 写完的最大耗时、写完后的最小余量和漏拍数。
+`g_az_hb_diag` 位于 `0x841AC4`：
 
-### az
+| 偏移 | 字段 |
+|---:|---|
+| `+0x00` | magic `0x415A4842` |
+| `+0x04` | `az_updates` |
+| `+0x08` | `az_valid` |
+| `+0x0C` | `az_invalid` |
+| `+0x10` | `az_dropped` |
+| `+0x14` | `az_tick` |
+| `+0x18` | `az_mm_s2` |
+| `+0x1C` | `hb_updates` |
+| `+0x20` | `hb_valid` |
+| `+0x24` | `hb_invalid` |
+| `+0x28` | `hb_tick` |
+| `+0x2C` | `hb_mm` |
+| `+0x30` | `hb_seq` |
+| `+0x34` | `hb_seen_seq` |
+| `+0x38` | `hb_dropped` |
+| `+0x3C` | `hb_zero_ready` |
+| `+0x40` | `pwm_max_ticks` |
+| `+0x44` | `full_max_ticks` |
+| `+0x48` | `remain_min_ticks` |
+| `+0x4C` | `missed_ticks` |
+| `+0x50` | `missed_start` |
+| `+0x54` | `uart_drop` |
 
-相对 `0x84196C`：
-
-| 偏移 | 字段 | 含义 |
-|---:|---|---|
-| `+0x00` | magic | `0x415A4842` ("AZHB") |
-| `+0x04` | `az_updates` | IMU 有效样本更新次数 |
-| `+0x08` | `az_valid` | 最近一拍 az 有效 |
-| `+0x0C` | `az_invalid` | 姿态未就绪或重复 tick 次数 |
-| `+0x10` | `az_dropped` | IMU 读失败次数 |
-| `+0x14` | `az_tick` | 最近有效 IMU 样本 tick |
-| `+0x18` | `az_mm_s2` | NED 向下为正的垂直加速度 |
-
-### hb
-
-| 偏移 | 字段 | 含义 |
-|---:|---|---|
-| `+0x1C` | `hb_updates` | 新气压样本更新次数 |
-| `+0x20` | `hb_valid` | 最近气压高度有效 |
-| `+0x24` | `hb_invalid` | 新样本但零点未建立或过期 |
-| `+0x28` | `hb_tick` | 最近气压样本 tick |
-| `+0x2C` | `hb_mm` | 相对高度，mm |
-| `+0x30` | `hb_seq` | 气压样本序号 |
-| `+0x34` | `hb_seen_seq` | 已记录序号 |
-| `+0x38` | `hb_dropped` | 气压序号跳变数 |
-
-## 记录频率
-
-- `az`：随 200 Hz 控制拍的有效 IMU + 有效姿态更新，正常约 200 Hz；
-- `hb`：只在 `BaroMeasure` 收到新的 1 Hz 气压样本时更新，正常约 1 Hz；
-- `az_dropped` 记录 IMU 读失败；
-- `hb_dropped` 记录气压序号跳变；
-- 两个模块都直接使用当前控制拍，不等待、不阻塞 200 Hz 调度。
+`full_max_ticks` 包含 PWM 之后的气压处理和 AZ/HB/ST 入队；它的统计口径比 `pwm_max_ticks` 更完整。
 
 ## 采集步骤
 
-1. 无桨烧录该诊断镜像。
-2. 保持手动油门，先静置等待姿态就绪和气压零点建立。
-3. 读取 `0x841944` 的 100 字节块。
-4. 确认 `g_flight_timing` magic 为 `0x54494D47`，`g_az_hb_diag` magic 为 `0x415A4842`。
-5. 记录 `az_updates`、`az_valid`、`az_dropped`、`az_tick`、`az_mm_s2`。
-6. 记录 `hb_updates`、`hb_valid`、`hb_invalid`、`hb_tick`、`hb_mm`、`hb_seq`、`hb_dropped`。
-7. 读取 `ctrl_max_ticks`、`remain_min_ticks`、`missed_ticks` 判断是否影响 200 Hz。
+1. 无桨烧录镜像，连接 COM12，115200 8N1。
+2. 平放静止，等待姿态就绪和气压零点建立。
+3. 采集平放静止数据。
+4. 倾斜静止，采集横滚/俯仰姿态数据。
+5. 地面 → 桌面 → 地面缓慢移动，保持手动油门。
+6. 停止采集，检查 CSV 的 `AZ/HB/ST` 行。
+7. 用 `ST` 检查 `tx_drop`、`az_drop`、`hb_drop`，并读取 `pwm_max`、`full_max`、`remain_min`、`missed`。
 
-`az` 和 `hb` 使用同一板端 tick 时基，但各自保留原始样本时间戳。
+## 记录频率与丢样
+
+```text
+az：约 200 Hz
+hb：约 1 Hz
+```
+
+`az` 和 `hb` 共用板端 tick 时基，但各保留原始样本 tick 和序号。
 
 ## 验收
 
 ```text
-ctrl_max_ticks < 120000
-missed_ticks 不增加
+AZ 只在 att_updated=1 的同一 IMU 拍有效
+HB 只在新气压序号出现
+串口忙时 tx_drop 增加，控制拍继续
+full_max_ticks < 120000
+missed 不增加
 remain_min_ticks > 0
 ```
 
-本轮只做观测，不把 az/hb 接入控制。
+本轮只做观测，不把 az/hb 接入控制；油门保持手动。

@@ -20,6 +20,7 @@ static u8 s_replay_att_updated;
 #if C_AZ_HB_DIAG
 #include "BaroAltitude.h"
 #include "VerticalAccel.h"
+#include "AzHbLog.h"
 #endif
 
 // 当前实飞基线：200 Hz / 5 ms 调度 FlightLoop_Process。
@@ -71,9 +72,18 @@ volatile struct __attribute__((aligned(4))) {
 	u32 hb_seq;
 	u32 hb_seen_seq;
 	u32 hb_dropped;
+	u32 hb_zero_ready;
+	u32 pwm_max_ticks;
+	u32 full_max_ticks;
+	u32 remain_min_ticks;
+	u32 missed_ticks;
+	u32 missed_start;
+	u32 uart_drop;
 } g_az_hb_diag;
 static VerticalAccel s_vaccel;
 static BaroAltitude s_baro_alt;
+static u32 s_ctrl_entry;
+static u32 s_remain_min;
 #endif
 
 #if C_FLIGHT_BARO_EN
@@ -118,6 +128,10 @@ static void flight_baro_step(void)
 					g_az_hb_diag.hb_tick = sample.tick;
 					g_az_hb_diag.hb_mm = s_baro_alt.hb_mm;
 					g_az_hb_diag.hb_seq = sample.sequence;
+					g_az_hb_diag.hb_zero_ready = s_baro_alt.zero_ready;
+					AzHbLog_Hb(sample.tick, sample.sequence,
+							   s_baro_alt.hb_mm, 1,
+							   s_baro_alt.zero_ready);
 				} else {
 					g_az_hb_diag.hb_valid = 0;
 					g_az_hb_diag.hb_invalid++;
@@ -126,6 +140,13 @@ static void flight_baro_step(void)
 #endif
 		}
 	}
+#if C_AZ_HB_DIAG
+	if (g_az_hb_diag.hb_valid
+		&& (u32)(now - g_az_hb_diag.hb_tick) > 2500u * FLIGHT_TICKS_PER_MS) {
+		g_az_hb_diag.hb_valid = 0;
+		g_az_hb_diag.hb_invalid++;
+	}
+#endif
 	s_flight_baro_diag.current_tick = now;
 	s_flight_baro_diag.max_control_gap_ms = s_fl.max_gap_ms;
 	s_flight_baro_diag.missed_control_ticks = s_fl.missed_ticks;
@@ -197,8 +218,18 @@ void FlightLoop_Init(void)
 	g_az_hb_diag.hb_seq = 0;
 	g_az_hb_diag.hb_seen_seq = 0;
 	g_az_hb_diag.hb_dropped = 0;
+	g_az_hb_diag.hb_zero_ready = 0;
+	g_az_hb_diag.pwm_max_ticks = 0;
+	g_az_hb_diag.full_max_ticks = 0;
+	g_az_hb_diag.remain_min_ticks = 0xFFFFFFFFu;
+	g_az_hb_diag.missed_ticks = 0;
+	g_az_hb_diag.missed_start = s_fl.missed_ticks;
+	g_az_hb_diag.uart_drop = 0;
+	s_ctrl_entry = 0;
+	s_remain_min = 0xFFFFFFFFu;
 	VerticalAccel_Init(&s_vaccel);
 	BaroAltitude_Init(&s_baro_alt);
+	AzHbLog_Init();
 #endif
 	if (s_fl.inited) {
 		return;
@@ -299,6 +330,9 @@ void FlightLoop_Process(void)
 
 	planned = s_fl.next_tick;
 	s_fl.next_tick = planned + FLIGHT_PERIOD_TICKS;
+#if C_AZ_HB_DIAG
+	s_ctrl_entry = now;
+#endif
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_CtrlBegin((FlightTiming *)&g_flight_timing, now);
 #endif
@@ -353,7 +387,9 @@ void FlightLoop_Process(void)
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
 #if C_AZ_HB_DIAG
 			g_az_hb_diag.az_updates++;
-			if (AttitudeEstimate_IsReady(&s_fl.attitude)
+			if (att_updated
+				&& imu.dt_ticks <= (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US
+				&& AttitudeEstimate_IsReady(&s_fl.attitude)
 				&& VerticalAccel_Update(&s_vaccel,
 					AttitudeEstimate_GetState(&s_fl.attitude),
 					imu.acc_mg, imu.tick, g_az_hb_diag.az_updates,
@@ -361,6 +397,8 @@ void FlightLoop_Process(void)
 				g_az_hb_diag.az_valid = 1;
 				g_az_hb_diag.az_tick = imu.tick;
 				g_az_hb_diag.az_mm_s2 = s_vaccel.az_mm_s2;
+				AzHbLog_Az(imu.tick, g_az_hb_diag.az_updates,
+						   s_vaccel.az_mm_s2, 1, 1, 1);
 			} else {
 				g_az_hb_diag.az_valid = 0;
 				g_az_hb_diag.az_invalid++;
@@ -407,6 +445,29 @@ void FlightLoop_Process(void)
 
 #if C_FLIGHT_BARO_EN
 	flight_baro_step();
+#endif
+#if C_AZ_HB_DIAG
+	{
+		u32 end = clock_time();
+		u32 total = end - s_ctrl_entry;
+		s32 remain = (s32)(s_fl.next_tick - end);
+		u32 new_missed = (u32)s_fl.missed_ticks
+			- g_az_hb_diag.missed_start;
+
+		if (remain < 0) remain = 0;
+		if ((u32)remain < s_remain_min) s_remain_min = (u32)remain;
+		g_az_hb_diag.pwm_max_ticks = g_flight_timing.ctrl_max_ticks;
+		if (total > g_az_hb_diag.full_max_ticks)
+			g_az_hb_diag.full_max_ticks = total;
+		g_az_hb_diag.remain_min_ticks = s_remain_min;
+		g_az_hb_diag.missed_ticks = new_missed;
+		g_az_hb_diag.uart_drop = AzHbLog_GetTxDrop();
+		AzHbLog_Stats(end, g_az_hb_diag.pwm_max_ticks,
+					  g_az_hb_diag.full_max_ticks,
+					  g_az_hb_diag.remain_min_ticks,
+					  new_missed, g_az_hb_diag.az_dropped,
+					  g_az_hb_diag.hb_dropped);
+	}
 #endif
 #if C_GROUND_UART_DIAG
 	{
