@@ -155,6 +155,12 @@ try {
         (Join-Path $Here 'test_vf_log_policy.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')
 
+    Invoke-Case 'alt_handover' @(
+        (Join-Path $Here 'test_alt_handover.c'),
+        (Join-Path $Flight 'AltHold.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_BARO_EN=1', '-fpack-struct')
+
     Invoke-Case 'alt_chain' @(
         (Join-Path $Here 'test_alt_chain.c'),
         (Join-Path $Flight 'AltHold.c'),

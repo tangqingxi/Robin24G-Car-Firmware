@@ -108,8 +108,13 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 		return clamp_thr(manual_throttle);
 	}
 	if (!alt_valid) {
-		exit_mode(a, ALT_HOLD_EXIT_ALT_INVALID);
-		return clamp_thr(manual_throttle);
+		// 已解锁时高度失效也先平滑交回手动；急停/失联的立即停机仍由安全层处理。
+		a->return_out = clamp_thr(a->base_throttle + a->trim);
+		a->mode = ALT_HOLD_RETURN;
+		a->exit_reason = ALT_HOLD_EXIT_ALT_INVALID;
+		a->exit_count++;
+		a->trim = 0;
+		return a->return_out;
 	}
 	// 定高期间不使用手动油门输入，只使用切入时锁存的基础推力。
 	// NED 向下为正：当前高度大于目标表示偏低，需要增加推力。
