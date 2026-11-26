@@ -40,7 +40,7 @@ static void flight_vf_link_check(void)
 #include "VerticalAccel.h"
 #include "BaroAltitude.h"
 #include "UserUart.h"
-#include "VfLogFormat.h"
+#include "VfLogFormat.h"\n#include "PwmTicks.h"
 
 // 回放选出的 1 Hz tau_s=2 s 增益。
 // T=0.125 s、tau_s=2 s 的 8 Hz 增益。

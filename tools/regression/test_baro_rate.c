@@ -115,6 +115,35 @@ int main(void)
 		return 1;
 	}
 
+	// 阶段号：0 普通等待，1 普通查询，2 重试查询，3 温度，4 压力，5 温补，6 延后。
+	BaroMeasure_Init(0);
+	ready_ret = 0;
+	ready_bits = 0;
+	(void)BaroMeasure_Service(0, 0);
+	if (BaroMeasure_GetLastStep() != 0) return 1;
+	{
+		u32 t = 5u * CLOCK_SYS_CLOCK_HZ;
+		ready_bits = LPC2623_TEMP_READY | LPC2623_PRESSURE_READY;
+		(void)BaroMeasure_Service(t, t + 100000u);
+		if (BaroMeasure_GetLastStep() != 1) return 1;
+		(void)BaroMeasure_Service(t + 1u, t + 100001u);
+		if (BaroMeasure_GetLastStep() != 3) return 1;
+		(void)BaroMeasure_Service(t + 2u, t + 100002u);
+		if (BaroMeasure_GetLastStep() != 4) return 1;
+		(void)BaroMeasure_Service(t + 3u, t + 100003u);
+		if (BaroMeasure_GetLastStep() != 5) return 1;
+	}
+	BaroMeasure_Init(0);
+	ready_bits = 0;
+	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ,
+							  5u * CLOCK_SYS_CLOCK_HZ + 100000u);
+	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ + 2u * CLOCK_SYS_CLOCK_HZ / 1000u,
+							  5u * CLOCK_SYS_CLOCK_HZ + 2u * CLOCK_SYS_CLOCK_HZ / 1000u + 100000u);
+	if (BaroMeasure_GetLastStep() != 2) return 1;
+	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ + 4u * CLOCK_SYS_CLOCK_HZ / 1000u,
+							  5u * CLOCK_SYS_CLOCK_HZ + 4u * CLOCK_SYS_CLOCK_HZ / 1000u + 100u);
+	if (BaroMeasure_GetLastStep() != 6) return 1;
+
 	printf("PASS baro rate: pressure=%d Hz x%d, temp=%d Hz x%d, stats ok\n",
 		   p_rate, p_over, t_rate, t_over);
 	return 0;

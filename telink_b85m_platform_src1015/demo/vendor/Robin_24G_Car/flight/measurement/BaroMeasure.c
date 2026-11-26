@@ -93,6 +93,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 	}
 	if ((s32)(next_control_tick - now) < (s32)BARO_STEP_BUDGET_TICKS) {
 		s_defer_count++;
+		s_last_step = 6u; // 到期但余量不足
 		return 0;
 	}
 
@@ -131,6 +132,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		}
 		return 1;
 	case BARO_READ_TEMP:
+		s_last_step = 3u;
 		if (LPC2623_ReadTempRaw(&s_temp) == 0) {
 			s_temp_tick = now;
 			s_have_temp = 1;
@@ -155,6 +157,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		s_phase = s_pressure_ready ? BARO_READ_PRESSURE : BARO_WAIT;
 		return 1;
 	case BARO_READ_PRESSURE:
+		s_last_step = 4u;
 		if (LPC2623_ReadRaw(&s_pressure) == 0) {
 			s_pressure_tick = now;
 			s_phase = BARO_COMPENSATE;
@@ -164,6 +167,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		}
 		return 1;
 	case BARO_COMPENSATE:
+		s_last_step = 5u;
 		s_phase = BARO_WAIT;
 		if (s_have_temp && (u32)(now - s_temp_tick) <= BARO_MAX_AGE_TICKS
 			&& (u32)(now - s_pressure_tick) <= BARO_PERIOD_TICKS
