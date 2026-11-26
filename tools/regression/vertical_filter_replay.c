@@ -11,16 +11,26 @@ int main(int argc, char **argv)
 	char line[256];
 	VerticalFilter a, b;
 	long h0;
+	long kh = 32768;
+	long kv = 32768;
+	const char *input;
 
-	if (argc < 3) {
-		fprintf(stderr, "usage: %s h0_q16 input.csv\n", argv[0]);
+	if (argc >= 5) {
+		kh = strtol(argv[1], NULL, 0);
+		kv = strtol(argv[2], NULL, 0);
+		h0 = strtol(argv[3], NULL, 0);
+		input = argv[4];
+	} else if (argc >= 3) {
+		h0 = strtol(argv[1], NULL, 0);
+		input = argv[2];
+	} else {
+		fprintf(stderr, "usage: %s [kh_q16 kv_q16] h0_q16 input.csv\n", argv[0]);
 		return 2;
 	}
-	h0 = strtol(argv[1], NULL, 0);
-	fp = fopen(argv[2], "r");
+	fp = fopen(input, "r");
 	if (!fp) return 2;
-	VerticalFilter_Init(&a, (s32)h0);
-	VerticalFilter_Init(&b, (s32)h0);
+	VerticalFilter_InitGains(&a, (s32)h0, (s32)kh, (s32)kv);
+	VerticalFilter_InitGains(&b, (s32)h0, (s32)kh, (s32)kv);
 	printf("tick,kind,seq,hA_q16,vzA_q16,hB_q16,vzB_q16,validA,validB,gapA,gapB\n");
 	while (fgets(line, sizeof(line), fp)) {
 		char kind[8];

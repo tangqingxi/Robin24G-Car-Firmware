@@ -10,6 +10,8 @@
 typedef struct __attribute__((aligned(4))) {
 	s32 h_q16;
 	s32 vz_q16;
+	s32 kh_q16;
+	s32 kv_q16;
 	s32 h_az_rem;
 	s32 vz_az_rem;
 	s32 h_hb_rem;
@@ -26,6 +28,9 @@ typedef struct __attribute__((aligned(4))) {
 } VerticalFilter;
 
 void VerticalFilter_Init(VerticalFilter *f, s32 h0_q16);
+// 电脑端按 tau_s 生成 Q16 增益后写入；Kh 无量纲，Kv 单位 s^-1。
+void VerticalFilter_InitGains(VerticalFilter *f, s32 h0_q16,
+							 s32 kh_q16, s32 kv_q16);
 // az_q16：Q16 m/s²；tick 为原始 24 MHz tick。返回 1 表示完成预测。
 u8 VerticalFilter_Az(VerticalFilter *f, s32 az_q16, u32 tick);
 // hb_q16：Q16 米；seq 相同则只修正一次；HB 时间戳用于补齐到采样时刻。

@@ -2,8 +2,8 @@
 
 // Q16 米 / Q16 m/s；Kh=0.5，Kv=0.5 s^-1，固定参数，不用桌面高度反推。
 // 64 位中间乘法；每路除法余数留到下一拍，避免 5 ms 小位移被反复丢。
-#define VF_KH_Q16 32768
-#define VF_KV_Q16 32768
+#define VF_KH_DEFAULT_Q16 32768
+#define VF_KV_DEFAULT_Q16 32768
 #define VF_LONG_GAP_TICKS (100u * 24000u)
 
 #ifndef FLIGHT_HOST_TEST
@@ -72,10 +72,13 @@ static void propagate(VerticalFilter *f, s32 az_q16, u32 dt_ticks)
 	f->h_q16 += dh;
 }
 
-void VerticalFilter_Init(VerticalFilter *f, s32 h0_q16)
+void VerticalFilter_InitGains(VerticalFilter *f, s32 h0_q16,
+							 s32 kh_q16, s32 kv_q16)
 {
 	f->h_q16 = h0_q16;
 	f->vz_q16 = 0;
+	f->kh_q16 = kh_q16;
+	f->kv_q16 = kv_q16;
 	f->h_az_rem = 0;
 	f->vz_az_rem = 0;
 	f->h_hb_rem = 0;
@@ -87,7 +90,14 @@ void VerticalFilter_Init(VerticalFilter *f, s32 h0_q16)
 	f->have_az = 0;
 	f->have_hb = 0;
 	f->gap = 0;
+	f->late_hb = 0;
 	f->valid = 0;
+}
+
+void VerticalFilter_Init(VerticalFilter *f, s32 h0_q16)
+{
+	VerticalFilter_InitGains(f, h0_q16, VF_KH_DEFAULT_Q16,
+							 VF_KV_DEFAULT_Q16);
 }
 
 u8 VerticalFilter_Az(VerticalFilter *f, s32 az_q16, u32 tick)
@@ -162,8 +172,8 @@ u8 VerticalFilter_Hb(VerticalFilter *f, s32 hb_q16, u32 seq, u32 tick)
 	f->last_hb_seq = seq;
 
 	e = hb_q16 - f->h_q16;
-	dh = div_round((long long)e * VF_KH_Q16, 65536, &f->h_hb_rem);
-	dv = div_round((long long)e * VF_KV_Q16, 65536, &f->vz_hb_rem);
+	dh = div_round(mul_s32_s64(e, f->kh_q16), 65536, &f->h_hb_rem);
+	dv = div_round(mul_s32_s64(e, f->kv_q16), 65536, &f->vz_hb_rem);
 	f->h_q16 += dh;
 	f->vz_q16 += dv;
 	f->valid = 1;

@@ -113,7 +113,7 @@ __divdi3/__udivdi3         未引用
 
 ```text
 25428 字节
-SHA256 0FC7AE08C6EA2101CA86D0123244E9BC437EC0545498C81B49214E91B0EF970F
+SHA256 5A3343861EE450E7EE5F0753E5FDBD5176755CE41CB797F9A6724721D0B1180F
 ```
 
 该镜像只用于链接检查，不烧录。
@@ -144,16 +144,16 @@ HB.tick >= last_tick：
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
 28756 字节
-SHA256 D673396B1FBFBA8C1CA0C4D5EE1B0B90588CD6B212438FF9EA04630F566E36D2
+SHA256 C78AEF6606719A07F87761EA1292BE033D3135A9D8F86940AA3572EB0B1D20F5
 烧录地址 0x4000
 ```
 
 BDT 读取：
 
 ```text
-Address: 0x841970
+Address: 0x841980
 Length:  0x00000024
-mem 0x841970 0x24
+mem 0x841980 0x24
 ```
 
 字段：
@@ -173,3 +173,64 @@ mem 0x841970 0x24
 固定向量（主机同一模块）：`h_q16=51`，`vz_q16=16333`，即约 `h=0.000778 m`、`vz=0.2492 m/s`。
 
 诊断镜像不烧录，只用于板上读取。
+
+
+## tau_s 调参入口
+
+只调 `tau_s`，按气压周期 `T` 生成：
+
+```text
+lambda = exp(-T / tau_s)
+Kh = 1 - lambda^2
+Kv = (1 - lambda)^2 / T
+```
+
+电脑端量化：
+
+```text
+kh_q16 = round(Kh * 65536)
+kv_q16 = round(Kv * 65536)
+```
+
+C 模块通过 `VerticalFilter_InitGains()` 接收 Q16 增益；默认 `Kh=Kv=0.5` 仅作参照。
+
+### 1 Hz 对照
+
+命令：
+
+```powershell
+python "E:\泡沫纸飞机\code\tools\regression\vertical_filter_tau.py" "E:\泡沫纸飞机\code\data\logs\azhb_20261126_130906.csv"
+```
+
+输出：
+
+```text
+data\logs\azhb_filter_tau_compare.csv
+data\logs\azhb_filter_tau_stats.csv
+```
+
+| 组 | tau_s | Kh_Q16 | Kv_Q16 | 桌面误差 m | 回地偏差 m | 地面 vz 均值/pp | 桌面 vz 均值/pp | 回地 vz 均值/pp |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 原参照 | 0.5 | 32768 | 32768 | -0.132 | -0.087 | -0.050/0.365 | -0.098/0.341 | -0.073/0.291 |
+| tau1 | 1.0 | 56667 | 26187 | -0.087 | -0.069 | -0.156/0.288 | -0.198/0.297 | -0.183/0.226 |
+| tau2 | 2.0 | 41427 | 10146 | -0.113 | -0.087 | -0.325/0.145 | -0.377/0.149 | -0.355/0.133 |
+| tau3 | 3.0 | 31889 | 5266 | -0.139 | -0.115 | -0.490/0.131 | -0.550/0.121 | -0.533/0.118 |
+
+结论：
+
+- tau1 的桌面误差最小 `-0.087 m`，回地偏差也最小 `-0.069 m`；
+- tau1 的地面 vz 仍不为零，但比 tau2/tau3 更接近零；
+- tau 越大，vz 静态偏置越明显；
+- 下一轮板测起步建议 `tau_s = 1.0 s`，同时保留原 `Kh=Kv=0.5` 对照。
+
+### 8 Hz 系数验证
+
+```powershell
+python tools/regression/test_vertical_filter_gains.py
+```
+
+```text
+PASS vertical filter gains: 1 Hz / 8 Hz, Q16 quantization
+```
+
+8 Hz 这里只验证公式和 Q16 量化；实际 8 Hz 调参需等 8 Hz 实测数据。
