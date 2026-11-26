@@ -150,6 +150,10 @@ try {
         (Join-Path $Estimation 'VerticalFilter.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
 
+    Invoke-Case 'vf_log_policy' @(
+        (Join-Path $Here 'test_vf_log_policy.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')
+
     Invoke-Case 'pwm_ticks' @(
         (Join-Path $Here 'test_pwm_ticks.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')

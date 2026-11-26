@@ -42,6 +42,7 @@ static void flight_vf_link_check(void)
 #include "UserUart.h"
 #include "VfLogFormat.h"
 #include "PwmTicks.h"
+#include "VfLogPolicy.h"
 
 // 回放选出的 1 Hz tau_s=2 s 增益。
 // T=0.125 s、tau_s=2 s 的 8 Hz 增益。
@@ -235,7 +236,7 @@ static void vf_log_service(u32 now, u32 next_tick)
 	if (!s_vf_hb_snap.pending && !s_vf_vf_snap.pending) return;
 	// 串口忙或余量不足时完全不格式化，保留原始快照。
 	if (!uart_send_end) return;
-	if ((s32)(next_tick - now) < (s32)(1000u * FLIGHT_TICKS_PER_US)) return;
+	if (!VfLogHasBudget(now, next_tick)) return; // 余量不足，保留快照
 	if (!s_vf_log_header) {
 		vf_log_header_once();
 		return;
