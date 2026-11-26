@@ -143,17 +143,17 @@ HB.tick >= last_tick：
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-30996 字节
-SHA256 6FDC3A498F7882B36D7E03735C4E5163C4F4F40944FD06684212881858BA4C31
+31300 字节
+SHA256 23F09F51B21D21AE008E23E9E072D8E3A0074CBDF864ECD809B345D5FA25CEA3
 烧录地址 0x4000
 ```
 
 BDT 读取：
 
 ```text
-Address: 0x841AF8
-Length:  0x0000007C
-mem 0x841AF8 0x7C
+Address: 0x841B80
+Length:  0x00000098
+mem 0x841B80 0x98
 ```
 
 字段：
@@ -240,8 +240,8 @@ PASS vertical filter gains: 1 Hz / 8 Hz, Q16 quantization
 
 ```text
 +0x00  magic = 0x56464447
-+0x04  kh_q16 = 7701
-+0x08  kv_q16 = 1925
++0x04  kh_q16 = 14497
++0x08  kv_q16 = 3619
 +0x0C  fixed_pos_h_q16
 +0x10  fixed_pos_vz_q16
 +0x14  fixed_neg_h_q16
@@ -266,7 +266,7 @@ PASS vertical filter gains: 1 Hz / 8 Hz, Q16 quantization
 ```text
 正 20 m/s²: h_q16=65,   vz_q16=13107
 负 20 m/s²: h_q16=-65,  vz_q16=-13107
-HB 修正:   h_q16=770,  vz_q16=192
+HB 修正:   h_q16=1449, vz_q16=361
 ```
 
 板端第一条有效 HB 只用于初始化 h，vz 置 0；AZ 使用当前拍 `VerticalAccel.az_mm_s2`，再按 65536/1000 四舍五入成 Q16 m/s²。
@@ -292,12 +292,12 @@ HB 修正:   h_q16=770,  vz_q16=192
 
 镜像使用现有 `Euler_IsStill()` 判定：姿态就绪后连续静置约 5 s，累计有效 `VerticalAccel.az_mm_s2` 的 Q16 均值；期间检测到移动则清零重来。偏置建立后，实时滤波使用 `az - bias`，原始 AZ 和偏置同时留在诊断区。
 
-最终字段（`mem 0x841AF8 0x7C`）：
+最终字段（`mem 0x841B80 0x98`）：
 
 ```text
 +0x00  magic = 0x56464447
-+0x04  kh_q16 = 7701
-+0x08  kv_q16 = 1925
++0x04  kh_q16 = 14497
++0x08  kv_q16 = 3619
 +0x0C  fixed_pos_h_q16
 +0x10  fixed_pos_vz_q16
 +0x14  fixed_neg_h_q16
@@ -337,7 +337,7 @@ avg_ms    = avg_ticks / 24000
 BDT：
 
 ```text
-mem 0x841AF8 0x7C
+mem 0x841B80 0x98
 ```
 ## 高度漂移连续日志
 
@@ -377,7 +377,7 @@ BARO_ALT_ZERO_SAMPLES=64
 - 气压原生 8 Hz，保留 8 倍过采样；
 - 温度仍 1 Hz，复用最新有效温度；
 - 零点取 64 个有效样本，约 8 s；
-- 融合增益按 T=0.125 s、tau_s=2 s 生成：`Kh_Q16=7701`、`Kv_Q16=1925`；
+- 融合增益按 T=0.25 s、tau_s=2 s 生成：`Kh_Q16=14497`、`Kv_Q16=3619`；
 - HB 原始样本仍按每条新有效气压记录；
 - VF 融合状态约 10 Hz 记录。
 
@@ -385,10 +385,10 @@ BARO_ALT_ZERO_SAMPLES=64
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-30996 字节
-SHA256 6FDC3A498F7882B36D7E03735C4E5163C4F4F40944FD06684212881858BA4C31
+31300 字节
+SHA256 23F09F51B21D21AE008E23E9E072D8E3A0074CBDF864ECD809B345D5FA25CEA3
 0x4000
-mem 0x841AF8 0x7C
+mem 0x841B80 0x98
 ```
 
 8 Hz 固定向量主机预期：
@@ -396,7 +396,7 @@ mem 0x841AF8 0x7C
 ```text
 正 20 m/s²: h_q16=65,   vz_q16=13107
 负 20 m/s²: h_q16=-65,  vz_q16=-13107
-HB 修正:   h_q16=770,  vz_q16=192
+HB 修正:   h_q16=1449, vz_q16=361
 ```
 
 采集：
@@ -406,3 +406,18 @@ python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --vf --port COM12 
 ```
 
 采集后先断开 COM12，再接 BDT 读统计，保持板子上电。
+## 4 Hz 诊断版补充
+
+`g_vf_diag` 末尾新增：
+
+```text
++0x7C  over5ms_count
++0x80  hb_tx_ok
++0x84  hb_queue_drop
++0x88  hb_tx_fail
++0x8C  vf_tx_ok
++0x90  vf_queue_drop
++0x94  vf_tx_fail
+```
+
+HBV 优先；VF 只保留最新快照。发送前检查整拍余量，余量不足时不格式化、不发送。整拍耗时覆盖气压、融合、日志和发送尝试。

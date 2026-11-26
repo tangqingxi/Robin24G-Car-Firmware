@@ -1,4 +1,4 @@
-#include "FlightLoop.h"
+#include "FlightLoop.h"\n#include <string.h>
 #include "FlightConfig.h"
 #include "FlightTiming.h"
 #include "RcInput.h"
@@ -43,8 +43,8 @@ static void flight_vf_link_check(void)
 
 // 回放选出的 1 Hz tau_s=2 s 增益。
 // T=0.125 s、tau_s=2 s 的 8 Hz 增益。
-#define VF_DIAG_KH_Q16 7701
-#define VF_DIAG_KV_Q16 1925
+#define VF_DIAG_KH_Q16 14497
+#define VF_DIAG_KV_Q16 3619
 
 static VerticalFilter s_vf_run;
 static VerticalFilter s_vf_fixed;
@@ -60,7 +60,13 @@ static s32 s_vf_prev_acc[3];
 static u8 s_vf_prev_ok;
 static u32 s_vf_ctrl_entry;
 static u32 s_vf_missed_start;
-static char s_vf_log_buf[160];
+static char s_vf_log_buf[96];
+static char s_vf_hb_buf[96];
+static char s_vf_vf_buf[96];
+static u8 s_vf_hb_len;
+static u8 s_vf_vf_len;
+static u8 s_vf_hb_pending;
+static u8 s_vf_vf_pending;
 static u32 s_vf_log_div;
 static u32 s_vf_log_last_seq;
 static u8 s_vf_log_header;
@@ -98,6 +104,13 @@ volatile struct __attribute__((aligned(4))) {
 	u32 log_tx_drop;
 	u32 log_hb_drop;
 	u32 log_vf_count;
+	u32 over5ms_count;
+	u32 hb_tx_ok;
+	u32 hb_queue_drop;
+	u32 hb_tx_fail;
+	u32 vf_tx_ok;
+	u32 vf_queue_drop;
+	u32 vf_tx_fail;
 } g_vf_diag;
 
 // 毫米/毫米每秒平方按 65536/1000 四舍五入成 Q16 SI。
@@ -138,41 +151,12 @@ static char *vf_log_put_s32(char *p, s32 v)
 	return vf_log_put_u32(p, (u32)v);
 }
 
-static void vf_log_send(char *end)
-{
-	*end++ = '\n';
-	if (!UartTrySend((unsigned char *)s_vf_log_buf,
-					 (unsigned char)(end - s_vf_log_buf))) {
-		g_vf_diag.log_tx_drop++;
-	}
-}
-
-static void vf_log_header_once(void)
-{
-	char *p = s_vf_log_buf;
-
-	if (s_vf_log_header) return;
-	p += (int)0;
-	{
-		const char *h = "kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid\n";
-		while (*h) *p++ = *h++;
-	}
-	if (UartTrySend((unsigned char *)s_vf_log_buf,
-					(unsigned char)(p - s_vf_log_buf))) {
-		s_vf_log_header = 1;
-	} else {
-		g_vf_diag.log_tx_drop++;
-	}
-}
-
-static void vf_log_line(const char *kind, u32 tick, u32 seq, s32 hb_mm,
-						s32 h_q16, s32 vz_q16, s32 az_q16,
-						u8 valid)
+static u8 vf_log_build(const char *kind, u32 tick, u32 seq, s32 hb_mm,
+					   s32 h_q16, s32 vz_q16, s32 az_q16, u8 valid)
 {
 	char *p = s_vf_log_buf;
 	const char *k = kind;
 
-	vf_log_header_once();
 	while (*k) *p++ = *k++;
 	*p++ = ',';
 	p = vf_log_put_u32(p, tick); *p++ = ',';
@@ -184,32 +168,91 @@ static void vf_log_line(const char *kind, u32 tick, u32 seq, s32 hb_mm,
 	p = vf_log_put_s32(p, s_vf_bias_q16); *p++ = ',';
 	p = vf_log_put_u32(p, s_vf_bias_ready); *p++ = ',';
 	p = vf_log_put_u32(p, valid);
-	vf_log_send(p);
+	*p++ = '\n';
+	return (u8)(p - s_vf_log_buf);
 }
+
+static void vf_log_header_once(void)
+{
+	char *p = s_vf_log_buf;
+	const char *h;
+
+	if (s_vf_log_header) return;
+	h = "kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid\n";
+	while (*h) *p++ = *h++;
+	if (UartTrySend((unsigned char *)s_vf_log_buf,
+					(unsigned char)(p - s_vf_log_buf))) {
+		s_vf_log_header = 1;
+	} else {
+		g_vf_diag.log_tx_drop++;
+	}
+}
+
+static void vf_log_service(u32 now, u32 next_tick)
+{
+	if ((s32)(next_tick - now) < (s32)(1000u * FLIGHT_TICKS_PER_US)) return;
+	vf_log_header_once();
+	if (!s_vf_log_header) return;
+	if (s_vf_hb_pending) {
+		if (UartTrySend((unsigned char *)s_vf_hb_buf, s_vf_hb_len)) {
+			s_vf_hb_pending = 0;
+			g_vf_diag.hb_tx_ok++;
+		} else {
+			g_vf_diag.hb_tx_fail++;
+			g_vf_diag.log_tx_drop++;
+		}
+		return; // HBV 优先
+	}
+	if (s_vf_vf_pending) {
+		if (UartTrySend((unsigned char *)s_vf_vf_buf, s_vf_vf_len)) {
+			s_vf_vf_pending = 0;
+			g_vf_diag.vf_tx_ok++;
+		} else {
+			g_vf_diag.vf_tx_fail++;
+			g_vf_diag.log_tx_drop++;
+		}
+	}
+}
+
+static void vf_log_queue(const char *kind, u32 tick, u32 seq, s32 hb_mm,
+						 s32 h_q16, s32 vz_q16, s32 az_q16, u8 valid)
+{
+	u8 len = vf_log_build(kind, tick, seq, hb_mm, h_q16, vz_q16,
+						  az_q16, valid);
+	if (kind[0] == 'H') {
+		if (s_vf_hb_pending) g_vf_diag.hb_queue_drop++;
+		memcpy(s_vf_hb_buf, s_vf_log_buf, len);
+		s_vf_hb_len = len;
+		s_vf_hb_pending = 1;
+	} else {
+		// VF 只保留最新快照；旧快照被覆盖时计入队列覆盖。
+		if (s_vf_vf_pending) g_vf_diag.vf_queue_drop++;
+		memcpy(s_vf_vf_buf, s_vf_log_buf, len);
+		s_vf_vf_len = len;
+		s_vf_vf_pending = 1;
+	}
+}
+
 
 static void vf_log_hb(s32 hb_q16, u32 seq, u32 tick)
 {
-	u32 hb_mm = (u32)0;
-
 	if (s_vf_log_last_seq && seq > s_vf_log_last_seq + 1) {
 		g_vf_diag.log_hb_drop += seq - s_vf_log_last_seq - 1;
 	}
 	s_vf_log_last_seq = seq;
-	// hb_q16 已由 BaroAltitude 的 mm 值转换，日志同时写 mm 和 Q16。
-	hb_mm = (u32)(s_vf_alt.hb_mm);
-	vf_log_line("HBV", tick, seq, (s32)hb_mm,
-				s_vf_run.h_q16, s_vf_run.vz_q16,
-				g_vf_diag.az_used_q16, s_vf_hb_ready);
+	vf_log_queue("HBV", tick, seq, s_vf_alt.hb_mm,
+				 s_vf_run.h_q16, s_vf_run.vz_q16,
+				 g_vf_diag.az_used_q16, s_vf_hb_ready);
 }
 
 static void vf_log_vf_10hz(u32 tick)
 {
 	if (++s_vf_log_div < 20u) return; // 200 Hz / 20 = 10 Hz
 	s_vf_log_div = 0;
-	vf_log_line("VF", tick, g_vf_diag.az_count,
-				s_vf_alt.hb_mm, s_vf_run.h_q16, s_vf_run.vz_q16,
-				g_vf_diag.az_used_q16,
-				(s_vf_hb_ready && s_vf_bias_ready));
+	vf_log_queue("VF", tick, g_vf_diag.az_count,
+				 s_vf_alt.hb_mm, s_vf_run.h_q16, s_vf_run.vz_q16,
+				 g_vf_diag.az_used_q16,
+				 (s_vf_hb_ready && s_vf_bias_ready));
 	g_vf_diag.log_vf_count++;
 }
 
@@ -279,6 +322,15 @@ static void flight_vf_diag_init(void)
 	g_vf_diag.log_tx_drop = 0;
 	g_vf_diag.log_hb_drop = 0;
 	g_vf_diag.log_vf_count = 0;
+	g_vf_diag.over5ms_count = 0;
+	g_vf_diag.hb_tx_ok = 0;
+	g_vf_diag.hb_queue_drop = 0;
+	g_vf_diag.hb_tx_fail = 0;
+	g_vf_diag.vf_tx_ok = 0;
+	g_vf_diag.vf_queue_drop = 0;
+	g_vf_diag.vf_tx_fail = 0;
+	s_vf_hb_pending = 0;
+	s_vf_vf_pending = 0;
 	s_vf_log_div = 0;
 	s_vf_log_last_seq = 0;
 	s_vf_log_header = 0;
@@ -879,6 +931,7 @@ void FlightLoop_Process(void)
 #endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 	vf_log_vf_10hz(clock_time());
+	vf_log_service(clock_time(), s_fl.next_tick);
 	{
 		u32 end = clock_time();
 		u32 dt = end - s_vf_ctrl_entry;
@@ -889,6 +942,8 @@ void FlightLoop_Process(void)
 		g_vf_diag.missed_ticks = s_fl.missed_ticks - s_vf_missed_start;
 		if (dt > g_vf_diag.full_max_ticks)
 			g_vf_diag.full_max_ticks = dt;
+		if (dt >= (u32)(5u * 24000u))
+			g_vf_diag.over5ms_count++;
 		g_vf_diag.full_sum_ticks += dt;
 		g_vf_diag.ctrl_count++;
 	}
