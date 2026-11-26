@@ -39,7 +39,9 @@ void BaroMeasure_Init(u32 now)
 	if (LPC2623_CheckId()) {
 		return;
 	}
-	LPC2623_rateset(PRESSURE_SENSOR, 1, 8);
+	// 气压采样率与软件查询周期共用 C_BARO_SAMPLE_HZ；保持 8 倍过采样。
+	LPC2623_rateset(PRESSURE_SENSOR, C_BARO_SAMPLE_HZ, 8);
+	// 温度保持 1 Hz，温补复用最新有效温度。
 	LPC2623_rateset(TEMPERATURE_SENSOR, 1, 1);
 	LPC2623_start_continuous(CONTINUOUS_P_AND_T);
 	// 初始化在第一控制拍之前完成；读不到有效校准时保留手动飞行。

@@ -98,6 +98,18 @@ try {
     ) @('-DFLIGHT_HOST_TEST=1', '-DBARO_BDT_HOST_TEST=1',
         '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
 
+    Invoke-Case 'baro_rate_1hz' @(
+        (Join-Path $Here 'test_baro_rate.c'),
+        (Join-Path $Measurement 'BaroMeasure.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DTEST_EXPECTED_HZ=1')
+
+    Invoke-Case 'baro_rate_8hz' @(
+        (Join-Path $Here 'test_baro_rate.c'),
+        (Join-Path $Measurement 'BaroMeasure.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DTEST_EXPECTED_HZ=8', '-DC_BARO_SAMPLE_HZ=8')
+
     Invoke-Case 'baro_fixed_diag' @(
         (Join-Path $Here 'test_baro_fixed_bdt.c'),
         (Join-Path $Car 'BaroFixedBdt.c'),
