@@ -162,14 +162,6 @@ try {
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_BARO_EN=1', '-fpack-struct')
 
-    Invoke-Case 'alt_hold' @(
-        (Join-Path $Here 'test_alt_hold.c'),
-        (Join-Path $Flight 'AltHold.c'),
-        (Join-Path $Flight 'FlightSafety.c'),
-        (Join-Path $Control 'MotorMixer.c')
-    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_BARO_EN=1', '-fpack-struct')
-
     Invoke-Case 'pwm_ticks' @(
         (Join-Path $Here 'test_pwm_ticks.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')

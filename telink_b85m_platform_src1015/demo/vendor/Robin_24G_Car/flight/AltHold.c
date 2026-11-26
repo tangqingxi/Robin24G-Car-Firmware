@@ -32,6 +32,7 @@ void AltHold_Init(AltHold *a)
 	a->trim = 0;
 	a->last_h_q16 = 0;
 	a->last_vz_q16 = 0;
+	a->return_out = 0;
 	a->key_count = 0;
 	a->enter_count = 0;
 	a->exit_count = 0;
@@ -50,8 +51,16 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 	if (key_press) {
 		a->key_count++;
 		if (a->mode == ALT_HOLD_ACTIVE) {
-			exit_mode(a, ALT_HOLD_EXIT_SECOND_KEY);
-			return clamp_thr(manual_throttle);
+			// 切入时的基础推力 + 当前修正作为交回起点，逐拍回到当前手动油门。
+			a->return_out = clamp_thr(a->base_throttle + a->trim);
+			a->mode = ALT_HOLD_RETURN;
+			a->exit_reason = ALT_HOLD_EXIT_SECOND_KEY;
+			a->exit_count++;
+			a->trim = 0;
+			return a->return_out;
+		}
+		if (a->mode == ALT_HOLD_RETURN) {
+			return a->return_out;
 		}
 		if (!armed) {
 			a->reject_reason = ALT_HOLD_REJECT_NOT_ARMED;
@@ -75,6 +84,22 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 		return clamp_thr(manual_throttle);
 	}
 
+	if (a->mode == ALT_HOLD_RETURN) {
+		if (!armed) {
+			exit_mode(a, ALT_HOLD_EXIT_DISARMED);
+			return clamp_thr(manual_throttle);
+		}
+		if (manual_throttle > a->return_out + ALT_HOLD_RETURN_STEP)
+			a->return_out += ALT_HOLD_RETURN_STEP;
+		else if (manual_throttle < a->return_out - ALT_HOLD_RETURN_STEP)
+			a->return_out -= ALT_HOLD_RETURN_STEP;
+		else {
+			a->return_out = manual_throttle;
+			a->mode = ALT_HOLD_OFF;
+		}
+		return clamp_thr(a->return_out);
+	}
+
 	if (a->mode != ALT_HOLD_ACTIVE) {
 		return clamp_thr(manual_throttle);
 	}
@@ -86,11 +111,7 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 		exit_mode(a, ALT_HOLD_EXIT_ALT_INVALID);
 		return clamp_thr(manual_throttle);
 	}
-	if (abs_s32(manual_throttle - a->base_throttle) > ALT_HOLD_STICK_MOVE) {
-		exit_mode(a, ALT_HOLD_EXIT_STICK_MOVE);
-		return clamp_thr(manual_throttle);
-	}
-
+	// 定高期间不使用手动油门输入，只使用切入时锁存的基础推力。
 	// NED 向下为正：当前高度大于目标表示偏低，需要增加推力。
 	target_trim = (h_q16 - a->target_h_q16) / ALT_HOLD_TRIM_DIV;
 	if (target_trim > ALT_HOLD_TRIM_LIMIT) target_trim = ALT_HOLD_TRIM_LIMIT;

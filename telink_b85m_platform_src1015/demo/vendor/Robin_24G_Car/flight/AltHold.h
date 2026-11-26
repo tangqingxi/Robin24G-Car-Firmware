@@ -6,11 +6,11 @@
 // 定高模式与退出原因。
 #define ALT_HOLD_OFF          0u
 #define ALT_HOLD_ACTIVE       1u
+#define ALT_HOLD_RETURN       2u
 
 #define ALT_HOLD_EXIT_NONE        0u
 #define ALT_HOLD_EXIT_DISARMED    1u
 #define ALT_HOLD_EXIT_ALT_INVALID 2u
-#define ALT_HOLD_EXIT_STICK_MOVE  3u
 #define ALT_HOLD_EXIT_SECOND_KEY  4u
 #define ALT_HOLD_REJECT_NOT_ARMED 5u
 #define ALT_HOLD_REJECT_ATT       6u
@@ -18,10 +18,10 @@
 #define ALT_HOLD_REJECT_VZ        8u
 
 #define ALT_HOLD_ENTER_VZ_Q16     26214   // 0.4 m/s
-#define ALT_HOLD_STICK_MOVE       80      // 油门杆明显移动
 #define ALT_HOLD_TRIM_LIMIT       40      // 总推力修正上限约 18 PWM 计数
 #define ALT_HOLD_TRIM_STEP        1       // 每拍约 0.46 PWM 计数
 #define ALT_HOLD_TRIM_DIV         819     // 1 m 对应约 80 推力单位
+#define ALT_HOLD_RETURN_STEP      4       // 交回手动时每拍最多约 1.8 PWM 计数
 
 typedef struct __attribute__((aligned(4))) {
 	u8 mode;
@@ -33,6 +33,7 @@ typedef struct __attribute__((aligned(4))) {
 	s32 trim;
 	s32 last_h_q16;
 	s32 last_vz_q16;
+	s32 return_out;
 	u32 key_count;
 	u32 enter_count;
 	u32 exit_count;
