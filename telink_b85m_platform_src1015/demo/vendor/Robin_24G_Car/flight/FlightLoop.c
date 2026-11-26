@@ -43,6 +43,8 @@ static void flight_vf_link_check(void)
 #include "VfLogFormat.h"
 #include "PwmTicks.h"
 #include "VfLogPolicy.h"
+#include "AltHold.h"
+#include "AltHold.h"
 
 // 回放选出的 1 Hz tau_s=2 s 增益。
 // T=0.125 s、tau_s=2 s 的 8 Hz 增益。
@@ -77,6 +79,23 @@ static u32 s_vf_hb_ticks;
 static u32 s_vf_log_ticks;
 static u32 s_vf_tick_flags;
 static u32 s_vf_missed_start;
+static AltHold s_alt_hold;
+static u8 s_alt_hold_key_press;
+static volatile struct __attribute__((aligned(4))) {
+	u32 magic;
+	u8 mode;
+	u8 exit_reason;
+	u8 reject_reason;
+	u8 reserved;
+	s32 target_h_q16;
+	s32 trim;
+	s32 last_h_q16;
+	s32 last_vz_q16;
+	u32 key_count;
+	u32 enter_count;
+	u32 exit_count;
+	u32 reject_count;
+} g_alt_hold_diag;
 #if C_VF_SERIAL_LOG
 static char s_vf_log_buf[148];
 typedef struct {
@@ -369,6 +388,20 @@ static void flight_vf_diag_init(void)
 	s_vf_prev_acc[1] = 0;
 	s_vf_prev_acc[2] = 0;
 	s_vf_missed_start = 0;
+	AltHold_Init(&s_alt_hold);
+	g_alt_hold_diag.magic = 0x41484C44u; // "AHLD"
+	g_alt_hold_diag.mode = ALT_HOLD_OFF;
+	g_alt_hold_diag.exit_reason = ALT_HOLD_EXIT_NONE;
+	g_alt_hold_diag.reject_reason = 0;
+	g_alt_hold_diag.target_h_q16 = 0;
+	g_alt_hold_diag.trim = 0;
+	g_alt_hold_diag.last_h_q16 = 0;
+	g_alt_hold_diag.last_vz_q16 = 0;
+	g_alt_hold_diag.key_count = 0;
+	g_alt_hold_diag.enter_count = 0;
+	g_alt_hold_diag.exit_count = 0;
+	g_alt_hold_diag.reject_count = 0;
+	s_alt_hold_key_press = 0;
 	g_vf_diag.magic = 0x56464447u; // "VFDG"
 	g_vf_diag.kh_q16 = VF_DIAG_KH_Q16;
 	g_vf_diag.kv_q16 = VF_DIAG_KV_Q16;
@@ -792,6 +825,12 @@ void FlightLoop_OnRcPacket(unsigned short thr, unsigned short rot,
 		FlightSafety_Lock(&s_fl.safety, stop);
 		return;
 	}
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+	if (FlightSafety_TakeDemoKey(&s_fl.safety)) {
+		// 每个短按沿只置一次，重复遥控包不会再次触发。
+		s_alt_hold_key_press = 1;
+	}
+#endif
 	if (ev.packet_valid) {
 		AttitudeControl_OnStick(&s_fl.attc, ev.cmd);
 	}
@@ -822,6 +861,7 @@ void FlightLoop_Process(void)
 	u8 ctrl_ok = 0;
 	u8 imu_ok = 1;
 	u8 mixer_limited = 0;
+	s32 thr_cmd;
 	int i;
 
 	if (!s_fl.inited) {
@@ -949,6 +989,32 @@ void FlightLoop_Process(void)
 #ifdef FLIGHT_STARTUP_TEST
 	s_replay_att_updated = att_updated;
 #endif
+	thr_cmd = s_fl.rc.cmd[0];
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+	{
+		s32 h_q16 = s_vf_run.h_q16;
+		s32 vz_q16 = s_vf_run.vz_q16;
+		u8 alt_ok = (s_vf_hb_ready && s_vf_alt.valid) ? 1u : 0u;
+		s32 out = AltHold_Update(&s_alt_hold, s_alt_hold_key_press,
+								 s_fl.safety.armed,
+								 AttitudeEstimate_IsReady(&s_fl.attitude),
+								 alt_ok, h_q16, vz_q16, s_fl.rc.cmd[0]);
+		s_alt_hold_key_press = 0;
+		thr_cmd = out;
+		g_alt_hold_diag.mode = s_alt_hold.mode;
+		g_alt_hold_diag.exit_reason = s_alt_hold.exit_reason;
+		g_alt_hold_diag.reject_reason = s_alt_hold.reject_reason;
+		g_alt_hold_diag.target_h_q16 = s_alt_hold.target_h_q16;
+		g_alt_hold_diag.trim = s_alt_hold.trim;
+		g_alt_hold_diag.last_h_q16 = s_alt_hold.last_h_q16;
+		g_alt_hold_diag.last_vz_q16 = s_alt_hold.last_vz_q16;
+		g_alt_hold_diag.key_count = s_alt_hold.key_count;
+		g_alt_hold_diag.enter_count = s_alt_hold.enter_count;
+		g_alt_hold_diag.exit_count = s_alt_hold.exit_count;
+		g_alt_hold_diag.reject_count = s_alt_hold.reject_count;
+	}
+#endif
+
 	if (att_updated && s_fl.rc.link && s_fl.rc.cmd_ok) {
 		AttitudeControl_Update(&s_fl.attc, AttitudeEstimate_GetState(&s_fl.attitude));
 		RateControl_Update(&s_fl.ratec, s_fl.attc.tgt_rate, s_fl.rate);
@@ -963,7 +1029,7 @@ void FlightLoop_Process(void)
 	{
 		MotorMixerOutput mix;
 
-		MotorMixer_Mix(MotorMixer_Thrust(s_fl.rc.cmd[0]),
+		MotorMixer_Mix(MotorMixer_Thrust(thr_cmd),
 					   s_fl.ratec.corr[0], s_fl.ratec.corr[1],
 					   s_fl.ratec.corr[2], &mix);
 		mixer_limited = mix.limited;
@@ -999,6 +1065,7 @@ void FlightLoop_Process(void)
 	flight_baro_step();
 #endif
 #endif
+
 #if C_AZ_HB_DIAG
 	{
 		u32 end;
@@ -1041,7 +1108,7 @@ void FlightLoop_Process(void)
 		unsigned short dpwm[4];
 
 		FlightSafety_GetPwm(&s_fl.safety, dpwm);
-		GroundDiag_OnControl(s_fl.rc.cmd[0], s_fl.rc.cmd[1],
+		GroundDiag_OnControl(thr_cmd, s_fl.rc.cmd[1],
 							 s_fl.attc.tgt_rate,
 							 s_fl.rate, s_fl.ratec.corr, dpwm,
 							 raw_a, AttitudeEstimate_GetState(&s_fl.attitude)->q, imu_ok,

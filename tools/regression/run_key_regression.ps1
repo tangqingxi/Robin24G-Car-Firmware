@@ -54,6 +54,7 @@ try {
         (Join-Path $Measurement 'ImuMeasure.c'),
         (Join-Path $Flight 'RcInput.c'),
         (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Flight 'AltHold.c'),
         (Join-Path $Control 'MotorMixer.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DFLIGHT_ORDER_TEST=1', '-fpack-struct')
@@ -154,6 +155,13 @@ try {
         (Join-Path $Here 'test_vf_log_policy.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')
 
+    Invoke-Case 'alt_hold' @(
+        (Join-Path $Here 'test_alt_hold.c'),
+        (Join-Path $Flight 'AltHold.c'),
+        (Join-Path $Flight 'FlightSafety.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-fpack-struct')
+
     Invoke-Case 'pwm_ticks' @(
         (Join-Path $Here 'test_pwm_ticks.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')
@@ -172,6 +180,7 @@ try {
         (Join-Path $Measurement 'ImuMeasure.c'),
         (Join-Path $Flight 'RcInput.c'),
         (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Flight 'AltHold.c'),
         (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Control 'AttitudeControl.c'),
         (Join-Path $Control 'RateControl.c'),

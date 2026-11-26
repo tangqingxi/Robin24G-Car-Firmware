@@ -1,0 +1,47 @@
+#ifndef ALT_HOLD_H
+#define ALT_HOLD_H
+
+#include <types.h>
+
+// 定高模式与退出原因。
+#define ALT_HOLD_OFF          0u
+#define ALT_HOLD_ACTIVE       1u
+
+#define ALT_HOLD_EXIT_NONE        0u
+#define ALT_HOLD_EXIT_DISARMED    1u
+#define ALT_HOLD_EXIT_ALT_INVALID 2u
+#define ALT_HOLD_EXIT_STICK_MOVE  3u
+#define ALT_HOLD_EXIT_SECOND_KEY  4u
+#define ALT_HOLD_REJECT_NOT_ARMED 5u
+#define ALT_HOLD_REJECT_ATT       6u
+#define ALT_HOLD_REJECT_ALT       7u
+#define ALT_HOLD_REJECT_VZ        8u
+
+#define ALT_HOLD_ENTER_VZ_Q16     26214   // 0.4 m/s
+#define ALT_HOLD_STICK_MOVE       120     // 油门杆明显移动
+#define ALT_HOLD_TRIM_LIMIT       80      // 总推力修正上限
+#define ALT_HOLD_TRIM_STEP        2       // 每拍限速
+#define ALT_HOLD_TRIM_DIV         819     // 1 m 对应约 80 推力单位
+
+typedef struct __attribute__((aligned(4))) {
+	u8 mode;
+	u8 exit_reason;
+	u8 reject_reason;
+	u8 reserved;
+	s32 target_h_q16;
+	s32 base_throttle;
+	s32 trim;
+	s32 last_h_q16;
+	s32 last_vz_q16;
+	u32 key_count;
+	u32 enter_count;
+	u32 exit_count;
+	u32 reject_count;
+} AltHold;
+
+void AltHold_Init(AltHold *a);
+s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
+				   u8 alt_valid, s32 h_q16, s32 vz_q16,
+				   s32 manual_throttle);
+
+#endif

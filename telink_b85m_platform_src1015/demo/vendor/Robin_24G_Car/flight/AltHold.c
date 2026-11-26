@@ -1,0 +1,107 @@
+#include "FlightConfig.h"
+#if C_FLIGHT_BARO_EN
+#include "AltHold.h"
+
+static s32 abs_s32(s32 v)
+{
+	return (v < 0) ? -v : v;
+}
+
+static s32 clamp_thr(s32 v)
+{
+	if (v > 1000) return 1000;
+	if (v < -1000) return -1000;
+	return v;
+}
+
+static void exit_mode(AltHold *a, u8 reason)
+{
+	a->mode = ALT_HOLD_OFF;
+	a->exit_reason = reason;
+	a->trim = 0;
+	a->exit_count++;
+}
+
+void AltHold_Init(AltHold *a)
+{
+	a->mode = ALT_HOLD_OFF;
+	a->exit_reason = ALT_HOLD_EXIT_NONE;
+	a->reject_reason = 0;
+	a->target_h_q16 = 0;
+	a->base_throttle = 0;
+	a->trim = 0;
+	a->last_h_q16 = 0;
+	a->last_vz_q16 = 0;
+	a->key_count = 0;
+	a->enter_count = 0;
+	a->exit_count = 0;
+	a->reject_count = 0;
+}
+
+s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
+				   u8 alt_valid, s32 h_q16, s32 vz_q16,
+				   s32 manual_throttle)
+{
+	s32 target_trim;
+
+	a->last_h_q16 = h_q16;
+	a->last_vz_q16 = vz_q16;
+
+	if (key_press) {
+		a->key_count++;
+		if (a->mode == ALT_HOLD_ACTIVE) {
+			exit_mode(a, ALT_HOLD_EXIT_SECOND_KEY);
+			return clamp_thr(manual_throttle);
+		}
+		if (!armed) {
+			a->reject_reason = ALT_HOLD_REJECT_NOT_ARMED;
+		} else if (!att_ready) {
+			a->reject_reason = ALT_HOLD_REJECT_ATT;
+		} else if (!alt_valid) {
+			a->reject_reason = ALT_HOLD_REJECT_ALT;
+		} else if (abs_s32(vz_q16) > ALT_HOLD_ENTER_VZ_Q16) {
+			a->reject_reason = ALT_HOLD_REJECT_VZ;
+		} else {
+			a->mode = ALT_HOLD_ACTIVE;
+			a->exit_reason = ALT_HOLD_EXIT_NONE;
+			a->reject_reason = 0;
+			a->target_h_q16 = h_q16;
+			a->base_throttle = manual_throttle;
+			a->trim = 0;
+			a->enter_count++;
+			return clamp_thr(manual_throttle);
+		}
+		a->reject_count++;
+		return clamp_thr(manual_throttle);
+	}
+
+	if (a->mode != ALT_HOLD_ACTIVE) {
+		return clamp_thr(manual_throttle);
+	}
+	if (!armed) {
+		exit_mode(a, ALT_HOLD_EXIT_DISARMED);
+		return clamp_thr(manual_throttle);
+	}
+	if (!alt_valid) {
+		exit_mode(a, ALT_HOLD_EXIT_ALT_INVALID);
+		return clamp_thr(manual_throttle);
+	}
+	if (abs_s32(manual_throttle - a->base_throttle) > ALT_HOLD_STICK_MOVE) {
+		exit_mode(a, ALT_HOLD_EXIT_STICK_MOVE);
+		return clamp_thr(manual_throttle);
+	}
+
+	// NED 向下为正：当前高度大于目标表示偏低，需要增加推力。
+	target_trim = (h_q16 - a->target_h_q16) / ALT_HOLD_TRIM_DIV;
+	if (target_trim > ALT_HOLD_TRIM_LIMIT) target_trim = ALT_HOLD_TRIM_LIMIT;
+	if (target_trim < -ALT_HOLD_TRIM_LIMIT) target_trim = -ALT_HOLD_TRIM_LIMIT;
+	if (target_trim > a->trim + ALT_HOLD_TRIM_STEP)
+		a->trim += ALT_HOLD_TRIM_STEP;
+	else if (target_trim < a->trim - ALT_HOLD_TRIM_STEP)
+		a->trim -= ALT_HOLD_TRIM_STEP;
+	else
+		a->trim = target_trim;
+	return clamp_thr(a->base_throttle + a->trim);
+}
+
+#endif
