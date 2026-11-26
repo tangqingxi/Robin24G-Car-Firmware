@@ -53,7 +53,15 @@ class VfPlot:
 
     def _series(self, kind, key):
         xs, ys, prev = [], [], None
-        gap = 0.05 if kind == "VF" else 1.6
+        if kind == "VF":
+            # VF 约 10 Hz；0.15 s 允许正常 0.10 s 连线，缺一帧断开。
+            gap = 0.15
+        else:
+            # HBV 周期由数据自身决定，兼容 1 Hz 和 8 Hz。
+            ts = sorted(r["rel_s"] for r in self.records if r["kind"] == kind)
+            ds = [ts[i + 1] - ts[i] for i in range(len(ts) - 1)
+                  if ts[i + 1] > ts[i]]
+            gap = (sorted(ds)[len(ds) // 2] * 1.5) if ds else 1.6
         for r in self.records:
             if r["kind"] != kind:
                 continue
