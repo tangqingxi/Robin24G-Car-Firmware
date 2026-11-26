@@ -290,7 +290,7 @@ static void flight_baro_step(void)
 					g_az_hb_diag.hb_seq = sample.sequence;
 					g_az_hb_diag.hb_zero_ready = s_baro_alt.zero_ready;
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
-					flight_vf_diag_hb(s_baro_alt.hb_mm * 65,
+					flight_vf_diag_hb(flight_mm_to_q16(s_baro_alt.hb_mm),
 									  sample.sequence, sample.tick);
 #endif
 					AzHbLog_Hb(sample.tick, sample.sequence,
@@ -564,11 +564,20 @@ void FlightLoop_Process(void)
 			}
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+			// 诊断滤波使用本拍 VerticalAccel 的 FRD→NED + 重力补偿结果。
+			if (att_updated
+				&& imu.dt_ticks <= (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US
+				&& AttitudeEstimate_IsReady(&s_fl.attitude)
+				&& VerticalAccel_Update(&s_vf_vaccel,
+					AttitudeEstimate_GetState(&s_fl.attitude),
+					imu.acc_mg, imu.tick, imu.tick, 1, 1)) {
+				flight_vf_diag_az(flight_mm_to_q16(s_vf_vaccel.az_mm_s2),
+								   imu.tick);
+			}
+#endif
 #if C_AZ_HB_DIAG
 			g_az_hb_diag.az_updates++;
-#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
-			flight_vf_diag_az(imu.acc_mg[2] * 643, imu.tick);
-#endif
 			if (att_updated
 				&& imu.dt_ticks <= (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US
 				&& AttitudeEstimate_IsReady(&s_fl.attitude)
@@ -681,6 +690,11 @@ void FlightLoop_Process(void)
 	{
 		u32 end = clock_time();
 		u32 dt = end - s_vf_ctrl_entry;
+		s32 remain = (s32)(s_fl.next_tick - end);
+		if (remain < 0) remain = 0;
+		if ((u32)remain < g_vf_diag.remain_min_ticks)
+			g_vf_diag.remain_min_ticks = (u32)remain;
+		g_vf_diag.missed_ticks = s_fl.missed_ticks - s_vf_missed_start;
 		if (dt > g_vf_diag.full_max_ticks)
 			g_vf_diag.full_max_ticks = dt;
 	}
