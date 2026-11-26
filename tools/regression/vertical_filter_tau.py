@@ -66,7 +66,7 @@ def metrics(rows, events, hkey, vkey):
     def vals(kind, a, b, key):
         out = []
         for e in events:
-            if e["kind"] != kind or not (a <= e["rel_s"] < b):
+            if e["kind"] != kind or e["valid"] != 1 or not (a <= e["rel_s"] < b):
                 continue
             r = by.get((e["tick"], e["kind"], e["seq"]))
             if r:
@@ -74,20 +74,33 @@ def metrics(rows, events, hkey, vkey):
         return out
     def mean(v):
         return sum(v) / len(v) if v else float("nan")
-    ground_h = mean(vals("HB", 46, 53, hkey))
-    desk_h = mean(vals("HB", 57, 68, hkey)); desk = desk_h - ground_h
-    ret_h = mean(vals("HB", 75, 90, hkey)); ret = ret_h - ground_h
-    ret_all = vals("HB", 75, 90, hkey)
-    ground_v = vals("AZ", 46, 53, vkey); desk_v = vals("AZ", 57, 68, vkey)
-    ret_v = vals("AZ", 75, 90, vkey)
+    # 原始 hb 按 HB 样本；融合 h/vz 按有效 AZ 拍，保留 HB 修正之间的波动。
+    hb_g = [e["value"] / 1000.0 for e in events
+            if e["kind"] == "HB" and e["valid"] == 1 and 46 <= e["rel_s"] < 53]
+    hb_d = [e["value"] / 1000.0 for e in events
+            if e["kind"] == "HB" and e["valid"] == 1 and 57 <= e["rel_s"] < 68]
+    hb_r = [e["value"] / 1000.0 for e in events
+            if e["kind"] == "HB" and e["valid"] == 1 and 75 <= e["rel_s"] < 90]
+    h_g = vals("AZ", 46, 53, hkey)
+    h_d = vals("AZ", 57, 68, hkey)
+    h_r = vals("AZ", 75, 90, hkey)
+    vz_g = vals("AZ", 46, 53, vkey)
+    vz_d = vals("AZ", 57, 68, vkey)
+    vz_r = vals("AZ", 75, 90, vkey)
     return {
-        "desktop_rel": desk, "desktop_err": desk + 0.735,
-        "return_rel": ret, "return_pp": (max(ret_all) - min(ret_all)) if ret_all else float("nan"),
-        "ground_h_pp": (max(vals("HB", 46, 53, hkey)) - min(vals("HB", 46, 53, hkey))) if ground_h == ground_h else float("nan"),
-        "ground_vz_mean": mean(ground_v),
-        "ground_vz_pp": (max(ground_v) - min(ground_v)) if ground_v else float("nan"),
-        "desk_vz_mean": mean(desk_v), "desk_vz_pp": (max(desk_v) - min(desk_v)) if desk_v else float("nan"),
-        "ret_vz_mean": mean(ret_v), "ret_vz_pp": (max(ret_v) - min(ret_v)) if ret_v else float("nan"),
+        "hb_ground": mean(hb_g), "hb_desktop": mean(hb_d), "hb_return": mean(hb_r),
+        "hb_n": len(hb_g) + len(hb_d) + len(hb_r),
+        "h_ground": mean(h_g), "h_desktop": mean(h_d), "h_return": mean(h_r),
+        "h_n": len(h_g) + len(h_d) + len(h_r),
+        "desktop_rel": mean(h_d) - mean(h_g),
+        "desktop_err": mean(h_d) - mean(h_g) + 0.735,
+        "return_rel": mean(h_r) - mean(h_g),
+        "return_pp": (max(h_r) - min(h_r)) if h_r else float("nan"),
+        "ground_h_pp": (max(h_g) - min(h_g)) if h_g else float("nan"),
+        "ground_vz_mean": mean(vz_g),
+        "ground_vz_pp": (max(vz_g) - min(vz_g)) if vz_g else float("nan"),
+        "desk_vz_mean": mean(vz_d), "desk_vz_pp": (max(vz_d) - min(vz_d)) if vz_d else float("nan"),
+        "ret_vz_mean": mean(vz_r), "ret_vz_pp": (max(vz_r) - min(vz_r)) if vz_r else float("nan"),
     }
 
 
@@ -106,7 +119,7 @@ def main():
     exe = Path(tempfile.mkdtemp(prefix="vft_bin_")) / "vf.exe"
     compile_cli(exe)
 
-    groups = [("ref", 0.5, 32768, 32768)]
+    groups = [("old_fixed", "", 32768, 32768)]
     for tau in TAUS:
         kh, kv = gains_q16(tau)
         groups.append((f"tau{tau:g}", tau, kh, kv))
@@ -130,18 +143,20 @@ def main():
                     "t_s": f"{e['rel_s']:.6f}", "kind": e["kind"],
                     "az_mps2": "" if e["kind"] != "AZ" else f"{e['value']/1000.0:.6f}",
                     "hb_m": "" if e["kind"] != "HB" else f"{e['value']/1000.0:.6f}",
-                    "h_m": f"{int(r['hA_q16'])/Q16:.6f}",
-                    "vz_mps": f"{int(r['vzA_q16'])/Q16:.6f}",
-                    "valid": r["validA"],
+                    "h_m": f"{int(r['hB_q16'])/Q16:.6f}",
+                    "vz_mps": f"{int(r['vzB_q16'])/Q16:.6f}",
+                    "valid": r["validB"],
                 })
-            m = metrics(rows, use, "hA_q16", "vzA_q16")
+            m = metrics(rows, use, "hB_q16", "vzB_q16")
             m.update(label=label, tau_s=tau, kh_q16=kh, kv_q16=kv)
             summary.append(m)
     with stats_path.open("w", newline="", encoding="utf-8-sig") as fp:
-        fields = ["label", "tau_s", "kh_q16", "kv_q16", "desktop_rel",
-                  "desktop_err", "return_rel", "return_pp", "ground_vz_mean",
-                  "ground_vz_pp", "desk_vz_mean", "desk_vz_pp",
-                  "ret_vz_mean", "ret_vz_pp"]
+        fields = ["label", "tau_s", "kh_q16", "kv_q16", "hb_n", "h_n",
+                  "hb_ground", "hb_desktop", "hb_return",
+                  "h_ground", "h_desktop", "h_return",
+                  "desktop_rel", "desktop_err", "return_rel", "return_pp",
+                  "ground_h_pp", "ground_vz_mean", "ground_vz_pp",
+                  "desk_vz_mean", "desk_vz_pp", "ret_vz_mean", "ret_vz_pp"]
         w = csv.DictWriter(fp, fieldnames=fields)
         w.writeheader()
         for m in summary:

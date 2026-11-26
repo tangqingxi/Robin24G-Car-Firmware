@@ -37,56 +37,139 @@ static void flight_vf_link_check(void)
 
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 #include "VerticalFilter.h"
+#include "VerticalAccel.h"
+#include "BaroAltitude.h"
+
+// 回放选出的 1 Hz tau_s=2 s 增益。
+#define VF_DIAG_KH_Q16 41427
+#define VF_DIAG_KV_Q16 10146
+
 static VerticalFilter s_vf_run;
 static VerticalFilter s_vf_fixed;
+static VerticalAccel s_vf_vaccel;
+static BaroAltitude s_vf_alt;
+static u8 s_vf_hb_ready;
 static u32 s_vf_ctrl_entry;
-// BDT 只读诊断块：固定向量 h/vz、AZ/HB/整拍最大耗时。
+static u32 s_vf_missed_start;
+
+// BDT 只读诊断块：固定向量、实时状态和耗时。
 volatile struct __attribute__((aligned(4))) {
 	u32 magic;
-	s32 fixed_h_q16;
-	s32 fixed_vz_q16;
+	s32 kh_q16;
+	s32 kv_q16;
+	s32 fixed_pos_h_q16;
+	s32 fixed_pos_vz_q16;
+	s32 fixed_neg_h_q16;
+	s32 fixed_neg_vz_q16;
+	s32 fixed_hb_h_q16;
+	s32 fixed_hb_vz_q16;
+	s32 live_h_q16;
+	s32 live_vz_q16;
+	u32 init_hb_seq;
 	u32 az_max_ticks;
 	u32 hb_max_ticks;
 	u32 full_max_ticks;
+	u32 remain_min_ticks;
+	u32 missed_ticks;
 	u32 az_count;
 	u32 hb_count;
 	u32 flags;
 } g_vf_diag;
 
+// 毫米/毫米每秒平方按 65536/1000 四舍五入成 Q16 SI。
+static s32 flight_mm_to_q16(s32 v)
+{
+	if (v >= 0) return (v * 65536 + 500) / 1000;
+	return (v * 65536 - 500) / 1000;
+}
+
+static void flight_vf_fixed_test(void)
+{
+	VerticalFilter f;
+	s32 q20 = 20 * 65536;
+
+	VerticalFilter_InitGains(&f, 0, VF_DIAG_KH_Q16, VF_DIAG_KV_Q16);
+	(void)VerticalFilter_Az(&f, q20, 0u);
+	(void)VerticalFilter_Az(&f, q20, 120000u);
+	(void)VerticalFilter_Az(&f, q20, 240000u);
+	g_vf_diag.fixed_pos_h_q16 = f.h_q16;
+	g_vf_diag.fixed_pos_vz_q16 = f.vz_q16;
+
+	VerticalFilter_InitGains(&f, 0, VF_DIAG_KH_Q16, VF_DIAG_KV_Q16);
+	(void)VerticalFilter_Az(&f, -q20, 0u);
+	(void)VerticalFilter_Az(&f, -q20, 120000u);
+	(void)VerticalFilter_Az(&f, -q20, 240000u);
+	g_vf_diag.fixed_neg_h_q16 = f.h_q16;
+	g_vf_diag.fixed_neg_vz_q16 = f.vz_q16;
+
+	VerticalFilter_InitGains(&f, 0, VF_DIAG_KH_Q16, VF_DIAG_KV_Q16);
+	(void)VerticalFilter_Hb(&f, 6553, 1u, 60000u);
+	g_vf_diag.fixed_hb_h_q16 = f.h_q16;
+	g_vf_diag.fixed_hb_vz_q16 = f.vz_q16;
+}
+
 static void flight_vf_diag_init(void)
 {
-	VerticalFilter_Init(&s_vf_fixed, 0);
-	(void)VerticalFilter_Az(&s_vf_fixed, 20 * 65536, 0u);
-	(void)VerticalFilter_Az(&s_vf_fixed, 20 * 65536, 120000u);
-	(void)VerticalFilter_Az(&s_vf_fixed, 20 * 65536, 240000u);
-	(void)VerticalFilter_Hb(&s_vf_fixed, 0, 1u, 300000u);
-	VerticalFilter_Init(&s_vf_run, 0);
+	VerticalFilter_InitGains(&s_vf_run, 0, VF_DIAG_KH_Q16, VF_DIAG_KV_Q16);
+	VerticalAccel_Init(&s_vf_vaccel);
+	BaroAltitude_Init(&s_vf_alt);
+	s_vf_hb_ready = 0;
+	s_vf_missed_start = 0;
 	g_vf_diag.magic = 0x56464447u; // "VFDG"
-	g_vf_diag.fixed_h_q16 = s_vf_fixed.h_q16;
-	g_vf_diag.fixed_vz_q16 = s_vf_fixed.vz_q16;
+	g_vf_diag.kh_q16 = VF_DIAG_KH_Q16;
+	g_vf_diag.kv_q16 = VF_DIAG_KV_Q16;
+	g_vf_diag.live_h_q16 = 0;
+	g_vf_diag.live_vz_q16 = 0;
+	g_vf_diag.init_hb_seq = 0;
 	g_vf_diag.az_max_ticks = 0;
 	g_vf_diag.hb_max_ticks = 0;
 	g_vf_diag.full_max_ticks = 0;
+	g_vf_diag.remain_min_ticks = 0xFFFFFFFFu;
+	g_vf_diag.missed_ticks = 0;
 	g_vf_diag.az_count = 0;
 	g_vf_diag.hb_count = 0;
 	g_vf_diag.flags = 0;
+	flight_vf_fixed_test();
 }
 
 static void flight_vf_diag_az(s32 az_q16, u32 tick)
 {
 	u32 t0 = clock_time();
+	u32 dt;
+
 	(void)VerticalFilter_Az(&s_vf_run, az_q16, tick);
-	u32 dt = clock_time() - t0;
+	dt = clock_time() - t0;
 	if (dt > g_vf_diag.az_max_ticks) g_vf_diag.az_max_ticks = dt;
+	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
+	g_vf_diag.live_vz_q16 = s_vf_run.vz_q16;
 	g_vf_diag.az_count++;
 }
 
 static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick)
 {
-	u32 t0 = clock_time();
+	u32 t0;
+	u32 dt;
+
+	if (!s_vf_hb_ready) {
+		// 第一条有效 HB 只初始化高度，vz=0。
+		VerticalFilter_InitGains(&s_vf_run, hb_q16,
+								 VF_DIAG_KH_Q16, VF_DIAG_KV_Q16);
+		s_vf_run.last_hb_seq = seq;
+		s_vf_run.have_hb = 1;
+		s_vf_hb_ready = 1;
+		g_vf_diag.init_hb_seq = seq;
+		g_vf_diag.live_h_q16 = s_vf_run.h_q16;
+		g_vf_diag.live_vz_q16 = 0;
+		g_vf_diag.flags |= 1u;
+		g_vf_diag.hb_count++;
+		return;
+	}
+	t0 = clock_time();
 	(void)VerticalFilter_Hb(&s_vf_run, hb_q16, seq, tick);
-	u32 dt = clock_time() - t0;
+	dt = clock_time() - t0;
 	if (dt > g_vf_diag.hb_max_ticks) g_vf_diag.hb_max_ticks = dt;
+	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
+	g_vf_diag.live_vz_q16 = s_vf_run.vz_q16;
 	g_vf_diag.hb_count++;
 }
 #endif
@@ -185,6 +268,12 @@ static void flight_baro_step(void)
 			s_flight_baro_diag.sample_tick = sample.tick;
 			s_flight_baro_diag.pressure_01pa = sample.pressure_01pa;
 			s_flight_baro_diag.samples = sample.sequence;
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG && !C_AZ_HB_DIAG
+			if (BaroAltitude_Update(&s_vf_alt, &sample, now, 1)) {
+				flight_vf_diag_hb(flight_mm_to_q16(s_vf_alt.hb_mm),
+								  sample.sequence, sample.tick);
+			}
+#endif
 #if C_AZ_HB_DIAG
 			if (sample.sequence != g_az_hb_diag.hb_seen_seq) {
 				if (g_az_hb_diag.hb_seen_seq
