@@ -86,6 +86,7 @@ static u32 s_vf_missed_start;
 static AltHold s_alt_hold;
 static u8 s_alt_hold_key_press;
 static u8 s_estop_seen;
+static u8 s_estop_pending;
 static volatile struct __attribute__((aligned(4))) {
 	u32 magic;
 	u8 mode;
@@ -395,6 +396,8 @@ static void flight_vf_diag_init(void)
 	s_vf_missed_start = 0;
 	AltHold_Init(&s_alt_hold);
 	AzDiag_Init();
+	s_estop_seen = 0;
+	s_estop_pending = 0;
 	g_alt_hold_diag.magic = 0x41484C44u; // "AHLD"
 	g_alt_hold_diag.mode = ALT_HOLD_OFF;
 	g_alt_hold_diag.exit_reason = ALT_HOLD_EXIT_NONE;
@@ -828,6 +831,9 @@ void FlightLoop_OnRcPacket(unsigned short thr, unsigned short rot,
 							  s_fl.rc.link);
 	if (stop) {
 		// 急停优先：先锁存并写四路 0 PWM，不再做同包目标换算。
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+		s_estop_pending = 1;
+#endif
 		FlightSafety_Lock(&s_fl.safety, stop);
 		return;
 	}
@@ -962,7 +968,7 @@ void FlightLoop_Process(void)
 					if (s_vf_bias_ready)
 						debias -= (s_vf_bias_q16 * 1000) / 65536;
 					AzDiag_Sample(now, s_fl.safety.armed, s_estop_seen,
-								  s_fl.rc.cmd[0],
+								  s_vf_bias_ready, s_fl.rc.cmd[0],
 								  (LFmotDuty | LBmotDuty | RBmotDuty | RFmotDuty) ? 1u : 0u,
 								  imu.acc_mg,
 								  AttitudeEstimate_GetState(&s_fl.attitude)->q,
@@ -1056,6 +1062,12 @@ void FlightLoop_Process(void)
 		mixer_limited = mix.limited;
 		FlightSafety_Apply(&s_fl.safety, &mix);
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+		// 急停后确认四路 PWM 已清零，才允许第 2 段开始累计。
+		if (s_estop_pending && !s_fl.safety.armed
+			&& !(LFmotDuty | LBmotDuty | RBmotDuty | RFmotDuty)) {
+			s_estop_seen = 1;
+			s_estop_pending = 0;
+		}
 		// PWM 写完立即取时，后续用无符号差计算入口到 PWM 完成耗时。
 		s_vf_pwm_end = clock_time();
 #endif

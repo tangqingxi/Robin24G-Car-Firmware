@@ -55,6 +55,7 @@ try {
         (Join-Path $Flight 'RcInput.c'),
         (Join-Path $Flight 'FlightSafety.c'),
         (Join-Path $Flight 'AltHold.c'),
+        (Join-Path $Flight 'AzDiag.c'),
         (Join-Path $Control 'MotorMixer.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DFLIGHT_ORDER_TEST=1', '-fpack-struct')
@@ -169,6 +170,7 @@ try {
     Invoke-Case 'alt_chain' @(
         (Join-Path $Here 'test_alt_chain.c'),
         (Join-Path $Flight 'AltHold.c'),
+        (Join-Path $Flight 'AzDiag.c'),
         (Join-Path $Estimation 'BaroAltitude.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_BARO_EN=1', '-fpack-struct')
@@ -192,6 +194,7 @@ try {
         (Join-Path $Flight 'RcInput.c'),
         (Join-Path $Flight 'FlightSafety.c'),
         (Join-Path $Flight 'AltHold.c'),
+        (Join-Path $Flight 'AzDiag.c'),
         (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Control 'AttitudeControl.c'),
         (Join-Path $Control 'RateControl.c'),

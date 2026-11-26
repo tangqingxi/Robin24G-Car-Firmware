@@ -9,17 +9,17 @@ int main(void)
 
 	AzDiag_Init();
 	for (int i = 0; i < 10; i++) {
-		AzDiag_Sample(t, 0, 0, 0, 0, acc, q, 5, 3);
+		AzDiag_Sample(t, 0, 0, 1, 0, 0, acc, q, 5, 3);
 		t += 120000u;
 	}
 	if (!g_az_diag.seg[0].n) return 1;
 	for (int i = 0; i < 10; i++) {
-		AzDiag_Sample(t, 1, 0, 100, 1, acc, q, 5, 3);
+		AzDiag_Sample(t, 1, 0, 1, 100, 1, acc, q, 5, 3);
 		t += 120000u;
 	}
 	if (!g_az_diag.seg[1].n) return 1;
 	for (int i = 0; i < 10; i++) {
-		AzDiag_Sample(t, 0, 1, 0, 0, acc, q, 5, 3);
+		AzDiag_Sample(t, 0, 1, 1, 0, 0, acc, q, 5, 3);
 		t += 120000u;
 	}
 	if (!g_az_diag.seg[2].n) return 1;

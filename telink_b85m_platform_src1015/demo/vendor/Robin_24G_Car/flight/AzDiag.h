@@ -23,8 +23,8 @@ typedef struct {
 extern AzDiag g_az_diag;
 
 void AzDiag_Init(void);
-void AzDiag_Sample(u32 now, u8 armed, u8 estop_seen, s32 throttle,
-				   u8 pwm_on, const s32 acc_mg[3], const s32 q[4],
+void AzDiag_Sample(u32 now, u8 armed, u8 estop_seen, u8 bias_ready,
+				   s32 throttle, u8 pwm_on, const s32 acc_mg[3], const s32 q[4],
 				   s32 az_mm_s2, s32 az_debias_mm_s2);
 
 #endif

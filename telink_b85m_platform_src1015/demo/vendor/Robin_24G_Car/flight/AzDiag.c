@@ -30,8 +30,8 @@ void AzDiag_Init(void)
 	}
 }
 
-void AzDiag_Sample(u32 now, u8 armed, u8 estop_seen, s32 throttle,
-				   u8 pwm_on, const s32 acc_mg[3], const s32 q[4],
+void AzDiag_Sample(u32 now, u8 armed, u8 estop_seen, u8 bias_ready,
+				   s32 throttle, u8 pwm_on, const s32 acc_mg[3], const s32 q[4],
 				   s32 az_mm_s2, s32 az_debias_mm_s2)
 {
 	u8 seg;
@@ -39,8 +39,9 @@ void AzDiag_Sample(u32 now, u8 armed, u8 estop_seen, s32 throttle,
 	s32 x[AZ_DIAG_CHANNELS];
 	AzDiagSeg *s;
 
-	if (estop_seen && !armed) seg = 2;
-	else if (!armed) seg = 0;
+	if (!bias_ready) return;
+	if (estop_seen && !armed && !pwm_on) seg = 2;
+	else if (!armed && !estop_seen) seg = 0;
 	else if (armed && pwm_on && throttle <= 300) seg = 1;
 	else return;
 
