@@ -49,6 +49,13 @@ static VerticalFilter s_vf_fixed;
 static VerticalAccel s_vf_vaccel;
 static BaroAltitude s_vf_alt;
 static u8 s_vf_hb_ready;
+static u8 s_vf_bias_ready;
+static s32 s_vf_bias_sum_q16;
+static u32 s_vf_bias_n;
+static u32 s_vf_bias_ticks;
+static s32 s_vf_bias_q16;
+static s32 s_vf_prev_acc[3];
+static u8 s_vf_prev_ok;
 static u32 s_vf_ctrl_entry;
 static u32 s_vf_missed_start;
 
@@ -65,6 +72,12 @@ volatile struct __attribute__((aligned(4))) {
 	s32 fixed_hb_vz_q16;
 	s32 live_h_q16;
 	s32 live_vz_q16;
+	s32 az_raw_q16;
+	s32 az_bias_q16;
+	s32 az_used_q16;
+	u32 bias_ready;
+	u32 bias_samples;
+	u32 bias_ticks;
 	u32 init_hb_seq;
 	u32 az_max_ticks;
 	u32 hb_max_ticks;
@@ -79,8 +92,17 @@ volatile struct __attribute__((aligned(4))) {
 // 毫米/毫米每秒平方按 65536/1000 四舍五入成 Q16 SI。
 static s32 flight_mm_to_q16(s32 v)
 {
-	if (v >= 0) return (v * 65536 + 500) / 1000;
-	return (v * 65536 - 500) / 1000;
+	s32 whole = v / 1000;
+	s32 frac = v % 1000;
+	s32 q;
+
+	// 先拆整数和余数，避免 v*65536 的中间值溢出。
+	if (frac >= 0) {
+		q = (frac * 65536 + 500) / 1000;
+	} else {
+		q = (frac * 65536 - 500) / 1000;
+	}
+	return whole * 65536 + q;
 }
 
 static void flight_vf_fixed_test(void)
@@ -114,12 +136,27 @@ static void flight_vf_diag_init(void)
 	VerticalAccel_Init(&s_vf_vaccel);
 	BaroAltitude_Init(&s_vf_alt);
 	s_vf_hb_ready = 0;
+	s_vf_bias_ready = 0;
+	s_vf_bias_sum_q16 = 0;
+	s_vf_bias_n = 0;
+	s_vf_bias_ticks = 0;
+	s_vf_bias_q16 = 0;
+	s_vf_prev_ok = 0;
+	s_vf_prev_acc[0] = 0;
+	s_vf_prev_acc[1] = 0;
+	s_vf_prev_acc[2] = 0;
 	s_vf_missed_start = 0;
 	g_vf_diag.magic = 0x56464447u; // "VFDG"
 	g_vf_diag.kh_q16 = VF_DIAG_KH_Q16;
 	g_vf_diag.kv_q16 = VF_DIAG_KV_Q16;
 	g_vf_diag.live_h_q16 = 0;
 	g_vf_diag.live_vz_q16 = 0;
+	g_vf_diag.az_raw_q16 = 0;
+	g_vf_diag.az_bias_q16 = 0;
+	g_vf_diag.az_used_q16 = 0;
+	g_vf_diag.bias_ready = 0;
+	g_vf_diag.bias_samples = 0;
+	g_vf_diag.bias_ticks = 0;
 	g_vf_diag.init_hb_seq = 0;
 	g_vf_diag.az_max_ticks = 0;
 	g_vf_diag.hb_max_ticks = 0;
@@ -132,12 +169,47 @@ static void flight_vf_diag_init(void)
 	flight_vf_fixed_test();
 }
 
-static void flight_vf_diag_az(s32 az_q16, u32 tick)
+static void flight_vf_diag_az(s32 az_q16, u32 tick,
+							  const s32 acc_mg[3], const s32 gyr_q10[3],
+							  u32 dt_ticks)
 {
-	u32 t0 = clock_time();
+	u32 t0;
 	u32 dt;
+	u8 still;
 
-	(void)VerticalFilter_Az(&s_vf_run, az_q16, tick);
+	g_vf_diag.az_raw_q16 = az_q16;
+	still = Euler_IsStill(acc_mg, gyr_q10, s_vf_prev_acc, s_vf_prev_ok);
+	s_vf_prev_acc[0] = acc_mg[0];
+	s_vf_prev_acc[1] = acc_mg[1];
+	s_vf_prev_acc[2] = acc_mg[2];
+	s_vf_prev_ok = 1;
+
+	if (!s_vf_bias_ready) {
+		if (!still) {
+			s_vf_bias_sum_q16 = 0;
+			s_vf_bias_n = 0;
+			s_vf_bias_ticks = 0;
+		} else {
+			s_vf_bias_sum_q16 += az_q16;
+			s_vf_bias_n++;
+			s_vf_bias_ticks += dt_ticks;
+			if (s_vf_bias_ticks >= 5u * 24000000u
+				&& s_vf_bias_n > 0) {
+				s_vf_bias_q16 = s_vf_bias_sum_q16 / (s32)s_vf_bias_n;
+				s_vf_bias_ready = 1;
+				g_vf_diag.bias_ready = 1;
+				g_vf_diag.bias_samples = s_vf_bias_n;
+				g_vf_diag.bias_ticks = s_vf_bias_ticks;
+				g_vf_diag.az_bias_q16 = s_vf_bias_q16;
+			}
+		}
+		return;
+	}
+
+	g_vf_diag.az_bias_q16 = s_vf_bias_q16;
+	g_vf_diag.az_used_q16 = az_q16 - s_vf_bias_q16;
+	t0 = clock_time();
+	(void)VerticalFilter_Az(&s_vf_run, g_vf_diag.az_used_q16, tick);
 	dt = clock_time() - t0;
 	if (dt > g_vf_diag.az_max_ticks) g_vf_diag.az_max_ticks = dt;
 	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
@@ -573,7 +645,8 @@ void FlightLoop_Process(void)
 					AttitudeEstimate_GetState(&s_fl.attitude),
 					imu.acc_mg, imu.tick, imu.tick, 1, 1)) {
 				flight_vf_diag_az(flight_mm_to_q16(s_vf_vaccel.az_mm_s2),
-								   imu.tick);
+								   imu.tick, imu.acc_mg, imu.gyro_q10,
+								   imu.dt_ticks);
 			}
 #endif
 #if C_AZ_HB_DIAG

@@ -143,17 +143,17 @@ HB.tick >= last_tick：
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-29780 字节
-SHA256 B98793FBF05B284DF6F8D2686CC90CDA5A783EB5CFF846EA593EDD460B4C4DC6
+30116 字节
+SHA256 F82E924EC0B41AB3A80A07B19C06772D8D5B43BA3753BFC68EFBE2D5D2573D81
 烧录地址 0x4000
 ```
 
 BDT 读取：
 
 ```text
-Address: 0x841984
+Address: 0x8419A8
 Length:  0x00000024
-mem 0x841984 0x50
+mem 0x8419A8 0x70
 ```
 
 字段：
@@ -286,3 +286,56 @@ HB 修正:   h_q16=4142, vz_q16=1014
 原始 hb 相对地面：桌面 `-0.807 m`，回地 `-0.062 m`，与参考一致。
 
 取舍：tau1 的桌面误差略优，但 h/vz 波动明显大于 tau2；tau2 的桌面误差只差约 6 mm，回地偏差接近，静置 vz 波动从 `0.202` 降到 `0.062`，因此无桨起步选 `tau_s=2.0 s`，板端使用 `Kh_Q16=41427`、`Kv_Q16=10146`。tau1 作为跟踪更快的备选。
+
+
+## 开机静置去偏诊断
+
+镜像使用现有 `Euler_IsStill()` 判定：姿态就绪后连续静置约 5 s，累计有效 `VerticalAccel.az_mm_s2` 的 Q16 均值；期间检测到移动则清零重来。偏置建立后，实时滤波使用 `az - bias`，原始 AZ 和偏置同时留在诊断区。
+
+最终字段（`mem 0x8419A8 0x70`）：
+
+```text
++0x00  magic = 0x56464447
++0x04  kh_q16 = 41427
++0x08  kv_q16 = 10146
++0x0C  fixed_pos_h_q16
++0x10  fixed_pos_vz_q16
++0x14  fixed_neg_h_q16
++0x18  fixed_neg_vz_q16
++0x1C  fixed_hb_h_q16
++0x20  fixed_hb_vz_q16
++0x24  live_h_q16
++0x28  live_vz_q16
++0x2C  az_raw_q16
++0x30  az_bias_q16
++0x34  az_used_q16
++0x38  bias_ready
++0x3C  bias_samples
++0x40  bias_ticks
++0x44  init_hb_seq
++0x48  az_max_ticks
++0x4C  hb_max_ticks
++0x50  full_max_ticks
++0x54  remain_min_ticks
++0x58  missed_ticks
++0x5C  az_count
++0x60  hb_count
++0x64  flags
+```
+
+镜像 AZ 使用去偏后的值；`az_bias_q16` 为本次上电静置均值。`bias_ready=0` 时不做 AZ 预测，只等待静置窗口完成。
+
+## 整拍平均耗时
+
+`full_sum_ticks` 与 `ctrl_count` 使用与 `full_max_ticks` 相同的整拍区间（PWM、气压、滤波和诊断处理之后）。同一次上电前后各读一次：
+
+```text
+avg_ticks = (full_sum_after - full_sum_before) / (ctrl_count_after - ctrl_count_before)
+avg_ms    = avg_ticks / 24000
+```
+
+BDT：
+
+```text
+mem 0x8419A8 0x70
+```
