@@ -5,6 +5,8 @@
 
 static int p_rate, p_over, t_rate, t_over;
 static int start_mode;
+static int ready_ret;
+static u8 ready_bits;
 
 u8 LPC2623_CheckId(void) { return 0; }
 void LPC2623_rateset(uint8_t sensor, uint8_t rate, uint8_t over)
@@ -13,7 +15,11 @@ void LPC2623_rateset(uint8_t sensor, uint8_t rate, uint8_t over)
 	if (sensor == TEMPERATURE_SENSOR) { t_rate = rate; t_over = over; }
 }
 void LPC2623_start_continuous(u8 mode) { start_mode = mode; }
-u8 LPC2623_ReadReady(u8 *bits) { if (bits) *bits = 0; return 0; }
+u8 LPC2623_ReadReady(u8 *bits)
+{
+	if (bits) *bits = ready_bits;
+	return (u8)ready_ret;
+}
 u8 LPC2623_ReadRaw(s32 *raw) { if (raw) *raw = 0; return 0; }
 u8 LPC2623_ReadTempRaw(s32 *raw) { if (raw) *raw = 0; return 0; }
 u8 LPC2623_ReadCalibration(u8 *block, u8 *cfg) { (void)block; (void)cfg; return 0; }
@@ -40,7 +46,46 @@ int main(void)
 		printf("FAIL temp rate=%d over=%d start=%d\n", t_rate, t_over, start_mode);
 		return 1;
 	}
-	printf("PASS baro rate: pressure=%d Hz x%d, temp=%d Hz x%d\n",
+	// 普通等待不计 defer。
+	(void)BaroMeasure_Service(0, 0);
+	if (BaroMeasure_GetDeferCount() != 0) {
+		printf("FAIL ordinary wait defer=%u\n", BaroMeasure_GetDeferCount());
+		return 1;
+	}
+	// 状态寄存器读取失败：只加 read_fail。
+	ready_ret = 1;
+	ready_bits = 0;
+	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ,
+							  5u * CLOCK_SYS_CLOCK_HZ + 100000u);
+	if (BaroMeasure_GetReadFailCount() != 1
+		|| BaroMeasure_GetNotReadyCount() != 0) {
+		printf("FAIL ready fail rf=%u nr=%u\n",
+			   BaroMeasure_GetReadFailCount(), BaroMeasure_GetNotReadyCount());
+		return 1;
+	}
+	// 读取成功但压力未就绪：只加 not_ready。
+	ready_ret = 0;
+	ready_bits = 0;
+	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ
+							  + CLOCK_SYS_CLOCK_HZ / TEST_EXPECTED_HZ,
+							  5u * CLOCK_SYS_CLOCK_HZ
+							  + CLOCK_SYS_CLOCK_HZ / TEST_EXPECTED_HZ + 100000u);
+	if (BaroMeasure_GetNotReadyCount() != 1
+		|| BaroMeasure_GetReadFailCount() != 1) {
+		printf("FAIL not ready nr=%u rf=%u\n",
+			   BaroMeasure_GetNotReadyCount(), BaroMeasure_GetReadFailCount());
+		return 1;
+	}
+	// 到期但余量不足才加 defer。
+	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ
+							  + 2u * CLOCK_SYS_CLOCK_HZ / TEST_EXPECTED_HZ,
+							  5u * CLOCK_SYS_CLOCK_HZ
+							  + 2u * CLOCK_SYS_CLOCK_HZ / TEST_EXPECTED_HZ + 100u);
+	if (BaroMeasure_GetDeferCount() != 1) {
+		printf("FAIL due defer=%u\n", BaroMeasure_GetDeferCount());
+		return 1;
+	}
+	printf("PASS baro rate: pressure=%d Hz x%d, temp=%d Hz x%d, stats ok\n",
 		   p_rate, p_over, t_rate, t_over);
 	return 0;
 }

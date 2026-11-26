@@ -104,4 +104,4 @@ a5a86ad
 | 文件 | 用途 | 字节 | SHA256 |
 |---|---|---:|---|
 | `firmware_delivery/diagnostics/Robin_24G_Car_azhb_diag.bin` | 定点 az/hb 同步观测 | 30628 | `97A727E8301F1B28B2A9D3C4517B3294CD55A309DAFF55953AB1DCD79B01E76F` |
-| `firmware_delivery/diagnostics/Robin_24G_Car_vf_diag.bin` | VerticalFilter 固定向量/耗时诊断 | 32836 | `889BF96CDA5CDF175337C37ADB6C1C7A168B2757DC850760C22E3716E1668E27` |
+| `firmware_delivery/diagnostics/Robin_24G_Car_vf_diag.bin` | VerticalFilter 固定向量/耗时诊断 | 32836 | `623734EE1E4AEA486AE538EACEA158E1490495D09359F55E9DADE4D73BD86630` |

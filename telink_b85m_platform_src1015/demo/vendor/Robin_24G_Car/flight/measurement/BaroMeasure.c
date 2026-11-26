@@ -89,6 +89,9 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 			} else if (s_pressure_ready) {
 				s_phase = BARO_READ_PRESSURE;
 			}
+		} else {
+			// 状态寄存器读取失败：只计 read_fail，不改 not_ready。
+			s_read_fail_count++;
 		}
 		return 1;
 	case BARO_READ_TEMP:

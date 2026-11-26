@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """用固件格式化输出验证 HBV/VF 的 17 列和字段值。"""
 import csv
+import subprocess
 import sys
 from pathlib import Path
 
@@ -10,7 +11,12 @@ from vf_monitor import parse_line
 
 
 def main():
-    rows = list(csv.reader(open(r"E:\tmp\vf_format.csv", encoding="utf-16")))
+    if len(sys.argv) > 1:
+        text = subprocess.run([sys.argv[1]], check=True, text=True,
+                              capture_output=True).stdout
+        rows = list(csv.reader(text.splitlines()))
+    else:
+        rows = list(csv.reader(open(r"E:\tmp\vf_format.csv", encoding="utf-16")))
     assert len(rows) == 3
     assert len(rows[0]) == 17 and rows[0][0] == "kind"
     assert len(rows[1]) == 17 and rows[1][0] == "HBV"

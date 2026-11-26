@@ -144,7 +144,7 @@ HB.tick >= last_tick：
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
 32836 字节
-SHA256 889BF96CDA5CDF175337C37ADB6C1C7A168B2757DC850760C22E3716E1668E27
+SHA256 623734EE1E4AEA486AE538EACEA158E1490495D09359F55E9DADE4D73BD86630
 烧录地址 0x4000
 ```
 
@@ -386,7 +386,7 @@ BARO_ALT_ZERO_SAMPLES=64
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
 32836 字节
-SHA256 889BF96CDA5CDF175337C37ADB6C1C7A168B2757DC850760C22E3716E1668E27
+SHA256 623734EE1E4AEA486AE538EACEA158E1490495D09359F55E9DADE4D73BD86630
 0x4000
 mem 0x841B88 0x9C
 ```
@@ -417,7 +417,7 @@ python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --vf --port COM12 
 +0x88  hb_tx_fail
 +0x8C  vf_tx_ok
 +0x90  vf_queue_drop
-+0x94  vf_tx_fail
++0x94  vf_tx_fail\n+0x98  log_format_drop
 ```
 
 HBV 优先；VF 只保留最新快照。发送前检查整拍余量，余量不足时不格式化、不发送。整拍耗时覆盖气压、融合、日志和发送尝试。

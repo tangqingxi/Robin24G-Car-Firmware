@@ -187,6 +187,15 @@ try {
         python (Join-Path $Here $test)
         if ($LASTEXITCODE -ne 0) { throw ($test + ' failed') }
     }
+    $fmtExe = Join-Path $Tmp 'vf_log_format.exe'
+    & $Gcc @('-std=c99', '-O2', '-DFLIGHT_HOST_TEST=1',
+        '-DCLOCK_SYS_CLOCK_HZ=24000000', "-I$Common", "-I$Flight",
+        (Join-Path $Here 'test_vf_log_format.c'),
+        (Join-Path $Flight 'VfLogFormat.c'), '-o', $fmtExe)
+    if ($LASTEXITCODE -ne 0) { throw 'vf_log_format compile failed' }
+    python (Join-Path $Here 'test_vf_log_format.py') $fmtExe
+    if ($LASTEXITCODE -ne 0) { throw 'vf_log_format python failed' }
+
     Write-Host 'RESULT OK'
 }
 finally {
