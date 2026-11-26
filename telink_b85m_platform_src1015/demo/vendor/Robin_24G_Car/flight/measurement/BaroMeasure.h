@@ -21,5 +21,6 @@ u32 BaroMeasure_GetReadFailCount(void);
 u32 BaroMeasure_GetRetrySuccessCount(void);
 u32 BaroMeasure_GetRetryExhaustedCount(void);
 u32 BaroMeasure_GetTempUpdateCount(void);
+u8 BaroMeasure_GetLastStep(void);
 
 #endif

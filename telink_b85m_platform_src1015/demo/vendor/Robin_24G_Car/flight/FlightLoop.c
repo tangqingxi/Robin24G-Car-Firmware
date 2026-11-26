@@ -63,11 +63,13 @@ static u32 s_vf_ctrl_entry;
 static u32 s_vf_entry_late;
 static u32 s_vf_pwm_end;
 static u32 s_vf_baro_ticks;
+static u8 s_vf_baro_step;
 static u32 s_vf_filter_ticks;
+static u32 s_vf_hb_ticks;
 static u32 s_vf_log_ticks;
 static u32 s_vf_tick_flags;
 static u32 s_vf_missed_start;
-static char s_vf_log_buf[160];
+static char s_vf_log_buf[148];
 typedef struct {
 	u8 pending;
 	u8 valid;
@@ -148,6 +150,7 @@ volatile struct __attribute__((aligned(4))) {
 	u16 first_filter_us;
 	u16 first_log_us;
 	u16 first_flags;
+	u16 first_hb_us;
 	u32 slow_tick;
 	u32 slow_total;
 	u16 slow_late_us;
@@ -156,6 +159,7 @@ volatile struct __attribute__((aligned(4))) {
 	u16 slow_filter_us;
 	u16 slow_log_us;
 	u16 slow_flags;
+	u16 slow_hb_us;
 } g_vf_timeout;
 
 // 毫米/毫米每秒平方按 65536/1000 四舍五入成 Q16 SI。
@@ -471,6 +475,7 @@ static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick,
 	(void)VerticalFilter_Hb(&s_vf_run, hb_q16, seq, tick);
 	s_vf_tick_flags |= 4u; // HB 修正
 	dt = clock_time() - t0;
+	s_vf_hb_ticks = dt;
 	if (dt > g_vf_diag.hb_max_ticks) g_vf_diag.hb_max_ticks = dt;
 	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
 	g_vf_diag.live_vz_q16 = s_vf_run.vz_q16;
@@ -816,6 +821,7 @@ void FlightLoop_Process(void)
 	s_vf_tick_flags = 0;
 	s_vf_baro_ticks = 0;
 	s_vf_filter_ticks = 0;
+	s_vf_hb_ticks = 0;
 	s_vf_log_ticks = 0;
 	s_vf_pwm_end = 0;
 #endif
@@ -942,6 +948,10 @@ void FlightLoop_Process(void)
 					   s_fl.ratec.corr[2], &mix);
 		mixer_limited = mix.limited;
 		FlightSafety_Apply(&s_fl.safety, &mix);
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+		// PWM 写完立即取时，后续用无符号差计算入口到 PWM 完成耗时。
+		s_vf_pwm_end = clock_time();
+#endif
 	}
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_CtrlEnd((FlightTiming *)&g_flight_timing, s_fl.next_tick);
@@ -957,12 +967,14 @@ void FlightLoop_Process(void)
 			+ BaroMeasure_GetRetryExhaustedCount();
 		flight_baro_step();
 		s_vf_baro_ticks = clock_time() - bt0;
-		s_vf_tick_flags |= 8u; // 本拍执行了气压步骤
+		s_vf_baro_step = BaroMeasure_GetLastStep();
+		if (s_vf_baro_step) s_vf_tick_flags |= 8u; // 本拍执行了气压步骤
 		if (BaroMeasure_GetTempUpdateCount() != temp0)
 			s_vf_tick_flags |= 1u; // 温度更新
-		if (BaroMeasure_GetRetrySuccessCount()
+		if (s_vf_baro_step == 2u
+			|| BaroMeasure_GetRetrySuccessCount()
 			+ BaroMeasure_GetRetryExhaustedCount() != retry0)
-			s_vf_tick_flags |= 2u; // 气压重试
+			s_vf_tick_flags |= 2u; // 气压重试查询
 	}
 #else
 	flight_baro_step();
@@ -1046,7 +1058,9 @@ void FlightLoop_Process(void)
 				g_vf_timeout.first_baro_us = (u16)(s_vf_baro_ticks / 24u);
 				g_vf_timeout.first_filter_us = (u16)(s_vf_filter_ticks / 24u);
 				g_vf_timeout.first_log_us = (u16)(s_vf_log_ticks / 24u);
-				g_vf_timeout.first_flags = (u16)(s_vf_tick_flags | 16u);
+				g_vf_timeout.first_flags = (u16)(s_vf_tick_flags | 16u
+					| ((u16)s_vf_baro_step << 8));
+				g_vf_timeout.first_hb_us = (u16)(s_vf_hb_ticks / 24u);
 			}
 		}
 		if (!g_vf_timeout.slow_total || dt > g_vf_timeout.slow_total) {
@@ -1057,7 +1071,9 @@ void FlightLoop_Process(void)
 			g_vf_timeout.slow_baro_us = (u16)(s_vf_baro_ticks / 24u);
 			g_vf_timeout.slow_filter_us = (u16)(s_vf_filter_ticks / 24u);
 			g_vf_timeout.slow_log_us = (u16)(s_vf_log_ticks / 24u);
-			g_vf_timeout.slow_flags = (u16)s_vf_tick_flags;
+			g_vf_timeout.slow_flags = (u16)(s_vf_tick_flags
+				| ((u16)s_vf_baro_step << 8));
+			g_vf_timeout.slow_hb_us = (u16)(s_vf_hb_ticks / 24u);
 		}
 		g_vf_diag.full_sum_ticks += dt;
 		g_vf_diag.ctrl_count++;

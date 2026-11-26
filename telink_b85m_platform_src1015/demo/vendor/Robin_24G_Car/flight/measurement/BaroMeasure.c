@@ -41,6 +41,7 @@ static u32 s_retry_count;
 static u32 s_retry_success;
 static u32 s_retry_exhausted;
 static u32 s_temp_update_count;
+static u8 s_last_step;
 static s32 s_temp_hist[3];
 static u8 s_temp_pos;
 static u8 s_temp_n;
@@ -58,6 +59,8 @@ void BaroMeasure_Init(u32 now)
 	s_retry_count = 0;
 	s_retry_success = 0;
 	s_retry_exhausted = 0;
+	s_temp_update_count = 0;
+	s_last_step = 0;
 	s_temp_pos = 0;
 	s_temp_n = 0;
 	s_temp_used = 0;
@@ -80,6 +83,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 	u8 ready;
 	s32 result;
 
+	s_last_step = 0;
 	if (!s_cal.valid) {
 		return 0;
 	}
@@ -97,6 +101,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		if ((s32)(now - s_next_poll) < 0) {
 			return 0;
 		}
+		s_last_step = s_retry_count ? 2u : 1u;
 		s_next_poll = now + BARO_PERIOD_TICKS;
 		if (LPC2623_ReadReady(&ready) == 0) {
 			s_pressure_ready = (ready & LPC2623_PRESSURE_READY) != 0;
@@ -129,6 +134,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		if (LPC2623_ReadTempRaw(&s_temp) == 0) {
 			s_temp_tick = now;
 			s_have_temp = 1;
+			s_temp_update_count++;
 #if C_BARO_TEMP_AVG3
 			// 只在读到新有效温度时更新最近三点平均。
 			s_temp_hist[s_temp_pos] = s_temp;
@@ -181,6 +187,7 @@ u32 BaroMeasure_GetReadFailCount(void) { return s_read_fail_count; }
 u32 BaroMeasure_GetRetrySuccessCount(void) { return s_retry_success; }
 u32 BaroMeasure_GetRetryExhaustedCount(void) { return s_retry_exhausted; }
 u32 BaroMeasure_GetTempUpdateCount(void) { return s_temp_update_count; }
+u8 BaroMeasure_GetLastStep(void) { return s_last_step; }
 
 u8 BaroMeasure_GetSample(u32 now, BaroMeasureSample *out)
 {

@@ -87,7 +87,7 @@ mem 0x841BD4 0x8C
 | `+0x20` | `hb_valid` |
 | `+0x24` | `hb_invalid` |
 | `+0x28` | `hb_tick` |
-| `+0x2C` | `hb_mm` |
+| `+0x30` | `hb_mm` |
 | `+0x30` | `hb_seq` |
 | `+0x34` | `hb_seen_seq` |
 | `+0x38` | `hb_dropped` |
@@ -147,8 +147,8 @@ python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --azhb --port COM1
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-33508 字节
-SHA256 482D85D49896D01A1680AE740C476092BF45A882DB28C2315B5829BDDD94DC02
+33748 字节
+SHA256 E920CB2ED3E96D50E76983CE689106B33B08E0AB8D1118D63539F586A90AD4F4
 0x4000
 ```
 
