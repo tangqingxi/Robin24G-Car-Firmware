@@ -155,6 +155,11 @@ try {
         (Join-Path $Here 'test_vf_log_policy.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')
 
+    Invoke-Case 'az_diag' @(
+        (Join-Path $Here 'test_az_diag.c'),
+        (Join-Path $Flight 'AzDiag.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')
+
     Invoke-Case 'alt_handover' @(
         (Join-Path $Here 'test_alt_handover.c'),
         (Join-Path $Flight 'AltHold.c')

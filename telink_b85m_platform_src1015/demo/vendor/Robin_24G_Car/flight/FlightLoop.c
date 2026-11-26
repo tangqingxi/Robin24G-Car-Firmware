@@ -44,7 +44,11 @@ static void flight_vf_link_check(void)
 #include "PwmTicks.h"
 #include "VfLogPolicy.h"
 #include "AltHold.h"
+#include "AzDiag.h"
+#include "UserPwm.h"
 #include "AltHold.h"
+#include "AzDiag.h"
+#include "UserPwm.h"
 
 // 回放选出的 1 Hz tau_s=2 s 增益。
 // T=0.125 s、tau_s=2 s 的 8 Hz 增益。
@@ -81,6 +85,7 @@ static u32 s_vf_tick_flags;
 static u32 s_vf_missed_start;
 static AltHold s_alt_hold;
 static u8 s_alt_hold_key_press;
+static u8 s_estop_seen;
 static volatile struct __attribute__((aligned(4))) {
 	u32 magic;
 	u8 mode;
@@ -389,6 +394,7 @@ static void flight_vf_diag_init(void)
 	s_vf_prev_acc[2] = 0;
 	s_vf_missed_start = 0;
 	AltHold_Init(&s_alt_hold);
+	AzDiag_Init();
 	g_alt_hold_diag.magic = 0x41484C44u; // "AHLD"
 	g_alt_hold_diag.mode = ALT_HOLD_OFF;
 	g_alt_hold_diag.exit_reason = ALT_HOLD_EXIT_NONE;
@@ -951,6 +957,17 @@ void FlightLoop_Process(void)
 				&& VerticalAccel_Update(&s_vf_vaccel,
 					AttitudeEstimate_GetState(&s_fl.attitude),
 					imu.acc_mg, imu.tick, imu.tick, 1, 1)) {
+				{
+					s32 debias = s_vf_vaccel.az_mm_s2;
+					if (s_vf_bias_ready)
+						debias -= (s_vf_bias_q16 * 1000) / 65536;
+					AzDiag_Sample(now, s_fl.safety.armed, s_estop_seen,
+								  s_fl.rc.cmd[0],
+								  (LFmotDuty | LBmotDuty | RBmotDuty | RFmotDuty) ? 1u : 0u,
+								  imu.acc_mg,
+								  AttitudeEstimate_GetState(&s_fl.attitude)->q,
+								  s_vf_vaccel.az_mm_s2, debias);
+				}
 				flight_vf_diag_az(flight_mm_to_q16(s_vf_vaccel.az_mm_s2),
 								   imu.tick, imu.acc_mg, imu.gyro_q10,
 								   imu.dt_ticks);
