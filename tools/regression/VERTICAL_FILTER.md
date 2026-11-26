@@ -144,7 +144,7 @@ HB.tick >= last_tick：
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
 30996 字节
-SHA256 B7449AB9BAC486FD7189D3FAEC898574E91A3CBADF33A4DABA3A75FFC96EE449
+SHA256 CBABBEC19EB5D18E632608129997CA76957EA2C4E8D6F144ACF424B024640F1C
 烧录地址 0x4000
 ```
 
@@ -152,7 +152,7 @@ BDT 读取：
 
 ```text
 Address: 0x841AF8
-Length:  0x00000024
+Length:  0x0000007C
 mem 0x841AF8 0x7C
 ```
 
@@ -240,8 +240,8 @@ PASS vertical filter gains: 1 Hz / 8 Hz, Q16 quantization
 
 ```text
 +0x00  magic = 0x56464447
-+0x04  kh_q16 = 41427
-+0x08  kv_q16 = 10146
++0x04  kh_q16 = 7701
++0x08  kv_q16 = 1925
 +0x0C  fixed_pos_h_q16
 +0x10  fixed_pos_vz_q16
 +0x14  fixed_neg_h_q16
@@ -266,7 +266,7 @@ PASS vertical filter gains: 1 Hz / 8 Hz, Q16 quantization
 ```text
 正 20 m/s²: h_q16=65,   vz_q16=13107
 负 20 m/s²: h_q16=-65,  vz_q16=-13107
-HB 修正:   h_q16=4142, vz_q16=1014
+HB 修正:   h_q16=770,  vz_q16=192
 ```
 
 板端第一条有效 HB 只用于初始化 h，vz 置 0；AZ 使用当前拍 `VerticalAccel.az_mm_s2`，再按 65536/1000 四舍五入成 Q16 m/s²。
@@ -296,8 +296,8 @@ HB 修正:   h_q16=4142, vz_q16=1014
 
 ```text
 +0x00  magic = 0x56464447
-+0x04  kh_q16 = 41427
-+0x08  kv_q16 = 10146
++0x04  kh_q16 = 7701
++0x08  kv_q16 = 1925
 +0x0C  fixed_pos_h_q16
 +0x10  fixed_pos_vz_q16
 +0x14  fixed_neg_h_q16
@@ -363,3 +363,46 @@ kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid
 CSV 默认保存到 `data\logs\vf_*.csv`，窗口同时显示 hb、h、vz。
 
 建议流程：平放开机建立零点和零偏，继续静置约 45 秒，再地面→73.5 cm 桌面→地面，记录放稳时刻。比较静置段 hb/h 漂移、回地偏差和 vz 是否接近零。
+## 8 Hz 气压诊断镜像
+
+构建开关：
+
+```text
+C_FLIGHT_BARO_EN=1
+C_VERTICAL_FILTER_DIAG=1
+C_BARO_SAMPLE_HZ=8
+BARO_ALT_ZERO_SAMPLES=64
+```
+
+- 气压原生 8 Hz，保留 8 倍过采样；
+- 温度仍 1 Hz，复用最新有效温度；
+- 零点取 64 个有效样本，约 8 s；
+- 融合增益按 T=0.125 s、tau_s=2 s 生成：`Kh_Q16=7701`、`Kv_Q16=1925`；
+- HB 原始样本仍按每条新有效气压记录；
+- VF 融合状态约 10 Hz 记录。
+
+镜像：
+
+```text
+firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
+30996 字节
+SHA256 CBABBEC19EB5D18E632608129997CA76957EA2C4E8D6F144ACF424B024640F1C
+0x4000
+mem 0x841AF8 0x7C
+```
+
+8 Hz 固定向量主机预期：
+
+```text
+正 20 m/s²: h_q16=65,   vz_q16=13107
+负 20 m/s²: h_q16=-65,  vz_q16=-13107
+HB 修正:   h_q16=770,  vz_q16=192
+```
+
+采集：
+
+```powershell
+python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --vf --port COM12 --duration 120
+```
+
+采集后先断开 COM12，再接 BDT 读统计，保持板子上电。

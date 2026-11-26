@@ -1,8 +1,10 @@
 #include "BaroAltitude.h"
 #include "FlightConfig.h"
 
-// 起始地面静置 8 个 1 Hz 有效样本建立零点；之后固定不跟随。
+// 起始地面零点样本数；1 Hz 默认 8 个，8 Hz 诊断可用 64 个保持约 8 s。
+#ifndef BARO_ALT_ZERO_SAMPLES
 #define BARO_ALT_ZERO_SAMPLES 8u
+#endif
 // 与 BaroMeasure 一致：超过 2.5 s 的样本视为过期。
 #define BARO_ALT_MAX_AGE_TICKS (2500u * FLIGHT_TICKS_PER_MS)
 

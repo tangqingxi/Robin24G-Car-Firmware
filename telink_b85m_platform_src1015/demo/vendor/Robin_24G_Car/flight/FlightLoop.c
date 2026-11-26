@@ -42,8 +42,9 @@ static void flight_vf_link_check(void)
 #include "UserUart.h"
 
 // 回放选出的 1 Hz tau_s=2 s 增益。
-#define VF_DIAG_KH_Q16 41427
-#define VF_DIAG_KV_Q16 10146
+// T=0.125 s、tau_s=2 s 的 8 Hz 增益。
+#define VF_DIAG_KH_Q16 7701
+#define VF_DIAG_KV_Q16 1925
 
 static VerticalFilter s_vf_run;
 static VerticalFilter s_vf_fixed;

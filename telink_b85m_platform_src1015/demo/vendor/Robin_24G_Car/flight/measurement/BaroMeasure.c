@@ -3,8 +3,11 @@
 #include "FlightConfig.h"
 #include "PressSen_Lpc2623.h"
 
-// 先沿用已验证的 1 Hz，并为每次总线访问或定点计算预留独立的时间窗口。
-#define BARO_PERIOD_TICKS CLOCK_SYS_CLOCK_HZ
+// 默认 1 Hz；诊断构建可定义 C_BARO_SAMPLE_HZ=8 切到原生 8 Hz。
+#ifndef C_BARO_SAMPLE_HZ
+#define C_BARO_SAMPLE_HZ 1
+#endif
+#define BARO_PERIOD_TICKS (CLOCK_SYS_CLOCK_HZ / C_BARO_SAMPLE_HZ)
 #define BARO_START_TICKS (5u * CLOCK_SYS_CLOCK_HZ)
 #define BARO_MAX_AGE_TICKS (2500u * FLIGHT_TICKS_PER_MS)
 #define BARO_STEP_BUDGET_TICKS (1000u * FLIGHT_TICKS_PER_US)
