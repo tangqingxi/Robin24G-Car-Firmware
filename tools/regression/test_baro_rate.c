@@ -85,6 +85,36 @@ int main(void)
 		printf("FAIL due defer=%u\n", BaroMeasure_GetDeferCount());
 		return 1;
 	}
+	// 重试成功：首次未就绪后，下一次重试读到压力。
+	BaroMeasure_Init(0);
+	ready_ret = 0;
+	ready_bits = 0;
+	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ,
+							  5u * CLOCK_SYS_CLOCK_HZ + 100000u);
+	ready_bits = LPC2623_PRESSURE_READY;
+	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ + 2u * CLOCK_SYS_CLOCK_HZ / 1000u,
+							  5u * CLOCK_SYS_CLOCK_HZ + 2u * CLOCK_SYS_CLOCK_HZ / 1000u + 100000u);
+	if (BaroMeasure_GetRetrySuccessCount() != 1) {
+		printf("FAIL retry success=%u\n", BaroMeasure_GetRetrySuccessCount());
+		return 1;
+	}
+	// 重试耗尽：连续未就绪后计一次整周期缺样。
+	BaroMeasure_Init(0);
+	ready_ret = 0;
+	ready_bits = 0;
+	{
+		u32 t = 5u * CLOCK_SYS_CLOCK_HZ;
+		int i;
+		for (i = 0; i < 4; i++) {
+			(void)BaroMeasure_Service(t, t + 100000u);
+			t += 2u * CLOCK_SYS_CLOCK_HZ / 1000u;
+		}
+	}
+	if (BaroMeasure_GetRetryExhaustedCount() != 1) {
+		printf("FAIL retry exhausted=%u\n", BaroMeasure_GetRetryExhaustedCount());
+		return 1;
+	}
+
 	printf("PASS baro rate: pressure=%d Hz x%d, temp=%d Hz x%d, stats ok\n",
 		   p_rate, p_over, t_rate, t_over);
 	return 0;

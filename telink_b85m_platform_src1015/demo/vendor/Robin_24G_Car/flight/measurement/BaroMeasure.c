@@ -11,6 +11,8 @@
 #define BARO_START_TICKS (5u * CLOCK_SYS_CLOCK_HZ)
 #define BARO_MAX_AGE_TICKS (2500u * FLIGHT_TICKS_PER_MS)
 #define BARO_STEP_BUDGET_TICKS (1000u * FLIGHT_TICKS_PER_US)
+#define BARO_RETRY_TICKS (2u * FLIGHT_TICKS_PER_MS)
+#define BARO_RETRY_MAX 3u
 
 typedef enum {
 	BARO_WAIT,
@@ -32,6 +34,9 @@ static u8 s_pressure_ready;
 static u32 s_defer_count;
 static u32 s_not_ready_count;
 static u32 s_read_fail_count;
+static u32 s_retry_count;
+static u32 s_retry_success;
+static u32 s_retry_exhausted;
 
 void BaroMeasure_Init(u32 now)
 {
@@ -42,6 +47,9 @@ void BaroMeasure_Init(u32 now)
 	s_defer_count = 0;
 	s_not_ready_count = 0;
 	s_read_fail_count = 0;
+	s_retry_count = 0;
+	s_retry_success = 0;
+	s_retry_exhausted = 0;
 	if (LPC2623_CheckId()) {
 		return;
 	}
@@ -81,8 +89,20 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		s_next_poll = now + BARO_PERIOD_TICKS;
 		if (LPC2623_ReadReady(&ready) == 0) {
 			s_pressure_ready = (ready & LPC2623_PRESSURE_READY) != 0;
-			if (!s_pressure_ready) {
+			if (s_pressure_ready) {
+				if (s_retry_count) s_retry_success++;
+				s_retry_count = 0;
+			} else {
 				s_not_ready_count++;
+				if (s_retry_count < BARO_RETRY_MAX) {
+					// 有界短重试，不放宽整个采样周期。
+					s_retry_count++;
+					s_next_poll = now + BARO_RETRY_TICKS;
+				} else {
+					s_retry_count = 0;
+					s_retry_exhausted++;
+					s_next_poll = now + BARO_PERIOD_TICKS;
+				}
 			}
 			if (ready & LPC2623_TEMP_READY) {
 				s_phase = BARO_READ_TEMP;
@@ -122,6 +142,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 			s_sample.raw_temp = s_temp;
 			s_sample.temp_tick = s_temp_tick;
 			s_sample.tick = s_pressure_tick;
+			s_retry_count = 0;
 			if (++s_sample.sequence == 0) s_sample.sequence = 1;
 		}
 		return 1;
@@ -132,6 +153,8 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 u32 BaroMeasure_GetDeferCount(void) { return s_defer_count; }
 u32 BaroMeasure_GetNotReadyCount(void) { return s_not_ready_count; }
 u32 BaroMeasure_GetReadFailCount(void) { return s_read_fail_count; }
+u32 BaroMeasure_GetRetrySuccessCount(void) { return s_retry_success; }
+u32 BaroMeasure_GetRetryExhaustedCount(void) { return s_retry_exhausted; }
 
 u8 BaroMeasure_GetSample(u32 now, BaroMeasureSample *out)
 {

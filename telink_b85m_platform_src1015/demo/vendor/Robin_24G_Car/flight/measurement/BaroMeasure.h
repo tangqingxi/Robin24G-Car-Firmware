@@ -18,5 +18,7 @@ u8 BaroMeasure_GetSample(u32 now, BaroMeasureSample *out);
 u32 BaroMeasure_GetDeferCount(void);
 u32 BaroMeasure_GetNotReadyCount(void);
 u32 BaroMeasure_GetReadFailCount(void);
+u32 BaroMeasure_GetRetrySuccessCount(void);
+u32 BaroMeasure_GetRetryExhaustedCount(void);
 
 #endif
