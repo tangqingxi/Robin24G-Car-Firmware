@@ -1,4 +1,4 @@
-﻿# 关键回归：日志、CRC、boot 校验和 Python 工具。
+# 关键回归：日志、CRC、boot 校验和 Python 工具。
 # 运行：powershell -ExecutionPolicy Bypass -File tools\regression\run_key_regression.ps1
 $ErrorActionPreference = 'Stop'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -125,6 +125,11 @@ try {
     Invoke-Case 'vertical_accel' @(
         (Join-Path $Here 'test_vertical_accel.c'),
         (Join-Path $Estimation 'VerticalAccel.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
+
+    Invoke-Case 'vertical_filter' @(
+        (Join-Path $Here 'test_vertical_filter.c'),
+        (Join-Path $Estimation 'VerticalFilter.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
 
     Invoke-Case 'baro_drift' @(
