@@ -40,6 +40,7 @@ static u32 s_read_fail_count;
 static u32 s_retry_count;
 static u32 s_retry_success;
 static u32 s_retry_exhausted;
+static u32 s_temp_update_count;
 static s32 s_temp_hist[3];
 static u8 s_temp_pos;
 static u8 s_temp_n;
@@ -179,6 +180,7 @@ u32 BaroMeasure_GetNotReadyCount(void) { return s_not_ready_count; }
 u32 BaroMeasure_GetReadFailCount(void) { return s_read_fail_count; }
 u32 BaroMeasure_GetRetrySuccessCount(void) { return s_retry_success; }
 u32 BaroMeasure_GetRetryExhaustedCount(void) { return s_retry_exhausted; }
+u32 BaroMeasure_GetTempUpdateCount(void) { return s_temp_update_count; }
 
 u8 BaroMeasure_GetSample(u32 now, BaroMeasureSample *out)
 {

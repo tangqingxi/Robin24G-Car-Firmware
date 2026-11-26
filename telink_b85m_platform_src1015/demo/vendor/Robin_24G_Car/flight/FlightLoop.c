@@ -60,6 +60,12 @@ static s32 s_vf_bias_q16;
 static s32 s_vf_prev_acc[3];
 static u8 s_vf_prev_ok;
 static u32 s_vf_ctrl_entry;
+static u32 s_vf_entry_late;
+static u32 s_vf_pwm_end;
+static u32 s_vf_baro_ticks;
+static u32 s_vf_filter_ticks;
+static u32 s_vf_log_ticks;
+static u32 s_vf_tick_flags;
 static u32 s_vf_missed_start;
 static char s_vf_log_buf[160];
 typedef struct {
@@ -129,6 +135,28 @@ volatile struct __attribute__((aligned(4))) {
 	u32 vf_tx_fail;
 	u32 log_format_drop;
 } g_vf_diag;
+
+// 首次超时和最慢一拍的现场快照；总时长/tick 为 24 MHz tick，
+// 分段耗时以微秒保存，避免占用过多 RAM。
+volatile struct __attribute__((aligned(4))) {
+	u32 magic;
+	u32 first_tick;
+	u32 first_total;
+	u16 first_late_us;
+	u16 first_pwm_us;
+	u16 first_baro_us;
+	u16 first_filter_us;
+	u16 first_log_us;
+	u16 first_flags;
+	u32 slow_tick;
+	u32 slow_total;
+	u16 slow_late_us;
+	u16 slow_pwm_us;
+	u16 slow_baro_us;
+	u16 slow_filter_us;
+	u16 slow_log_us;
+	u16 slow_flags;
+} g_vf_timeout;
 
 // 毫米/毫米每秒平方按 65536/1000 四舍五入成 Q16 SI。
 static s32 flight_mm_to_q16(s32 v)
@@ -343,6 +371,11 @@ static void flight_vf_diag_init(void)
 	g_vf_diag.az_count = 0;
 	g_vf_diag.hb_count = 0;
 	g_vf_diag.flags = 0;
+	g_vf_timeout.magic = 0x54494D4Fu; // "TIMO"
+	g_vf_timeout.first_total = 0;
+	g_vf_timeout.slow_total = 0;
+	g_vf_timeout.first_flags = 0;
+	g_vf_timeout.slow_flags = 0;
 	g_vf_diag.full_sum_ticks = 0;
 	g_vf_diag.ctrl_count = 0;
 	g_vf_diag.log_tx_drop = 0;
@@ -406,6 +439,7 @@ static void flight_vf_diag_az(s32 az_q16, u32 tick,
 	t0 = clock_time();
 	(void)VerticalFilter_Az(&s_vf_run, g_vf_diag.az_used_q16, tick);
 	dt = clock_time() - t0;
+	s_vf_filter_ticks = dt;
 	if (dt > g_vf_diag.az_max_ticks) g_vf_diag.az_max_ticks = dt;
 	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
 	g_vf_diag.live_vz_q16 = s_vf_run.vz_q16;
@@ -435,6 +469,7 @@ static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick,
 	}
 	t0 = clock_time();
 	(void)VerticalFilter_Hb(&s_vf_run, hb_q16, seq, tick);
+	s_vf_tick_flags |= 4u; // HB 修正
 	dt = clock_time() - t0;
 	if (dt > g_vf_diag.hb_max_ticks) g_vf_diag.hb_max_ticks = dt;
 	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
@@ -777,6 +812,14 @@ void FlightLoop_Process(void)
 	planned = s_fl.next_tick;
 	s_fl.next_tick = planned + FLIGHT_PERIOD_TICKS;
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+	s_vf_entry_late = (u32)(now - planned);
+	s_vf_tick_flags = 0;
+	s_vf_baro_ticks = 0;
+	s_vf_filter_ticks = 0;
+	s_vf_log_ticks = 0;
+	s_vf_pwm_end = 0;
+#endif
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 	s_vf_ctrl_entry = now;
 #endif
 #if C_AZ_HB_DIAG
@@ -906,7 +949,24 @@ void FlightLoop_Process(void)
 #endif
 
 #if C_FLIGHT_BARO_EN
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+	{
+		u32 bt0 = clock_time();
+		u32 temp0 = BaroMeasure_GetTempUpdateCount();
+		u32 retry0 = BaroMeasure_GetRetrySuccessCount()
+			+ BaroMeasure_GetRetryExhaustedCount();
+		flight_baro_step();
+		s_vf_baro_ticks = clock_time() - bt0;
+		s_vf_tick_flags |= 8u; // 本拍执行了气压步骤
+		if (BaroMeasure_GetTempUpdateCount() != temp0)
+			s_vf_tick_flags |= 1u; // 温度更新
+		if (BaroMeasure_GetRetrySuccessCount()
+			+ BaroMeasure_GetRetryExhaustedCount() != retry0)
+			s_vf_tick_flags |= 2u; // 气压重试
+	}
+#else
 	flight_baro_step();
+#endif
 #endif
 #if C_AZ_HB_DIAG
 	{
@@ -958,11 +1018,17 @@ void FlightLoop_Process(void)
 	}
 #endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
-	vf_log_vf_10hz(clock_time());
-	vf_log_service(clock_time(), s_fl.next_tick);
+	{
+		u32 log0 = clock_time();
+		vf_log_vf_10hz(clock_time());
+		vf_log_service(clock_time(), s_fl.next_tick);
+		s_vf_log_ticks = clock_time() - log0;
+	}
 	{
 		u32 end = clock_time();
 		u32 dt = end - s_vf_ctrl_entry;
+		u32 pwm_ticks = (s_vf_pwm_end >= s_vf_ctrl_entry)
+			? (s_vf_pwm_end - s_vf_ctrl_entry) : 0u;
 		s32 remain = (s32)(s_fl.next_tick - end);
 		if (remain < 0) remain = 0;
 		if ((u32)remain < g_vf_diag.remain_min_ticks)
@@ -970,8 +1036,29 @@ void FlightLoop_Process(void)
 		g_vf_diag.missed_ticks = s_fl.missed_ticks - s_vf_missed_start;
 		if (dt > g_vf_diag.full_max_ticks)
 			g_vf_diag.full_max_ticks = dt;
-		if (dt >= (u32)(5u * 24000u))
+		if (dt >= (u32)(5u * 24000u)) {
 			g_vf_diag.over5ms_count++;
+			if (!g_vf_timeout.first_total) {
+				g_vf_timeout.first_tick = s_vf_ctrl_entry;
+				g_vf_timeout.first_total = dt;
+				g_vf_timeout.first_late_us = (u16)(s_vf_entry_late / 24u);
+				g_vf_timeout.first_pwm_us = (u16)(pwm_ticks / 24u);
+				g_vf_timeout.first_baro_us = (u16)(s_vf_baro_ticks / 24u);
+				g_vf_timeout.first_filter_us = (u16)(s_vf_filter_ticks / 24u);
+				g_vf_timeout.first_log_us = (u16)(s_vf_log_ticks / 24u);
+				g_vf_timeout.first_flags = (u16)(s_vf_tick_flags | 16u);
+			}
+		}
+		if (!g_vf_timeout.slow_total || dt > g_vf_timeout.slow_total) {
+			g_vf_timeout.slow_tick = s_vf_ctrl_entry;
+			g_vf_timeout.slow_total = dt;
+			g_vf_timeout.slow_late_us = (u16)(s_vf_entry_late / 24u);
+			g_vf_timeout.slow_pwm_us = (u16)(pwm_ticks / 24u);
+			g_vf_timeout.slow_baro_us = (u16)(s_vf_baro_ticks / 24u);
+			g_vf_timeout.slow_filter_us = (u16)(s_vf_filter_ticks / 24u);
+			g_vf_timeout.slow_log_us = (u16)(s_vf_log_ticks / 24u);
+			g_vf_timeout.slow_flags = (u16)s_vf_tick_flags;
+		}
 		g_vf_diag.full_sum_ticks += dt;
 		g_vf_diag.ctrl_count++;
 	}
