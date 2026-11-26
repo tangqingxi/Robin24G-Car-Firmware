@@ -2,6 +2,7 @@
 #include "AltHold.h"
 #include "FlightSafety.h"
 #include "UserPwm.h"
+#include "MotorMixer.h"
 
 unsigned short LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty;
 void Update4MotPwmDuty(void) {}

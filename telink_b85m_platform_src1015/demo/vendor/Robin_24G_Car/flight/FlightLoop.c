@@ -994,7 +994,11 @@ void FlightLoop_Process(void)
 	{
 		s32 h_q16 = s_vf_run.h_q16;
 		s32 vz_q16 = s_vf_run.vz_q16;
-		u8 alt_ok = (s_vf_hb_ready && s_vf_alt.valid) ? 1u : 0u;
+		u32 hb_age = (u32)(now - s_vf_alt.sample_tick);
+		// AZ 零偏、融合状态和最后一次有效 HB 都有效，且 HB 未超龄。
+		u8 alt_ok = (s_vf_bias_ready && s_vf_run.valid
+			&& s_vf_hb_ready && s_vf_alt.valid
+			&& hb_age <= 2500u * FLIGHT_TICKS_PER_MS) ? 1u : 0u;
 		s32 out = AltHold_Update(&s_alt_hold, s_alt_hold_key_press,
 								 s_fl.safety.armed,
 								 AttitudeEstimate_IsReady(&s_fl.attitude),

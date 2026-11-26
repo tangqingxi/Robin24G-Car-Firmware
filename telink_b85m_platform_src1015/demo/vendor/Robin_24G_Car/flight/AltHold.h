@@ -18,9 +18,9 @@
 #define ALT_HOLD_REJECT_VZ        8u
 
 #define ALT_HOLD_ENTER_VZ_Q16     26214   // 0.4 m/s
-#define ALT_HOLD_STICK_MOVE       120     // 油门杆明显移动
-#define ALT_HOLD_TRIM_LIMIT       80      // 总推力修正上限
-#define ALT_HOLD_TRIM_STEP        2       // 每拍限速
+#define ALT_HOLD_STICK_MOVE       80      // 油门杆明显移动
+#define ALT_HOLD_TRIM_LIMIT       40      // 总推力修正上限约 18 PWM 计数
+#define ALT_HOLD_TRIM_STEP        1       // 每拍约 0.46 PWM 计数
 #define ALT_HOLD_TRIM_DIV         819     // 1 m 对应约 80 推力单位
 
 typedef struct __attribute__((aligned(4))) {
