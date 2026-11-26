@@ -61,12 +61,20 @@ static u8 s_vf_prev_ok;
 static u32 s_vf_ctrl_entry;
 static u32 s_vf_missed_start;
 static char s_vf_log_buf[96];
-static char s_vf_hb_buf[96];
-static char s_vf_vf_buf[96];
-static u8 s_vf_hb_len;
-static u8 s_vf_vf_len;
-static u8 s_vf_hb_pending;
-static u8 s_vf_vf_pending;
+typedef struct {
+	u8 pending;
+	u8 valid;
+	u32 tick;
+	u32 seq;
+	s32 hb_mm;
+	s32 h_q16;
+	s32 vz_q16;
+	s32 az_q16;
+	s32 bias_q16;
+	u8 ready;
+} VfLogSnap;
+static VfLogSnap s_vf_hb_snap;
+static VfLogSnap s_vf_vf_snap;
 static u32 s_vf_log_div;
 static u32 s_vf_log_last_seq;
 static u8 s_vf_log_header;
@@ -151,23 +159,22 @@ static char *vf_log_put_s32(char *p, s32 v)
 	return vf_log_put_u32(p, (u32)v);
 }
 
-static u8 vf_log_build(const char *kind, u32 tick, u32 seq, s32 hb_mm,
-					   s32 h_q16, s32 vz_q16, s32 az_q16, u8 valid)
+static u8 vf_log_build(const VfLogSnap *s, const char *kind)
 {
 	char *p = s_vf_log_buf;
 	const char *k = kind;
 
 	while (*k) *p++ = *k++;
 	*p++ = ',';
-	p = vf_log_put_u32(p, tick); *p++ = ',';
-	p = vf_log_put_u32(p, seq); *p++ = ',';
-	p = vf_log_put_s32(p, hb_mm); *p++ = ',';
-	p = vf_log_put_s32(p, h_q16); *p++ = ',';
-	p = vf_log_put_s32(p, vz_q16); *p++ = ',';
-	p = vf_log_put_s32(p, az_q16); *p++ = ',';
-	p = vf_log_put_s32(p, s_vf_bias_q16); *p++ = ',';
-	p = vf_log_put_u32(p, s_vf_bias_ready); *p++ = ',';
-	p = vf_log_put_u32(p, valid);
+	p = vf_log_put_u32(p, s->tick); *p++ = ',';
+	p = vf_log_put_u32(p, s->seq); *p++ = ',';
+	p = vf_log_put_s32(p, s->hb_mm); *p++ = ',';
+	p = vf_log_put_s32(p, s->h_q16); *p++ = ',';
+	p = vf_log_put_s32(p, s->vz_q16); *p++ = ',';
+	p = vf_log_put_s32(p, s->az_q16); *p++ = ',';
+	p = vf_log_put_s32(p, s->bias_q16); *p++ = ',';
+	p = vf_log_put_u32(p, s->ready); *p++ = ',';
+	p = vf_log_put_u32(p, s->valid);
 	*p++ = '\n';
 	return (u8)(p - s_vf_log_buf);
 }
@@ -175,64 +182,69 @@ static u8 vf_log_build(const char *kind, u32 tick, u32 seq, s32 hb_mm,
 static void vf_log_header_once(void)
 {
 	char *p = s_vf_log_buf;
-	const char *h;
+	const char *h = "kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid\n";
 
 	if (s_vf_log_header) return;
-	h = "kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid\n";
 	while (*h) *p++ = *h++;
 	if (UartTrySend((unsigned char *)s_vf_log_buf,
 					(unsigned char)(p - s_vf_log_buf))) {
 		s_vf_log_header = 1;
-	} else {
-		g_vf_diag.log_tx_drop++;
 	}
 }
 
 static void vf_log_service(u32 now, u32 next_tick)
 {
+	VfLogSnap *s;
+	const char *kind;
+	u8 len;
+
+	if (!s_vf_hb_snap.pending && !s_vf_vf_snap.pending) return;
+	// 串口忙或余量不足时完全不格式化，保留原始快照。
+	if (!uart_send_end) return;
 	if ((s32)(next_tick - now) < (s32)(1000u * FLIGHT_TICKS_PER_US)) return;
-	vf_log_header_once();
-	if (!s_vf_log_header) return;
-	if (s_vf_hb_pending) {
-		if (UartTrySend((unsigned char *)s_vf_hb_buf, s_vf_hb_len)) {
-			s_vf_hb_pending = 0;
-			g_vf_diag.hb_tx_ok++;
-		} else {
-			g_vf_diag.hb_tx_fail++;
-			g_vf_diag.log_tx_drop++;
-		}
-		return; // HBV 优先
+	if (!s_vf_log_header) {
+		vf_log_header_once();
+		return;
 	}
-	if (s_vf_vf_pending) {
-		if (UartTrySend((unsigned char *)s_vf_vf_buf, s_vf_vf_len)) {
-			s_vf_vf_pending = 0;
-			g_vf_diag.vf_tx_ok++;
-		} else {
-			g_vf_diag.vf_tx_fail++;
-			g_vf_diag.log_tx_drop++;
-		}
+	if (s_vf_hb_snap.pending) {
+		s = &s_vf_hb_snap;
+		kind = "HBV";
+	} else {
+		s = &s_vf_vf_snap;
+		kind = "VF";
+	}
+	len = vf_log_build(s, kind);
+	if (UartTrySend((unsigned char *)s_vf_log_buf, len)) {
+		if (s == &s_vf_hb_snap) g_vf_diag.hb_tx_ok++;
+		else g_vf_diag.vf_tx_ok++;
+		s->pending = 0;
+	} else {
+		if (s == &s_vf_hb_snap) g_vf_diag.hb_tx_fail++;
+		else g_vf_diag.vf_tx_fail++;
+		g_vf_diag.log_tx_drop++;
 	}
 }
 
 static void vf_log_queue(const char *kind, u32 tick, u32 seq, s32 hb_mm,
 						 s32 h_q16, s32 vz_q16, s32 az_q16, u8 valid)
 {
-	u8 len = vf_log_build(kind, tick, seq, hb_mm, h_q16, vz_q16,
-						  az_q16, valid);
-	if (kind[0] == 'H') {
-		if (s_vf_hb_pending) g_vf_diag.hb_queue_drop++;
-		memcpy(s_vf_hb_buf, s_vf_log_buf, len);
-		s_vf_hb_len = len;
-		s_vf_hb_pending = 1;
-	} else {
-		// VF 只保留最新快照；旧快照被覆盖时计入队列覆盖。
-		if (s_vf_vf_pending) g_vf_diag.vf_queue_drop++;
-		memcpy(s_vf_vf_buf, s_vf_log_buf, len);
-		s_vf_vf_len = len;
-		s_vf_vf_pending = 1;
-	}
-}
+	VfLogSnap *s = (kind[0] == 'H') ? &s_vf_hb_snap : &s_vf_vf_snap;
 
+	if (s->pending) {
+		if (kind[0] == 'H') g_vf_diag.hb_queue_drop++;
+		else g_vf_diag.vf_queue_drop++;
+	}
+	s->tick = tick;
+	s->seq = seq;
+	s->hb_mm = hb_mm;
+	s->h_q16 = h_q16;
+	s->vz_q16 = vz_q16;
+	s->az_q16 = az_q16;
+	s->bias_q16 = s_vf_bias_q16;
+	s->ready = s_vf_bias_ready;
+	s->valid = valid;
+	s->pending = 1;
+}
 
 static void vf_log_hb(s32 hb_q16, u32 seq, u32 tick)
 {
@@ -329,8 +341,8 @@ static void flight_vf_diag_init(void)
 	g_vf_diag.vf_tx_ok = 0;
 	g_vf_diag.vf_queue_drop = 0;
 	g_vf_diag.vf_tx_fail = 0;
-	s_vf_hb_pending = 0;
-	s_vf_vf_pending = 0;
+	s_vf_hb_snap.pending = 0;
+	s_vf_vf_snap.pending = 0;
 	s_vf_log_div = 0;
 	s_vf_log_last_seq = 0;
 	s_vf_log_header = 0;
