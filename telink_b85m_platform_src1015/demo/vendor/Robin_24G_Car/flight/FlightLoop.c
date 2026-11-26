@@ -87,6 +87,8 @@ volatile struct __attribute__((aligned(4))) {
 	u32 az_count;
 	u32 hb_count;
 	u32 flags;
+	u32 full_sum_ticks;
+	u32 ctrl_count;
 } g_vf_diag;
 
 // 毫米/毫米每秒平方按 65536/1000 四舍五入成 Q16 SI。
@@ -166,6 +168,8 @@ static void flight_vf_diag_init(void)
 	g_vf_diag.az_count = 0;
 	g_vf_diag.hb_count = 0;
 	g_vf_diag.flags = 0;
+	g_vf_diag.full_sum_ticks = 0;
+	g_vf_diag.ctrl_count = 0;
 	flight_vf_fixed_test();
 }
 
@@ -770,6 +774,8 @@ void FlightLoop_Process(void)
 		g_vf_diag.missed_ticks = s_fl.missed_ticks - s_vf_missed_start;
 		if (dt > g_vf_diag.full_max_ticks)
 			g_vf_diag.full_max_ticks = dt;
+		g_vf_diag.full_sum_ticks += dt;
+		g_vf_diag.ctrl_count++;
 	}
 #endif
 }
