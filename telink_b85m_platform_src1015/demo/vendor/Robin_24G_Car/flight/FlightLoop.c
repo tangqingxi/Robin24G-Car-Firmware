@@ -48,6 +48,12 @@ static void flight_vf_link_check(void)
 // T=0.125 s、tau_s=2 s 的 8 Hz 增益。
 #define VF_DIAG_KH_Q16 14497
 #define VF_DIAG_KV_Q16 3619
+#ifndef C_VF_SERIAL_LOG
+#define C_VF_SERIAL_LOG 0
+#endif
+#ifndef C_VF_SERIAL_LOG
+#define C_VF_SERIAL_LOG 0
+#endif
 
 static VerticalFilter s_vf_run;
 static VerticalFilter s_vf_fixed;
@@ -71,6 +77,7 @@ static u32 s_vf_hb_ticks;
 static u32 s_vf_log_ticks;
 static u32 s_vf_tick_flags;
 static u32 s_vf_missed_start;
+#if C_VF_SERIAL_LOG
 static char s_vf_log_buf[148];
 typedef struct {
 	u8 pending;
@@ -98,6 +105,8 @@ static u32 s_vf_log_last_seq;
 static u8 s_vf_log_header;
 
 // BDT 只读诊断块：固定向量、实时状态和耗时。
+#endif // C_VF_SERIAL_LOG
+
 volatile struct __attribute__((aligned(4))) {
 	u32 magic;
 	s32 kh_q16;
@@ -202,6 +211,7 @@ static char *vf_log_put_s32(char *p, s32 v)
 	return vf_log_put_u32(p, (u32)v);
 }
 
+#if C_VF_SERIAL_LOG
 static u8 vf_log_build(const VfLogSnap *s, const char *kind)
 {
 	return VfLog_Format(s_vf_log_buf, sizeof(s_vf_log_buf), kind,
@@ -316,6 +326,8 @@ static void vf_log_vf_10hz(u32 tick)
 	g_vf_diag.log_vf_count++;
 }
 
+#endif // C_VF_SERIAL_LOG
+
 static void flight_vf_fixed_test(void)
 {
 	VerticalFilter f;
@@ -395,11 +407,13 @@ static void flight_vf_diag_init(void)
 	g_vf_diag.vf_queue_drop = 0;
 	g_vf_diag.vf_tx_fail = 0;
 	g_vf_diag.log_format_drop = 0;
+#if C_VF_SERIAL_LOG
 	s_vf_hb_snap.pending = 0;
 	s_vf_vf_snap.pending = 0;
 	s_vf_log_div = 0;
 	s_vf_log_last_seq = 0;
 	s_vf_log_header = 0;
+#endif
 	flight_vf_fixed_test();
 }
 
@@ -470,7 +484,9 @@ static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick,
 		g_vf_diag.live_vz_q16 = 0;
 		g_vf_diag.flags |= 1u;
 		g_vf_diag.hb_count++;
+#if C_VF_SERIAL_LOG
 		vf_log_hb(hb_q16, seq, tick, sample);
+#endif
 		return;
 	}
 	t0 = clock_time();
@@ -482,7 +498,9 @@ static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick,
 	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
 	g_vf_diag.live_vz_q16 = s_vf_run.vz_q16;
 	g_vf_diag.hb_count++;
+#if C_VF_SERIAL_LOG
 	vf_log_hb(hb_q16, seq, tick, sample);
+#endif
 }
 #endif
 
@@ -1031,12 +1049,16 @@ void FlightLoop_Process(void)
 	}
 #endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+#if C_VF_SERIAL_LOG
 	{
 		u32 log0 = clock_time();
 		vf_log_vf_10hz(clock_time());
 		vf_log_service(clock_time(), s_fl.next_tick);
 		s_vf_log_ticks = clock_time() - log0;
 	}
+#else
+	s_vf_log_ticks = 0;
+#endif
 	{
 		u32 end = clock_time();
 		u32 dt = end - s_vf_ctrl_entry;

@@ -147,15 +147,15 @@ python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --azhb --port COM1
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-33732 字节
-SHA256 4C63EE8A63FAB1BC7FAB85FA83481101815F83650F11546B795BA715BA52D9DF
+31156 字节
+SHA256 A11A518B8CDDEA21B97DEE20EB9775B57988508FD2AD12F87250EA66D34D4546
 0x4000
 ```
 
 BDT：
 
 ```text
-mem 0x841BB4 0x9C
+mem 0x8419FC 0x9C
 ```
 
 字段见 `tools/regression/VERTICAL_FILTER.md`；该镜像只读固定向量和滤波耗时，不烧录。
