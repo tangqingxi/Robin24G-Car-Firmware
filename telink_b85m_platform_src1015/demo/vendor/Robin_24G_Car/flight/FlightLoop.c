@@ -40,7 +40,8 @@ static void flight_vf_link_check(void)
 #include "VerticalAccel.h"
 #include "BaroAltitude.h"
 #include "UserUart.h"
-#include "VfLogFormat.h"\n#include "PwmTicks.h"
+#include "VfLogFormat.h"
+#include "PwmTicks.h"
 
 // 回放选出的 1 Hz tau_s=2 s 增益。
 // T=0.125 s、tau_s=2 s 的 8 Hz 增益。
@@ -968,13 +969,12 @@ void FlightLoop_Process(void)
 		flight_baro_step();
 		s_vf_baro_ticks = clock_time() - bt0;
 		s_vf_baro_step = BaroMeasure_GetLastStep();
-		if (s_vf_baro_step) s_vf_tick_flags |= 8u; // 本拍执行了气压步骤
+		if (s_vf_baro_step >= 1u && s_vf_baro_step <= 5u)
+			s_vf_tick_flags |= 8u; // 仅阶段 1–5 置 bit3
 		if (BaroMeasure_GetTempUpdateCount() != temp0)
 			s_vf_tick_flags |= 1u; // 温度更新
-		if (s_vf_baro_step == 2u
-			|| BaroMeasure_GetRetrySuccessCount()
-			+ BaroMeasure_GetRetryExhaustedCount() != retry0)
-			s_vf_tick_flags |= 2u; // 气压重试查询
+		if (s_vf_baro_step == 2u)
+			s_vf_tick_flags |= 2u; // 仅阶段 2 置 bit1
 	}
 #else
 	flight_baro_step();
@@ -1039,8 +1039,8 @@ void FlightLoop_Process(void)
 	{
 		u32 end = clock_time();
 		u32 dt = end - s_vf_ctrl_entry;
-		u32 pwm_ticks = (s_vf_pwm_end >= s_vf_ctrl_entry)
-			? (s_vf_pwm_end - s_vf_ctrl_entry) : 0u;
+		// 直接用两个 u32 tick 相减，跨回绕不做大小比较。
+		u32 pwm_ticks = FlightPwmTicks(s_vf_ctrl_entry, s_vf_pwm_end);
 		s32 remain = (s32)(s_fl.next_tick - end);
 		if (remain < 0) remain = 0;
 		if ((u32)remain < g_vf_diag.remain_min_ticks)
