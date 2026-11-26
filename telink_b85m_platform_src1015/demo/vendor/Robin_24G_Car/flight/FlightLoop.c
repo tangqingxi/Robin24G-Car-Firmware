@@ -22,6 +22,18 @@ static u8 s_replay_att_updated;
 #include "VerticalAccel.h"
 #include "AzHbLog.h"
 #endif
+#if defined(C_VERTICAL_FILTER_LINK_CHECK) && C_VERTICAL_FILTER_LINK_CHECK
+#include "VerticalFilter.h"
+static VerticalFilter s_vf_link;
+static void flight_vf_link_check(void)
+{
+	// 仅供 TC32 诊断链接：明确引用滤波模块及其 64 位乘除辅助函数。
+	VerticalFilter_Init(&s_vf_link, 0);
+	(void)VerticalFilter_Az(&s_vf_link, 65536, 0u);
+	(void)VerticalFilter_Az(&s_vf_link, 65536, 120000u);
+	(void)VerticalFilter_Hb(&s_vf_link, 0, 1u, 60000u);
+}
+#endif
 
 // 当前实飞基线：200 Hz / 5 ms 调度 FlightLoop_Process。
 // 每拍顺序：RcInput 超时 → PreSampleSafety 先清四路 PWM
@@ -207,6 +219,9 @@ void FlightLoop_Init(void)
 
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_Init((FlightTiming *)&g_flight_timing);
+#endif
+#if defined(C_VERTICAL_FILTER_LINK_CHECK) && C_VERTICAL_FILTER_LINK_CHECK
+	flight_vf_link_check();
 #endif
 #if C_AZ_HB_DIAG
 	g_az_hb_diag.magic = 0x415A4842u; // "AZHB"
