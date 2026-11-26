@@ -143,17 +143,17 @@ HB.tick >= last_tick：
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-30132 字节
-SHA256 820C7AFCCF9AF3432A1A504E84A80CCCE0695A7CE4CCAF36D5D1C3CF21A6E53A
+30996 字节
+SHA256 B7449AB9BAC486FD7189D3FAEC898574E91A3CBADF33A4DABA3A75FFC96EE449
 烧录地址 0x4000
 ```
 
 BDT 读取：
 
 ```text
-Address: 0x8419A8
+Address: 0x841AF8
 Length:  0x00000024
-mem 0x8419A8 0x70
+mem 0x841AF8 0x7C
 ```
 
 字段：
@@ -292,7 +292,7 @@ HB 修正:   h_q16=4142, vz_q16=1014
 
 镜像使用现有 `Euler_IsStill()` 判定：姿态就绪后连续静置约 5 s，累计有效 `VerticalAccel.az_mm_s2` 的 Q16 均值；期间检测到移动则清零重来。偏置建立后，实时滤波使用 `az - bias`，原始 AZ 和偏置同时留在诊断区。
 
-最终字段（`mem 0x8419A8 0x70`）：
+最终字段（`mem 0x841AF8 0x7C`）：
 
 ```text
 +0x00  magic = 0x56464447
@@ -337,5 +337,29 @@ avg_ms    = avg_ticks / 24000
 BDT：
 
 ```text
-mem 0x8419A8 0x70
+mem 0x841AF8 0x7C
 ```
+## 高度漂移连续日志
+
+采集命令：
+
+```powershell
+python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --vf --port COM12 --duration 120
+```
+
+串口行：
+
+```text
+kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid
+```
+
+- `HBV`：每收到新有效气压样本写一条；
+- `VF`：约 10 Hz 写融合状态；
+- 两路都用同一板端 tick，保留原始 tick/序号；
+- 串口忙只增加 `log_tx_drop`，不等待；
+- `log_hb_drop` 统计气压序号缺口；
+- `log_vf_count` 统计已发送的 VF 行。
+
+CSV 默认保存到 `data\logs\vf_*.csv`，窗口同时显示 hb、h、vz。
+
+建议流程：平放开机建立零点和零偏，继续静置约 45 秒，再地面→73.5 cm 桌面→地面，记录放稳时刻。比较静置段 hb/h 漂移、回地偏差和 vz 是否接近零。

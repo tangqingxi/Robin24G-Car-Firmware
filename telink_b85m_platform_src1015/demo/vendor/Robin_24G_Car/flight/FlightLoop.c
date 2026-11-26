@@ -39,6 +39,7 @@ static void flight_vf_link_check(void)
 #include "VerticalFilter.h"
 #include "VerticalAccel.h"
 #include "BaroAltitude.h"
+#include "UserUart.h"
 
 // 回放选出的 1 Hz tau_s=2 s 增益。
 #define VF_DIAG_KH_Q16 41427
@@ -58,6 +59,10 @@ static s32 s_vf_prev_acc[3];
 static u8 s_vf_prev_ok;
 static u32 s_vf_ctrl_entry;
 static u32 s_vf_missed_start;
+static char s_vf_log_buf[160];
+static u32 s_vf_log_div;
+static u32 s_vf_log_last_seq;
+static u8 s_vf_log_header;
 
 // BDT 只读诊断块：固定向量、实时状态和耗时。
 volatile struct __attribute__((aligned(4))) {
@@ -89,6 +94,9 @@ volatile struct __attribute__((aligned(4))) {
 	u32 flags;
 	u32 full_sum_ticks;
 	u32 ctrl_count;
+	u32 log_tx_drop;
+	u32 log_hb_drop;
+	u32 log_vf_count;
 } g_vf_diag;
 
 // 毫米/毫米每秒平方按 65536/1000 四舍五入成 Q16 SI。
@@ -105,6 +113,103 @@ static s32 flight_mm_to_q16(s32 v)
 		q = (frac * 65536 - 500) / 1000;
 	}
 	return whole * 65536 + q;
+}
+
+static char *vf_log_put_u32(char *p, u32 v)
+{
+	char tmp[10];
+	int n = 0;
+
+	do {
+		tmp[n++] = (char)('0' + v % 10u);
+		v /= 10u;
+	} while (v && n < 10);
+	while (n) *p++ = tmp[--n];
+	return p;
+}
+
+static char *vf_log_put_s32(char *p, s32 v)
+{
+	if (v < 0) {
+		*p++ = '-';
+		return vf_log_put_u32(p, (u32)(-(v + 1)) + 1u);
+	}
+	return vf_log_put_u32(p, (u32)v);
+}
+
+static void vf_log_send(char *end)
+{
+	*end++ = '\n';
+	if (!UartTrySend((unsigned char *)s_vf_log_buf,
+					 (unsigned char)(end - s_vf_log_buf))) {
+		g_vf_diag.log_tx_drop++;
+	}
+}
+
+static void vf_log_header_once(void)
+{
+	char *p = s_vf_log_buf;
+
+	if (s_vf_log_header) return;
+	p += (int)0;
+	{
+		const char *h = "kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid\n";
+		while (*h) *p++ = *h++;
+	}
+	if (UartTrySend((unsigned char *)s_vf_log_buf,
+					(unsigned char)(p - s_vf_log_buf))) {
+		s_vf_log_header = 1;
+	} else {
+		g_vf_diag.log_tx_drop++;
+	}
+}
+
+static void vf_log_line(const char *kind, u32 tick, u32 seq, s32 hb_mm,
+						s32 h_q16, s32 vz_q16, s32 az_q16,
+						u8 valid)
+{
+	char *p = s_vf_log_buf;
+	const char *k = kind;
+
+	vf_log_header_once();
+	while (*k) *p++ = *k++;
+	*p++ = ',';
+	p = vf_log_put_u32(p, tick); *p++ = ',';
+	p = vf_log_put_u32(p, seq); *p++ = ',';
+	p = vf_log_put_s32(p, hb_mm); *p++ = ',';
+	p = vf_log_put_s32(p, h_q16); *p++ = ',';
+	p = vf_log_put_s32(p, vz_q16); *p++ = ',';
+	p = vf_log_put_s32(p, az_q16); *p++ = ',';
+	p = vf_log_put_s32(p, s_vf_bias_q16); *p++ = ',';
+	p = vf_log_put_u32(p, s_vf_bias_ready); *p++ = ',';
+	p = vf_log_put_u32(p, valid);
+	vf_log_send(p);
+}
+
+static void vf_log_hb(s32 hb_q16, u32 seq, u32 tick)
+{
+	u32 hb_mm = (u32)0;
+
+	if (s_vf_log_last_seq && seq > s_vf_log_last_seq + 1) {
+		g_vf_diag.log_hb_drop += seq - s_vf_log_last_seq - 1;
+	}
+	s_vf_log_last_seq = seq;
+	// hb_q16 已由 BaroAltitude 的 mm 值转换，日志同时写 mm 和 Q16。
+	hb_mm = (u32)(s_vf_alt.hb_mm);
+	vf_log_line("HBV", tick, seq, (s32)hb_mm,
+				s_vf_run.h_q16, s_vf_run.vz_q16,
+				g_vf_diag.az_used_q16, s_vf_hb_ready);
+}
+
+static void vf_log_vf_10hz(u32 tick)
+{
+	if (++s_vf_log_div < 20u) return; // 200 Hz / 20 = 10 Hz
+	s_vf_log_div = 0;
+	vf_log_line("VF", tick, g_vf_diag.az_count,
+				s_vf_alt.hb_mm, s_vf_run.h_q16, s_vf_run.vz_q16,
+				g_vf_diag.az_used_q16,
+				(s_vf_hb_ready && s_vf_bias_ready));
+	g_vf_diag.log_vf_count++;
 }
 
 static void flight_vf_fixed_test(void)
@@ -170,6 +275,12 @@ static void flight_vf_diag_init(void)
 	g_vf_diag.flags = 0;
 	g_vf_diag.full_sum_ticks = 0;
 	g_vf_diag.ctrl_count = 0;
+	g_vf_diag.log_tx_drop = 0;
+	g_vf_diag.log_hb_drop = 0;
+	g_vf_diag.log_vf_count = 0;
+	s_vf_log_div = 0;
+	s_vf_log_last_seq = 0;
+	s_vf_log_header = 0;
 	flight_vf_fixed_test();
 }
 
@@ -238,6 +349,7 @@ static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick)
 		g_vf_diag.live_vz_q16 = 0;
 		g_vf_diag.flags |= 1u;
 		g_vf_diag.hb_count++;
+		vf_log_hb(hb_q16, seq, tick);
 		return;
 	}
 	t0 = clock_time();
@@ -247,6 +359,7 @@ static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick)
 	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
 	g_vf_diag.live_vz_q16 = s_vf_run.vz_q16;
 	g_vf_diag.hb_count++;
+	vf_log_hb(hb_q16, seq, tick);
 }
 #endif
 
@@ -764,6 +877,7 @@ void FlightLoop_Process(void)
 	}
 #endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+	vf_log_vf_10hz(clock_time());
 	{
 		u32 end = clock_time();
 		u32 dt = end - s_vf_ctrl_entry;

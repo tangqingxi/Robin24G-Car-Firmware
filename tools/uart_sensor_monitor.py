@@ -2491,13 +2491,15 @@ def main():
                     help="陀螺灵敏度（默认 16.4 LSB/dps，±2000dps）")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--attitude", action="store_true",
-                      help="按台架固件文本协议采集（ATT/STA）")
+                      help="按台架文本协议采集（ATT/STA）")
     mode.add_argument("--flight-control", "--l400", dest="l400", action="store_true",
-                      help="按 200Hz 飞控协议采集（FCQ/FCS，--l400 兼容别名）")
+                      help="按 200Hz 飞控协议采集（FCQ/FCS）")
     mode.add_argument("--ground-diag", action="store_true",
                       help="地面 YAW 10Hz 诊断")
     mode.add_argument("--azhb", action="store_true",
-                      help="AZ/HB/ST 串口 CSV 与双曲线（115200 8N1）")
+                      help="AZ/HB/ST 串口 CSV 与双曲线")
+    mode.add_argument("--vf", action="store_true",
+                      help="hb/h/vz height drift diagnostic")
     args = ap.parse_args()
 
     if args.list:
@@ -2506,6 +2508,9 @@ def main():
     if args.ground_diag:
         from ground_diag_monitor import run_ground_diag
         return run_ground_diag(args, SerialSource, pick_port)
+    if args.vf:
+        from vf_monitor import run_vf
+        return run_vf(args, SerialSource, pick_port)
     if args.azhb:
         from azhb_monitor import run_azhb
         return run_azhb(args, SerialSource, pick_port)
