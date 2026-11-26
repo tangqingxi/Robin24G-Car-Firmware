@@ -13,6 +13,9 @@
 #define BARO_STEP_BUDGET_TICKS (1000u * FLIGHT_TICKS_PER_US)
 #define BARO_RETRY_TICKS (2u * FLIGHT_TICKS_PER_MS)
 #define BARO_RETRY_MAX 3u
+#ifndef C_BARO_TEMP_AVG3
+#define C_BARO_TEMP_AVG3 0
+#endif
 
 typedef enum {
 	BARO_WAIT,
@@ -37,6 +40,10 @@ static u32 s_read_fail_count;
 static u32 s_retry_count;
 static u32 s_retry_success;
 static u32 s_retry_exhausted;
+static s32 s_temp_hist[3];
+static u8 s_temp_pos;
+static u8 s_temp_n;
+static s32 s_temp_used;
 
 void BaroMeasure_Init(u32 now)
 {
@@ -50,6 +57,9 @@ void BaroMeasure_Init(u32 now)
 	s_retry_count = 0;
 	s_retry_success = 0;
 	s_retry_exhausted = 0;
+	s_temp_pos = 0;
+	s_temp_n = 0;
+	s_temp_used = 0;
 	if (LPC2623_CheckId()) {
 		return;
 	}
@@ -118,6 +128,20 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		if (LPC2623_ReadTempRaw(&s_temp) == 0) {
 			s_temp_tick = now;
 			s_have_temp = 1;
+#if C_BARO_TEMP_AVG3
+			// 只在读到新有效温度时更新最近三点平均。
+			s_temp_hist[s_temp_pos] = s_temp;
+			s_temp_pos = (u8)((s_temp_pos + 1u) % 3u);
+			if (s_temp_n < 3u) s_temp_n++;
+			{
+				s32 sum = 0;
+				u8 i;
+				for (i = 0; i < s_temp_n; i++) sum += s_temp_hist[i];
+				s_temp_used = sum / (s32)s_temp_n;
+			}
+#else
+			s_temp_used = s_temp;
+#endif
 		} else {
 			s_read_fail_count++;
 		}
@@ -136,7 +160,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		s_phase = BARO_WAIT;
 		if (s_have_temp && (u32)(now - s_temp_tick) <= BARO_MAX_AGE_TICKS
 			&& (u32)(now - s_pressure_tick) <= BARO_PERIOD_TICKS
-			&& BaroFixed_Compensate01Pa(s_pressure, s_temp, &s_cal, &result) == BARO_FIXED_OK) {
+			&& BaroFixed_Compensate01Pa(s_pressure, s_temp_used, &s_cal, &result) == BARO_FIXED_OK) {
 			s_sample.pressure_01pa = result;
 			s_sample.raw_pressure = s_pressure;
 			s_sample.raw_temp = s_temp;

@@ -1,47 +1,75 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""两份 vf CSV 的温度三点平均离线对照（只用 HBV 行）。"""
+"""三份静置 CSV：原始温补与温度三点平均温补的离线对照。"""
 import csv
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[2]
+CLI = Path(r"E:\tmp\baro_temp_cli.exe")
 FILES = [
-    r"E:\泡沫纸飞机\code\data\logs\vf_20261126_200720.csv",
-    r"E:\泡沫纸飞机\code\data\logs\vf_20261126_201410.csv",
+    ROOT / "data" / "logs" / "vf_20261126_200720.csv",
+    ROOT / "data" / "logs" / "vf_20261126_201410.csv",
+    ROOT / "data" / "logs" / "vf_20261126_202601.csv",
 ]
 
 
-def analyze(path):
+def compile_cli():
+    src = ROOT / "tools" / "regression" / "baro_temp_cli.c"
+    cmd = ["gcc", "-std=c99", "-O2", "-DFLIGHT_HOST_TEST=1",
+           "-DBARO_BDT_HOST_TEST=1",
+           f"-I{ROOT / 'telink_b85m_platform_src1015' / 'common'}",
+           f"-I{ROOT / 'telink_b85m_platform_src1015' / 'demo' / 'vendor' / 'Robin_24G_Car'}",
+           f"-I{ROOT / 'telink_b85m_platform_src1015' / 'demo' / 'vendor' / 'Robin_24G_Car' / 'flight' / 'measurement'}",
+           f"-I{ROOT / 'telink_b85m_platform_src1015' / 'demo' / 'vendor' / 'Robin_24G_Car' / 'flight' / 'estimation'}",
+           str(src), "-o", str(CLI)]
+    subprocess.run(cmd, check=True)
+
+
+def compensate(pairs):
+    inp = "\n".join(f"{p} {t}" for p, t in pairs) + "\n"
+    out = subprocess.run([str(CLI)], input=inp, text=True,
+                         capture_output=True, check=True).stdout.split()
+    return [int(x) for x in out]
+
+
+def altitude(comp):
+    zero = sum(comp[:32]) / min(32, len(comp))
+    return [round((c - zero) * 85 / 10) for c in comp]
+
+
+def stats(path):
     rows = [r for r in csv.DictReader(open(path, encoding="utf-8-sig"))
             if r["kind"] == "HBV" and int(r["valid"])]
-    hist = []
-    last_temp_tick = None
-    out = []
+    hist, last_tt, smooth = [], None, []
     for r in rows:
-        t = int(r["temp_raw"])
         tt = int(r["temp_tick"])
-        if tt != last_temp_tick:
-            last_temp_tick = tt
-            hist.append(t)
+        if tt != last_tt:
+            last_tt = tt
+            hist.append(int(r["temp_raw"]))
             hist = hist[-3:]
-        smooth = sum(hist) / len(hist)
-        out.append((float(r["rel_s"]), int(r["raw_pressure"]),
-                    int(r["comp_pressure"]), t, smooth,
-                    int(round(float(r["hb_m"]) * 1000))))
-    temp = [x[3] for x in out]
-    smooth = [x[4] for x in out]
-    p = [x[2] for x in out]
-    hb = [x[5] for x in out]
-    jumps = [abs(p[i + 1] - p[i]) for i in range(len(p) - 1)]
-    print(path)
-    print(f"  HBV={len(out)} span={out[-1][0]-out[0][0]:.1f}s")
-    print(f"  temp_raw min/max={min(temp)}/{max(temp)} span={max(temp)-min(temp)}")
-    print(f"  temp_3pt min/max={min(smooth):.1f}/{max(smooth):.1f}")
-    print(f"  comp_p min/max={min(p)}/{max(p)} jumps>3={sum(1 for x in jumps if x>3)} maxjump={max(jumps)}")
-    print(f"  hb min/max={min(hb)}/{max(hb)} mm")
-    print(f"  first/last hb={hb[0]}/{hb[-1]} mm drift={hb[-1]-hb[0]} mm")
+        smooth.append(sum(hist) / len(hist))
+    raw_pairs = [(int(r["raw_pressure"]), int(r["temp_raw"])) for r in rows]
+    avg_pairs = [(int(r["raw_pressure"]), int(round(s))) for r, s in zip(rows, smooth)]
+    raw = altitude(compensate(raw_pairs))
+    avg = altitude(compensate(avg_pairs))
+    vz = [float(r["vz_mps"]) for r in csv.DictReader(open(path, encoding="utf-8-sig"))
+          if r["kind"] == "VF"]
+    def jumps(v):
+        return [abs(v[i + 1] - v[i]) for i in range(len(v) - 1)]
+    print(path.name)
+    print(f"  samples={len(rows)} span={float(rows[-1]['rel_s'])-float(rows[0]['rel_s']):.1f}s")
+    for name, v in (("raw", raw), ("avg3", avg)):
+        j = jumps(v)
+        print(f"  {name}: hb {min(v)}..{max(v)} mm, "
+              f"jump max={max(j)} n>5={sum(1 for x in j if x > 5)}, "
+              f"drift={v[-1]-v[0]} mm")
+    print(f"  vz mean={sum(vz)/len(vz):.4f} pp={max(vz)-min(vz):.4f} m/s")
 
 
 if __name__ == "__main__":
+    compile_cli()
     for f in FILES:
-        analyze(f)
+        stats(f)
