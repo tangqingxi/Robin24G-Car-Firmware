@@ -63,3 +63,12 @@ mem 0x841BD4 0x8C
 ```
 
 说明见 `diagnostics/AZ_HB_DIAG.md`。
+## VerticalFilter 固定向量诊断
+
+```text
+firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
+28756 字节
+SHA256 D673396B1FBFBA8C1CA0C4D5EE1B0B90588CD6B212438FF9EA04630F566E36D2
+0x4000
+mem 0x841970 0x24
+```

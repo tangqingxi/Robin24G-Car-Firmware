@@ -35,6 +35,62 @@ static void flight_vf_link_check(void)
 }
 #endif
 
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+#include "VerticalFilter.h"
+static VerticalFilter s_vf_run;
+static VerticalFilter s_vf_fixed;
+static u32 s_vf_ctrl_entry;
+// BDT 只读诊断块：固定向量 h/vz、AZ/HB/整拍最大耗时。
+volatile struct __attribute__((aligned(4))) {
+	u32 magic;
+	s32 fixed_h_q16;
+	s32 fixed_vz_q16;
+	u32 az_max_ticks;
+	u32 hb_max_ticks;
+	u32 full_max_ticks;
+	u32 az_count;
+	u32 hb_count;
+	u32 flags;
+} g_vf_diag;
+
+static void flight_vf_diag_init(void)
+{
+	VerticalFilter_Init(&s_vf_fixed, 0);
+	(void)VerticalFilter_Az(&s_vf_fixed, 20 * 65536, 0u);
+	(void)VerticalFilter_Az(&s_vf_fixed, 20 * 65536, 120000u);
+	(void)VerticalFilter_Az(&s_vf_fixed, 20 * 65536, 240000u);
+	(void)VerticalFilter_Hb(&s_vf_fixed, 0, 1u, 300000u);
+	VerticalFilter_Init(&s_vf_run, 0);
+	g_vf_diag.magic = 0x56464447u; // "VFDG"
+	g_vf_diag.fixed_h_q16 = s_vf_fixed.h_q16;
+	g_vf_diag.fixed_vz_q16 = s_vf_fixed.vz_q16;
+	g_vf_diag.az_max_ticks = 0;
+	g_vf_diag.hb_max_ticks = 0;
+	g_vf_diag.full_max_ticks = 0;
+	g_vf_diag.az_count = 0;
+	g_vf_diag.hb_count = 0;
+	g_vf_diag.flags = 0;
+}
+
+static void flight_vf_diag_az(s32 az_q16, u32 tick)
+{
+	u32 t0 = clock_time();
+	(void)VerticalFilter_Az(&s_vf_run, az_q16, tick);
+	u32 dt = clock_time() - t0;
+	if (dt > g_vf_diag.az_max_ticks) g_vf_diag.az_max_ticks = dt;
+	g_vf_diag.az_count++;
+}
+
+static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick)
+{
+	u32 t0 = clock_time();
+	(void)VerticalFilter_Hb(&s_vf_run, hb_q16, seq, tick);
+	u32 dt = clock_time() - t0;
+	if (dt > g_vf_diag.hb_max_ticks) g_vf_diag.hb_max_ticks = dt;
+	g_vf_diag.hb_count++;
+}
+#endif
+
 // 当前实飞基线：200 Hz / 5 ms 调度 FlightLoop_Process。
 // 每拍顺序：RcInput 超时 → PreSampleSafety 先清四路 PWM
 // → IMU 读取 → 姿态 → 外环/内环 → 故障判定 → 混控 → FlightSafety 输出。
@@ -144,6 +200,10 @@ static void flight_baro_step(void)
 					g_az_hb_diag.hb_mm = s_baro_alt.hb_mm;
 					g_az_hb_diag.hb_seq = sample.sequence;
 					g_az_hb_diag.hb_zero_ready = s_baro_alt.zero_ready;
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+					flight_vf_diag_hb(s_baro_alt.hb_mm * 65,
+									  sample.sequence, sample.tick);
+#endif
 					AzHbLog_Hb(sample.tick, sample.sequence,
 							   s_baro_alt.hb_mm, 1,
 							   s_baro_alt.zero_ready);
@@ -222,6 +282,9 @@ void FlightLoop_Init(void)
 #endif
 #if defined(C_VERTICAL_FILTER_LINK_CHECK) && C_VERTICAL_FILTER_LINK_CHECK
 	flight_vf_link_check();
+#endif
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+	flight_vf_diag_init();
 #endif
 #if C_AZ_HB_DIAG
 	g_az_hb_diag.magic = 0x415A4842u; // "AZHB"
@@ -354,6 +417,9 @@ void FlightLoop_Process(void)
 
 	planned = s_fl.next_tick;
 	s_fl.next_tick = planned + FLIGHT_PERIOD_TICKS;
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+	s_vf_ctrl_entry = now;
+#endif
 #if C_AZ_HB_DIAG
 	s_ctrl_entry = now;
 #endif
@@ -411,6 +477,9 @@ void FlightLoop_Process(void)
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
 #if C_AZ_HB_DIAG
 			g_az_hb_diag.az_updates++;
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+			flight_vf_diag_az(imu.acc_mg[2] * 643, imu.tick);
+#endif
 			if (att_updated
 				&& imu.dt_ticks <= (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US
 				&& AttitudeEstimate_IsReady(&s_fl.attitude)
@@ -495,6 +564,10 @@ void FlightLoop_Process(void)
 		g_az_hb_diag.az_log_drop = AzHbLog_GetAzDrop();
 		g_az_hb_diag.hb_log_drop = AzHbLog_GetHbDrop();
 		g_az_hb_diag.st_log_drop = AzHbLog_GetStDrop();
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+		// 诊断只取整拍统计，不改变控制输出。
+		g_vf_diag.full_max_ticks = g_az_hb_diag.full_max_ticks;
+#endif
 		// ST 记录截至上一拍；下一拍 Service 发送。
 		AzHbLog_Stats(end, g_az_hb_diag.pwm_max_ticks,
 					  g_az_hb_diag.full_max_ticks,
@@ -513,6 +586,14 @@ void FlightLoop_Process(void)
 							 s_fl.rate, s_fl.ratec.corr, dpwm,
 							 raw_a, AttitudeEstimate_GetState(&s_fl.attitude)->q, imu_ok,
 							 s_fl.safety.armed, mixer_limited);
+	}
+#endif
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+	{
+		u32 end = clock_time();
+		u32 dt = end - s_vf_ctrl_entry;
+		if (dt > g_vf_diag.full_max_ticks)
+			g_vf_diag.full_max_ticks = dt;
 	}
 #endif
 }

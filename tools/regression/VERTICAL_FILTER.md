@@ -105,15 +105,71 @@ python tools\build_tc32_flight.py --source-root "E:\泡沫纸飞机\code" `
 
 ```text
 VerticalFilter_Az/Hb/Init  T
-__muldi3                   T
+mul32x32_64               T
 __divdi3/__udivdi3         未引用
 ```
 
 链接成功，诊断镜像：
 
 ```text
-25412 字节
-SHA256 EFA8AD1A7DD70E3E89C3D090A199B16847205AFBDA0812A9D5331C491FE72458
+25428 字节
+SHA256 0FC7AE08C6EA2101CA86D0123244E9BC437EC0545498C81B49214E91B0EF970F
 ```
 
 该镜像只用于链接检查，不烧录。
+
+
+## 宽乘法与迟到 HB
+
+预测中的两处 `s32 * s32 -> s64` 已改为显式 32x32 乘法：
+
+- 正数部分调用板端 `mul32x32_64`，取完整低/高 32 位；
+- 符号单独处理；
+- 反汇编中 `VerticalFilter_Az/Hb` 不再调用 `__muldi3`，只调用 `mul32x32_64`；
+- 正负 20 m/s² 持续 5 ms 的向量：vz 约 ±0.10 m/s。
+
+迟到 HB 策略：
+
+```text
+HB.tick < last_tick：
+  不修改 last_tick，不重复积分；
+  在当前 h/vz 上直接执行 HB 修正；
+  下一拍 AZ 仍从原 last_tick 推进。
+HB.tick >= last_tick：
+  先推进到 HB.tick，再修正，更新 last_tick。
+```
+
+## 无桨诊断镜像
+
+```text
+firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
+28756 字节
+SHA256 D673396B1FBFBA8C1CA0C4D5EE1B0B90588CD6B212438FF9EA04630F566E36D2
+烧录地址 0x4000
+```
+
+BDT 读取：
+
+```text
+Address: 0x841970
+Length:  0x00000024
+mem 0x841970 0x24
+```
+
+字段：
+
+```text
++0x00 magic = 0x56464447
++0x04 fixed_h_q16
++0x08 fixed_vz_q16
++0x0C az_max_ticks
++0x10 hb_max_ticks
++0x14 full_max_ticks
++0x18 az_count
++0x1C hb_count
++0x20 flags
+```
+
+固定向量（主机同一模块）：`h_q16=51`，`vz_q16=16333`，即约 `h=0.000778 m`、`vz=0.2492 m/s`。
+
+诊断镜像不烧录，只用于板上读取。

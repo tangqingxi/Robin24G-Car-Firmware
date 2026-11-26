@@ -21,6 +21,7 @@ typedef struct __attribute__((aligned(4))) {
 	u8 have_az;
 	u8 have_hb;
 	u8 gap;
+	u8 late_hb;
 	u8 valid;
 } VerticalFilter;
 

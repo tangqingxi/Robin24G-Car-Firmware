@@ -69,6 +69,6 @@ int main(void)
 		puts("FAIL interleave wrap"); fail = 1;
 	}
 	puts(fail ? "FAIL vertical filter"
-		 : "PASS vertical filter: remainder, interleave, signs, duplicate, gap, wrap");
+		 : "PASS vertical filter: remainder, wide, late, interleave, signs, duplicate, gap, wrap");
 	return fail ? 1 : 0;
 }

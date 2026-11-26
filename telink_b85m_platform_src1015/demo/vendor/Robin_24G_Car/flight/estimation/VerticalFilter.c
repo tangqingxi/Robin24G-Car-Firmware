@@ -6,6 +6,28 @@
 #define VF_KV_Q16 32768
 #define VF_LONG_GAP_TICKS (100u * 24000u)
 
+#ifndef FLIGHT_HOST_TEST
+extern unsigned long long mul32x32_64(unsigned int a, unsigned int b);
+#endif
+
+static long long mul_s32_s64(s32 a, s32 b)
+{
+#ifdef FLIGHT_HOST_TEST
+	// 主机直接用 64 位乘法，便于与板端结果对照。
+	return (long long)a * (long long)b;
+#else
+	unsigned long long p;
+	u32 ua = a < 0 ? (u32)(-a) : (u32)a;
+	u32 ub = b < 0 ? (u32)(-b) : (u32)b;
+
+	// TC32 的 mul32x32_64 返回 r0=低 32 位、r1=高 32 位，
+	// 避免调用现有 32 位 __muldi3 造成高 32 位丢失。
+	p = mul32x32_64(ua, ub);
+	if ((a < 0) != (b < 0)) return -(long long)p;
+	return (long long)p;
+#endif
+}
+
 static s32 div_round(long long num, s32 den, s32 *rem)
 {
 	unsigned long long u;
@@ -17,7 +39,6 @@ static s32 div_round(long long num, s32 den, s32 *rem)
 
 	num += *rem;
 	neg = num < 0;
-
 	// TC32 不提供 __divdi3，这里用 64 位移位长除法；商回写 Q16 状态。
 	u = neg ? (unsigned long long)(-num) : (unsigned long long)num;
 	d = (unsigned long long)den;
@@ -42,11 +63,11 @@ static void propagate(VerticalFilter *f, s32 az_q16, u32 dt_ticks)
 
 	dt_us = (dt_ticks + 12u) / 24u;
 	old_vz = f->vz_q16;
-	dv = div_round((long long)az_q16 * (s32)dt_us, 1000000,
+	dv = div_round(mul_s32_s64(az_q16, (s32)dt_us), 1000000,
 				   &f->vz_az_rem);
 	new_vz = old_vz + dv;
 	f->vz_q16 = new_vz;
-	dh = div_round((long long)(old_vz + new_vz) * (s32)dt_us, 2000000,
+	dh = div_round(mul_s32_s64(old_vz + new_vz, (s32)dt_us), 2000000,
 				   &f->h_az_rem);
 	f->h_q16 += dh;
 }
@@ -117,18 +138,26 @@ u8 VerticalFilter_Hb(VerticalFilter *f, s32 hb_q16, u32 seq, u32 tick)
 		return 0;
 	}
 	if (f->have_tick) {
-		dt_ticks = tick - f->last_tick;
-		if (dt_ticks > VF_LONG_GAP_TICKS) {
-			f->gap = 1;
-		} else if (dt_ticks && f->have_az) {
-			// 气压样本落在两个 AZ 之间：先推进到气压时刻。
-			propagate(f, f->last_az_q16, dt_ticks);
-			f->gap = 0;
+		if ((s32)(tick - f->last_tick) < 0) {
+			// 迟到 HB：不把时间戳倒退，也不重复积分；
+			// 直接在当前状态上修正，下一拍 AZ 仍从 last_tick 继续。
+			f->late_hb = 1;
+		} else {
+			dt_ticks = tick - f->last_tick;
+			if (dt_ticks > VF_LONG_GAP_TICKS) {
+				f->gap = 1;
+			} else if (dt_ticks && f->have_az) {
+				// 气压样本落在两个 AZ 之间：先推进到气压时刻。
+				propagate(f, f->last_az_q16, dt_ticks);
+				f->gap = 0;
+			}
+			f->last_tick = tick;
+			f->late_hb = 0;
 		}
 	} else {
 		f->have_tick = 1;
+		f->last_tick = tick;
 	}
-	f->last_tick = tick;
 	f->have_hb = 1;
 	f->last_hb_seq = seq;
 
