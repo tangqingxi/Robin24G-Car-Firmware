@@ -40,6 +40,7 @@ static void flight_vf_link_check(void)
 #include "VerticalAccel.h"
 #include "BaroAltitude.h"
 #include "UserUart.h"
+#include "VfLogFormat.h"
 
 // 回放选出的 1 Hz tau_s=2 s 增益。
 // T=0.125 s、tau_s=2 s 的 8 Hz 增益。
@@ -60,7 +61,7 @@ static s32 s_vf_prev_acc[3];
 static u8 s_vf_prev_ok;
 static u32 s_vf_ctrl_entry;
 static u32 s_vf_missed_start;
-static char s_vf_log_buf[96];
+static char s_vf_log_buf[160];
 typedef struct {
 	u8 pending;
 	u8 valid;
@@ -126,6 +127,7 @@ volatile struct __attribute__((aligned(4))) {
 	u32 vf_tx_ok;
 	u32 vf_queue_drop;
 	u32 vf_tx_fail;
+	u32 log_format_drop;
 } g_vf_diag;
 
 // 毫米/毫米每秒平方按 65536/1000 四舍五入成 Q16 SI。
@@ -168,51 +170,25 @@ static char *vf_log_put_s32(char *p, s32 v)
 
 static u8 vf_log_build(const VfLogSnap *s, const char *kind)
 {
-	char *p = s_vf_log_buf;
-	const char *k = kind;
-
-	while (*k) *p++ = *k++;
-	*p++ = ',';
-	p = vf_log_put_u32(p, s->tick); *p++ = ',';
-	p = vf_log_put_u32(p, s->seq); *p++ = ',';
-	p = vf_log_put_s32(p, s->hb_mm); *p++ = ',';
-	p = vf_log_put_s32(p, s->h_q16); *p++ = ',';
-	p = vf_log_put_s32(p, s->vz_q16); *p++ = ',';
-	p = vf_log_put_s32(p, s->az_q16); *p++ = ',';
-	p = vf_log_put_s32(p, s->bias_q16); *p++ = ',';
-	p = vf_log_put_u32(p, s->ready); *p++ = ',';
-	p = vf_log_put_u32(p, s->valid);
-	if (kind[0] == 'H') {
-		*p++ = ',';
-		p = vf_log_put_s32(p, s->raw_pressure); *p++ = ',';
-		p = vf_log_put_s32(p, s->comp_pressure); *p++ = ',';
-		p = vf_log_put_s32(p, s->raw_temp); *p++ = ',';
-		p = vf_log_put_u32(p, s->temp_tick); *p++ = ',';
-		p = vf_log_put_u32(p, s->not_ready); *p++ = ',';
-		p = vf_log_put_u32(p, s->read_fail); *p++ = ',';
-		p = vf_log_put_u32(p, s->defer_count);
-	} else {
-		p = vf_log_put_u32(p, 0); *p++ = ',';
-		p = vf_log_put_u32(p, 0); *p++ = ',';
-		p = vf_log_put_u32(p, 0); *p++ = ',';
-		p = vf_log_put_u32(p, 0); *p++ = ',';
-		p = vf_log_put_u32(p, 0); *p++ = ',';
-		p = vf_log_put_u32(p, 0); *p++ = ',';
-		p = vf_log_put_u32(p, 0);
-	}
-	*p++ = '\n';
-	return (u8)(p - s_vf_log_buf);
+	return VfLog_Format(s_vf_log_buf, sizeof(s_vf_log_buf), kind,
+						s->tick, s->seq, s->hb_mm, s->h_q16, s->vz_q16,
+						s->az_q16, s->bias_q16, s->ready, s->valid,
+						s->raw_pressure, s->comp_pressure, s->raw_temp,
+						s->temp_tick, s->not_ready, s->read_fail,
+						s->defer_count);
 }
 
 static void vf_log_header_once(void)
 {
-	char *p = s_vf_log_buf;
-	const char *h = "kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid,raw_p,comp_p,temp_raw,temp_tick,not_ready,read_fail,defer\n";
+	u8 n;
 
 	if (s_vf_log_header) return;
-	while (*h) *p++ = *h++;
-	if (UartTrySend((unsigned char *)s_vf_log_buf,
-					(unsigned char)(p - s_vf_log_buf))) {
+	n = VfLog_FormatHeader(s_vf_log_buf, sizeof(s_vf_log_buf));
+	if (!n) {
+		g_vf_diag.log_format_drop++;
+		return;
+	}
+	if (UartTrySend((unsigned char *)s_vf_log_buf, n)) {
 		s_vf_log_header = 1;
 	}
 }
@@ -239,6 +215,11 @@ static void vf_log_service(u32 now, u32 next_tick)
 		kind = "VF";
 	}
 	len = vf_log_build(s, kind);
+	if (!len) {
+		g_vf_diag.log_format_drop++;
+		s->pending = 0;
+		return;
+	}
 	if (UartTrySend((unsigned char *)s_vf_log_buf, len)) {
 		if (s == &s_vf_hb_snap) g_vf_diag.hb_tx_ok++;
 		else g_vf_diag.vf_tx_ok++;
@@ -374,6 +355,7 @@ static void flight_vf_diag_init(void)
 	g_vf_diag.vf_tx_ok = 0;
 	g_vf_diag.vf_queue_drop = 0;
 	g_vf_diag.vf_tx_fail = 0;
+	g_vf_diag.log_format_drop = 0;
 	s_vf_hb_snap.pending = 0;
 	s_vf_vf_snap.pending = 0;
 	s_vf_log_div = 0;

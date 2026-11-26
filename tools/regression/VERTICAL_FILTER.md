@@ -143,17 +143,17 @@ HB.tick >= last_tick：
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-32148 字节
-SHA256 61E4B8820E107CF205D4B825BEEBD651250C53389D55B8C859151A6637556C96
+32836 字节
+SHA256 889BF96CDA5CDF175337C37ADB6C1C7A168B2757DC850760C22E3716E1668E27
 烧录地址 0x4000
 ```
 
 BDT 读取：
 
 ```text
-Address: 0x841B48
-Length:  0x00000098
-mem 0x841B48 0x98
+Address: 0x841B88
+Length:  0x0000009C
+mem 0x841B88 0x9C
 ```
 
 字段：
@@ -292,7 +292,7 @@ HB 修正:   h_q16=1449, vz_q16=361
 
 镜像使用现有 `Euler_IsStill()` 判定：姿态就绪后连续静置约 5 s，累计有效 `VerticalAccel.az_mm_s2` 的 Q16 均值；期间检测到移动则清零重来。偏置建立后，实时滤波使用 `az - bias`，原始 AZ 和偏置同时留在诊断区。
 
-最终字段（`mem 0x841B48 0x98`）：
+最终字段（`mem 0x841B88 0x9C`）：
 
 ```text
 +0x00  magic = 0x56464447
@@ -337,7 +337,7 @@ avg_ms    = avg_ticks / 24000
 BDT：
 
 ```text
-mem 0x841B48 0x98
+mem 0x841B88 0x9C
 ```
 ## 高度漂移连续日志
 
@@ -385,10 +385,10 @@ BARO_ALT_ZERO_SAMPLES=64
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-32148 字节
-SHA256 61E4B8820E107CF205D4B825BEEBD651250C53389D55B8C859151A6637556C96
+32836 字节
+SHA256 889BF96CDA5CDF175337C37ADB6C1C7A168B2757DC850760C22E3716E1668E27
 0x4000
-mem 0x841B48 0x98
+mem 0x841B88 0x9C
 ```
 
 8 Hz 固定向量主机预期：

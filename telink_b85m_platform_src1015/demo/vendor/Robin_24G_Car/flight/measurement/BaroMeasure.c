@@ -64,6 +64,10 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 	if (!s_cal.valid) {
 		return 0;
 	}
+	// 普通等待不计入 defer；只有测量步骤已到期时才检查余量。
+	if (s_phase == BARO_WAIT && (s32)(now - s_next_poll) < 0) {
+		return 0;
+	}
 	if ((s32)(next_control_tick - now) < (s32)BARO_STEP_BUDGET_TICKS) {
 		s_defer_count++;
 		return 0;
