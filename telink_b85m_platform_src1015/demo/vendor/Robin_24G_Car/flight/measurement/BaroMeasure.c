@@ -29,6 +29,9 @@ static s32 s_pressure;
 static BaroMeasurePhase s_phase;
 static u8 s_have_temp;
 static u8 s_pressure_ready;
+static u32 s_defer_count;
+static u32 s_not_ready_count;
+static u32 s_read_fail_count;
 
 void BaroMeasure_Init(u32 now)
 {
@@ -36,6 +39,9 @@ void BaroMeasure_Init(u32 now)
 	s_sample.sequence = 0;
 	s_phase = BARO_WAIT;
 	s_have_temp = 0;
+	s_defer_count = 0;
+	s_not_ready_count = 0;
+	s_read_fail_count = 0;
 	if (LPC2623_CheckId()) {
 		return;
 	}
@@ -55,7 +61,11 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 	u8 ready;
 	s32 result;
 
-	if (!s_cal.valid || (s32)(next_control_tick - now) < (s32)BARO_STEP_BUDGET_TICKS) {
+	if (!s_cal.valid) {
+		return 0;
+	}
+	if ((s32)(next_control_tick - now) < (s32)BARO_STEP_BUDGET_TICKS) {
+		s_defer_count++;
 		return 0;
 	}
 
@@ -67,6 +77,9 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		s_next_poll = now + BARO_PERIOD_TICKS;
 		if (LPC2623_ReadReady(&ready) == 0) {
 			s_pressure_ready = (ready & LPC2623_PRESSURE_READY) != 0;
+			if (!s_pressure_ready) {
+				s_not_ready_count++;
+			}
 			if (ready & LPC2623_TEMP_READY) {
 				s_phase = BARO_READ_TEMP;
 			} else if (s_pressure_ready) {
@@ -78,6 +91,8 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 		if (LPC2623_ReadTempRaw(&s_temp) == 0) {
 			s_temp_tick = now;
 			s_have_temp = 1;
+		} else {
+			s_read_fail_count++;
 		}
 		s_phase = s_pressure_ready ? BARO_READ_PRESSURE : BARO_WAIT;
 		return 1;
@@ -86,6 +101,7 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 			s_pressure_tick = now;
 			s_phase = BARO_COMPENSATE;
 		} else {
+			s_read_fail_count++;
 			s_phase = BARO_WAIT;
 		}
 		return 1;
@@ -95,6 +111,9 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 			&& (u32)(now - s_pressure_tick) <= BARO_PERIOD_TICKS
 			&& BaroFixed_Compensate01Pa(s_pressure, s_temp, &s_cal, &result) == BARO_FIXED_OK) {
 			s_sample.pressure_01pa = result;
+			s_sample.raw_pressure = s_pressure;
+			s_sample.raw_temp = s_temp;
+			s_sample.temp_tick = s_temp_tick;
 			s_sample.tick = s_pressure_tick;
 			if (++s_sample.sequence == 0) s_sample.sequence = 1;
 		}
@@ -102,6 +121,10 @@ u8 BaroMeasure_Service(u32 now, u32 next_control_tick)
 	}
 	return 0;
 }
+
+u32 BaroMeasure_GetDeferCount(void) { return s_defer_count; }
+u32 BaroMeasure_GetNotReadyCount(void) { return s_not_ready_count; }
+u32 BaroMeasure_GetReadFailCount(void) { return s_read_fail_count; }
 
 u8 BaroMeasure_GetSample(u32 now, BaroMeasureSample *out)
 {

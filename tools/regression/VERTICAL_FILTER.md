@@ -143,17 +143,17 @@ HB.tick >= last_tick：
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-31524 字节
-SHA256 BEF2AB4272EE558C4094E307EC88E160500AF25EE31E9FB63018E5023C33811F
+32148 字节
+SHA256 61E4B8820E107CF205D4B825BEEBD651250C53389D55B8C859151A6637556C96
 烧录地址 0x4000
 ```
 
 BDT 读取：
 
 ```text
-Address: 0x841AF8
+Address: 0x841B48
 Length:  0x00000098
-mem 0x841AF8 0x98
+mem 0x841B48 0x98
 ```
 
 字段：
@@ -292,7 +292,7 @@ HB 修正:   h_q16=1449, vz_q16=361
 
 镜像使用现有 `Euler_IsStill()` 判定：姿态就绪后连续静置约 5 s，累计有效 `VerticalAccel.az_mm_s2` 的 Q16 均值；期间检测到移动则清零重来。偏置建立后，实时滤波使用 `az - bias`，原始 AZ 和偏置同时留在诊断区。
 
-最终字段（`mem 0x841AF8 0x98`）：
+最终字段（`mem 0x841B48 0x98`）：
 
 ```text
 +0x00  magic = 0x56464447
@@ -337,7 +337,7 @@ avg_ms    = avg_ticks / 24000
 BDT：
 
 ```text
-mem 0x841AF8 0x98
+mem 0x841B48 0x98
 ```
 ## 高度漂移连续日志
 
@@ -385,10 +385,10 @@ BARO_ALT_ZERO_SAMPLES=64
 
 ```text
 firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-31524 字节
-SHA256 BEF2AB4272EE558C4094E307EC88E160500AF25EE31E9FB63018E5023C33811F
+32148 字节
+SHA256 61E4B8820E107CF205D4B825BEEBD651250C53389D55B8C859151A6637556C96
 0x4000
-mem 0x841AF8 0x98
+mem 0x841B48 0x98
 ```
 
 8 Hz 固定向量主机预期：
@@ -421,3 +421,24 @@ python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --vf --port COM12 
 ```
 
 HBV 优先；VF 只保留最新快照。发送前检查整拍余量，余量不足时不格式化、不发送。整拍耗时覆盖气压、融合、日志和发送尝试。
+## 4 Hz 原始气压日志
+
+CSV/HBV 行现在保留：
+
+```text
+原始压力码、温补后压力、温度原始值、温度更新时间、
+HBV 原始 tick/序号、hb、h、vz、零偏和有效标志。
+```
+
+CSV 列：
+
+```text
+recv_s,recv_epoch,rel_s,kind,tick,seq,hb_m,h_m,vz_mps,az_mps2,
+bias_m,ready,valid,raw_pressure,comp_pressure,temp_raw,temp_tick,
+not_ready,read_fail,defer_count
+```
+
+- `not_ready`：气压未就绪累计；
+- `read_fail`：气压/温度读失败累计；
+- `defer_count`：控制拍余量不足延后累计；
+- 信息随每条 HBV 行写入，供冷机/预热对比。

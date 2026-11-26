@@ -5,12 +5,18 @@
 
 typedef struct __attribute__((aligned(4))) {
 	s32 pressure_01pa;
+	s32 raw_pressure;
+	s32 raw_temp;
 	u32 tick;
 	u32 sequence;
+	u32 temp_tick;
 } BaroMeasureSample;
 
 void BaroMeasure_Init(u32 now);
 u8 BaroMeasure_Service(u32 now, u32 next_control_tick);
 u8 BaroMeasure_GetSample(u32 now, BaroMeasureSample *out);
+u32 BaroMeasure_GetDeferCount(void);
+u32 BaroMeasure_GetNotReadyCount(void);
+u32 BaroMeasure_GetReadFailCount(void);
 
 #endif

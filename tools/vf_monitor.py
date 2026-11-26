@@ -9,7 +9,9 @@ import threading
 import time
 
 CSV_FIELDS = ["recv_s", "recv_epoch", "rel_s", "kind", "tick", "seq",
-              "hb_m", "h_m", "vz_mps", "az_mps2", "bias_m", "ready", "valid"]
+              "hb_m", "h_m", "vz_mps", "az_mps2", "bias_m", "ready", "valid",
+              "raw_pressure", "comp_pressure", "temp_raw", "temp_tick",
+              "not_ready", "read_fail", "defer_count"]
 
 
 def make_csv_path(explicit):
@@ -44,7 +46,7 @@ def parse_line(line):
     if not line or line.startswith("kind,"):
         return None
     parts = line.split(",")
-    if len(parts) != 10 or parts[0] not in ("HBV", "VF"):
+    if len(parts) != 17 or parts[0] not in ("HBV", "VF"):
         return None
     try:
         v = [int(x) for x in parts[1:]]
@@ -53,7 +55,11 @@ def parse_line(line):
     return {"kind": parts[0], "tick": v[0], "seq": v[1],
             "hb_m": v[2] / 1000.0, "h_m": v[3] / 65536.0,
             "vz_mps": v[4] / 65536.0, "az_mps2": v[5] / 65536.0,
-            "bias_m": v[6] / 65536.0, "ready": v[7], "valid": v[8]}
+            "bias_m": v[6] / 65536.0, "ready": v[7], "valid": v[8],
+            "raw_pressure": v[9], "comp_pressure": v[10],
+            "temp_raw": v[11], "temp_tick": v[12],
+            "not_ready": v[13], "read_fail": v[14],
+            "defer_count": v[15]}
 
 
 class VfWorker(threading.Thread):
@@ -133,9 +139,9 @@ class SimVfSource:
             vz = int((-0.02 + 0.01 * (t % 3)) * 65536)
             az = int(40 * 65536)
             if self.n % 20 == 0:
-                out.append(f"VF,{self.tick},0,0,{h},{vz},{az},0,1,1")
+                out.append(f"VF,{self.tick},0,0,{h},{vz},{az},0,1,1,0,0,0,0,0,0,0")
             if self.n % 200 == 0:
-                out.append(f"HBV,{self.tick},{self.n // 200},-200,{h},{vz},{az},0,1,1")
+                out.append(f"HBV,{self.tick},{self.n // 200},-200,{h},{vz},{az},0,1,1,1000,1000,100000,{self.tick},0,0,0")
             self.n += 1
         return ("\n".join(out) + "\n").encode("ascii")
 

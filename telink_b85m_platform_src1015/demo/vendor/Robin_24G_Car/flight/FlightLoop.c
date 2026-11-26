@@ -71,6 +71,13 @@ typedef struct {
 	s32 vz_q16;
 	s32 az_q16;
 	s32 bias_q16;
+	s32 raw_pressure;
+	s32 comp_pressure;
+	s32 raw_temp;
+	u32 temp_tick;
+	u32 not_ready;
+	u32 read_fail;
+	u32 defer_count;
 	u8 ready;
 } VfLogSnap;
 static VfLogSnap s_vf_hb_snap;
@@ -175,6 +182,24 @@ static u8 vf_log_build(const VfLogSnap *s, const char *kind)
 	p = vf_log_put_s32(p, s->bias_q16); *p++ = ',';
 	p = vf_log_put_u32(p, s->ready); *p++ = ',';
 	p = vf_log_put_u32(p, s->valid);
+	if (kind[0] == 'H') {
+		*p++ = ',';
+		p = vf_log_put_s32(p, s->raw_pressure); *p++ = ',';
+		p = vf_log_put_s32(p, s->comp_pressure); *p++ = ',';
+		p = vf_log_put_s32(p, s->raw_temp); *p++ = ',';
+		p = vf_log_put_u32(p, s->temp_tick); *p++ = ',';
+		p = vf_log_put_u32(p, s->not_ready); *p++ = ',';
+		p = vf_log_put_u32(p, s->read_fail); *p++ = ',';
+		p = vf_log_put_u32(p, s->defer_count);
+	} else {
+		p = vf_log_put_u32(p, 0); *p++ = ',';
+		p = vf_log_put_u32(p, 0); *p++ = ',';
+		p = vf_log_put_u32(p, 0); *p++ = ',';
+		p = vf_log_put_u32(p, 0); *p++ = ',';
+		p = vf_log_put_u32(p, 0); *p++ = ',';
+		p = vf_log_put_u32(p, 0); *p++ = ',';
+		p = vf_log_put_u32(p, 0);
+	}
 	*p++ = '\n';
 	return (u8)(p - s_vf_log_buf);
 }
@@ -182,7 +207,7 @@ static u8 vf_log_build(const VfLogSnap *s, const char *kind)
 static void vf_log_header_once(void)
 {
 	char *p = s_vf_log_buf;
-	const char *h = "kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid\n";
+	const char *h = "kind,tick,seq,hb_mm,h_q16,vz_q16,az_q16,bias_q16,ready,valid,raw_p,comp_p,temp_raw,temp_tick,not_ready,read_fail,defer\n";
 
 	if (s_vf_log_header) return;
 	while (*h) *p++ = *h++;
@@ -246,7 +271,8 @@ static void vf_log_queue(const char *kind, u32 tick, u32 seq, s32 hb_mm,
 	s->pending = 1;
 }
 
-static void vf_log_hb(s32 hb_q16, u32 seq, u32 tick)
+static void vf_log_hb(s32 hb_q16, u32 seq, u32 tick,
+					  const BaroMeasureSample *sample)
 {
 	if (s_vf_log_last_seq && seq > s_vf_log_last_seq + 1) {
 		g_vf_diag.log_hb_drop += seq - s_vf_log_last_seq - 1;
@@ -255,6 +281,13 @@ static void vf_log_hb(s32 hb_q16, u32 seq, u32 tick)
 	vf_log_queue("HBV", tick, seq, s_vf_alt.hb_mm,
 				 s_vf_run.h_q16, s_vf_run.vz_q16,
 				 g_vf_diag.az_used_q16, s_vf_hb_ready);
+	s_vf_hb_snap.raw_pressure = sample->raw_pressure;
+	s_vf_hb_snap.comp_pressure = sample->pressure_01pa;
+	s_vf_hb_snap.raw_temp = sample->raw_temp;
+	s_vf_hb_snap.temp_tick = sample->temp_tick;
+	s_vf_hb_snap.not_ready = BaroMeasure_GetNotReadyCount();
+	s_vf_hb_snap.read_fail = BaroMeasure_GetReadFailCount();
+	s_vf_hb_snap.defer_count = BaroMeasure_GetDeferCount();
 }
 
 static void vf_log_vf_10hz(u32 tick)
@@ -397,7 +430,8 @@ static void flight_vf_diag_az(s32 az_q16, u32 tick,
 	g_vf_diag.az_count++;
 }
 
-static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick)
+static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick,
+							  const BaroMeasureSample *sample)
 {
 	u32 t0;
 	u32 dt;
@@ -414,7 +448,7 @@ static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick)
 		g_vf_diag.live_vz_q16 = 0;
 		g_vf_diag.flags |= 1u;
 		g_vf_diag.hb_count++;
-		vf_log_hb(hb_q16, seq, tick);
+		vf_log_hb(hb_q16, seq, tick, sample);
 		return;
 	}
 	t0 = clock_time();
@@ -424,7 +458,7 @@ static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick)
 	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
 	g_vf_diag.live_vz_q16 = s_vf_run.vz_q16;
 	g_vf_diag.hb_count++;
-	vf_log_hb(hb_q16, seq, tick);
+	vf_log_hb(hb_q16, seq, tick, sample);
 }
 #endif
 
@@ -525,7 +559,7 @@ static void flight_baro_step(void)
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG && !C_AZ_HB_DIAG
 			if (BaroAltitude_Update(&s_vf_alt, &sample, now, 1)) {
 				flight_vf_diag_hb(flight_mm_to_q16(s_vf_alt.hb_mm),
-								  sample.sequence, sample.tick);
+								  sample.sequence, sample.tick, &sample);
 			}
 #endif
 #if C_AZ_HB_DIAG
