@@ -28,7 +28,9 @@ typedef struct {
 	s16 min[4];
 	s16 max[4];
 	u16 ring_head;
+	u16 ring_count;
 	u16 trigger_pos;
+	u16 ring_frozen;
 	u32 trigger_tick;
 	u32 valid_count;
 	u32 sat_count;
@@ -42,6 +44,6 @@ void AzSample_Control(u32 now, u8 armed, s32 fb, u16 base_pwm,
 					  u16 p0, u16 p1, u16 p2, u16 p3,
 					  const s32 acc_pre[3], const s32 acc_post[3],
 					  s32 raw_z, const s32 q[4],
-					  u8 att_ready, u8 imu_valid);
+					  u8 att_ready, u8 imu_valid, u8 still);
 
 #endif

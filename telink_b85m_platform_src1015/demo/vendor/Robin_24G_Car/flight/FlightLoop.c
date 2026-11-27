@@ -43,6 +43,8 @@ static s32 s_azs_pre[3];
 static s32 s_azs_post[3];
 static s32 s_azs_q[4];
 static u8 s_azs_valid;
+static s32 s_azs_prev[3];
+static u8 s_azs_prev_ok;
 #endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 #include "VerticalFilter.h"
@@ -785,6 +787,9 @@ void FlightLoop_Init(void)
 #if defined(C_VERTICAL_FILTER_LINK_CHECK) && C_VERTICAL_FILTER_LINK_CHECK
 	flight_vf_link_check();
 #endif
+#if C_AZ_SAMPLE_IMAGE
+	AzSample_Init();
+#endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 	flight_vf_diag_init();
 #endif
@@ -1041,6 +1046,25 @@ void FlightLoop_Process(void)
 #endif
 			if (att_updated) {
 				FlightSafety_NoteAttitude(&s_fl.safety);
+#if C_AZ_SAMPLE_IMAGE
+				{
+					u8 still;
+					s_azs_raw_z = imu.raw_acc[2];
+					for (int ai = 0; ai < 3; ai++) {
+						s_azs_pre[ai] = imu.acc_pre_lpf_mg[ai];
+						s_azs_post[ai] = imu.acc_mg[ai];
+					}
+					for (int ai = 0; ai < 4; ai++)
+						s_azs_q[ai] = AttitudeEstimate_GetState(&s_fl.attitude)->q[ai];
+					still = Euler_IsStill(imu.acc_mg, imu.gyro_q10,
+										  s_azs_prev, s_azs_prev_ok);
+					s_azs_prev[0] = imu.acc_mg[0];
+					s_azs_prev[1] = imu.acc_mg[1];
+					s_azs_prev[2] = imu.acc_mg[2];
+					s_azs_prev_ok = 1;
+					s_azs_valid = still ? 2u : 1u;
+				}
+#endif
 #ifdef FLIGHT_STARTUP_TEST
 				s_replay_att_updated = 1;
 #endif
@@ -1106,7 +1130,8 @@ void FlightLoop_Process(void)
 				AzSample_Control(now, s_fl.safety.armed, thr_cmd, (u16)base_pwm,
 								  LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty,
 								  s_azs_pre, s_azs_post, s_azs_raw_z,
-								  s_azs_q, 1, 1);
+								  s_azs_q, 1, 1,
+								  (s_azs_valid == 2u) ? 1u : 0u);
 				s_azs_valid = 0;
 			}
 #endif
