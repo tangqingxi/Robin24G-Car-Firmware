@@ -7,8 +7,8 @@ import statistics
 from pathlib import Path
 
 ROOT = Path(r"E:\泡沫纸飞机\code")
-IDLE = Path(r"E:\tmp\idle_ring.csv")
-MOTOR = Path(r"E:\tmp\motor_ring.csv")
+IDLE = ROOT / r"data\archive\az_sample_20261127\azs1_idle_base_060.bin"
+MOTOR = ROOT / r"data\archive\az_sample_20261127\azs1_motor_base_190.bin"
 SYNC = ROOT / r"data\logs\azhb_20261126_130906.csv"
 OUT = ROOT / r"data\archive\az_sample_20261127\replay_summary.csv"
 
@@ -36,8 +36,16 @@ def scheme_values(vals, name):
 
 
 def load_ring(path):
-    r = list(csv.DictReader(open(path, encoding="utf-8-sig")))
-    return [(int(x["tick"]), float(x["az_debias_mm_s2"])) for x in r]
+    import struct
+    b = path.read_bytes()
+    head, count = struct.unpack_from("<HH", b, 48)
+    out = []
+    # 环形缓冲从 0x44 开始，每条 12 字节；按时间顺序展开。
+    for k in range(count):
+        idx = (head - count + k) % 64
+        tick, raw, pre, post, az = struct.unpack_from("<Ihhhh", b, 0x44 + idx * 12)
+        out.append((tick, float(az)))
+    return out
 
 
 def short(rows, name):
