@@ -41,10 +41,10 @@ void AzDiag_Sample(const AzDiagSample *s)
 	AzDiagSeg *st;
 	u32 elapsed;
 
-	if (!s->bias_ready) return;
-	if (s->estop_seen && !s->armed && s->pwm == 0) seg = 2;
-	else if (!s->armed && !s->estop_seen) seg = 0;
-	else if (s->armed && s->pwm > 0) seg = 1;
+	if (!s->valid || !s->bias_ready) return;
+	if (s->estop_seen && !s->armed && s->pwm_max == 0) seg = 2;
+	else if (!s->armed && !s->estop_seen && s->pwm_max == 0) seg = 0;
+	else if (s->armed && s->pwm_max > 0) seg = 1;
 	else return;
 
 	if (s_done[seg]) return;
@@ -69,16 +69,16 @@ void AzDiag_Sample(const AzDiagSample *s)
 			st->min[j] = clamp16(x[j]);
 			st->max[j] = clamp16(x[j]);
 		}
-		st->pwm_min = s->pwm;
-		st->pwm_max = s->pwm;
+		st->pwm_min = s->pwm_min;
+		st->pwm_max = s->pwm_max;
 	} else {
 		for (j = 0; j < AZ_DIAG_CHANNELS; j++) {
 			s16 v = clamp16(x[j]);
 			if (v < st->min[j]) st->min[j] = v;
 			if (v > st->max[j]) st->max[j] = v;
 		}
-		if (s->pwm < st->pwm_min) st->pwm_min = s->pwm;
-		if (s->pwm > st->pwm_max) st->pwm_max = s->pwm;
+		if (s->pwm_min < st->pwm_min) st->pwm_min = s->pwm_min;
+		if (s->pwm_max > st->pwm_max) st->pwm_max = s->pwm_max;
 	}
 	for (j = 0; j < AZ_DIAG_CHANNELS; j++)
 		st->sum[j] += clamp16(x[j]);

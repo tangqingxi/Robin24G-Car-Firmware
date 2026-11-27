@@ -91,6 +91,7 @@ static s32 s_az_raw_z;
 static s32 s_az_pre_z;
 static s32 s_az_post_z;
 static s32 s_az_debias;
+static u8 s_az_valid_tick;
 static volatile struct __attribute__((aligned(4))) {
 	u32 magic;
 	u8 mode;
@@ -1061,22 +1062,6 @@ void FlightLoop_Process(void)
 						   s_fl.ratec.corr[0], s_fl.ratec.corr[1],
 						   s_fl.ratec.corr[2], &mix);
 			mixer_limited = mix.limited;
-#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
-			{
-				AzDiagSample ds;
-				ds.now = now;
-				ds.raw_z_lsb = s_az_raw_z;
-				ds.pre_lpf_z_mg = s_az_pre_z;
-				ds.post_lpf_z_mg = s_az_post_z;
-				ds.az_mm_s2 = s_vf_vaccel.az_mm_s2;
-				ds.az_debias_mm_s2 = s_az_debias;
-				ds.pwm = (u16)base_pwm;
-				ds.armed = s_fl.safety.armed;
-				ds.estop_seen = s_estop_seen;
-				ds.bias_ready = s_vf_bias_ready;
-				AzDiag_Sample(&ds);
-			}
-#endif
 			FlightSafety_Apply(&s_fl.safety, &mix);
 		}
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
@@ -1085,6 +1070,30 @@ void FlightLoop_Process(void)
 			&& !(LFmotDuty | LBmotDuty | RBmotDuty | RFmotDuty)) {
 			s_estop_seen = 1;
 			s_estop_pending = 0;
+		}
+		{
+			u16 pmin = LFmotDuty;
+			u16 pmax = LFmotDuty;
+			AzDiagSample ds;
+			if (LBmotDuty < pmin) pmin = LBmotDuty;
+			if (LBmotDuty > pmax) pmax = LBmotDuty;
+			if (RBmotDuty < pmin) pmin = RBmotDuty;
+			if (RBmotDuty > pmax) pmax = RBmotDuty;
+			if (RFmotDuty < pmin) pmin = RFmotDuty;
+			if (RFmotDuty > pmax) pmax = RFmotDuty;
+			ds.now = now;
+			ds.raw_z_lsb = s_az_raw_z;
+			ds.pre_lpf_z_mg = s_az_pre_z;
+			ds.post_lpf_z_mg = s_az_post_z;
+			ds.az_mm_s2 = s_vf_vaccel.az_mm_s2;
+			ds.az_debias_mm_s2 = s_az_debias;
+			ds.pwm_min = pmin;
+			ds.pwm_max = pmax;
+			ds.armed = s_fl.safety.armed;
+			ds.estop_seen = s_estop_seen;
+			ds.bias_ready = s_vf_bias_ready;
+			ds.valid = s_az_valid_tick;
+			AzDiag_Sample(&ds);
 		}
 		// PWM 写完立即取时，后续用无符号差计算入口到 PWM 完成耗时。
 		s_vf_pwm_end = clock_time();

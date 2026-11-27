@@ -31,10 +31,12 @@ typedef struct {
 	s32 post_lpf_z_mg;
 	s32 az_mm_s2;
 	s32 az_debias_mm_s2;
-	u16 pwm;
+	u16 pwm_min;
+	u16 pwm_max;
 	u8 armed;
 	u8 estop_seen;
 	u8 bias_ready;
+	u8 valid;
 } AzDiagSample;
 
 extern AzDiag g_az_diag;
