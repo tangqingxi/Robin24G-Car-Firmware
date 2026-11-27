@@ -72,3 +72,8 @@ SHA256 1A92D43B2C54A21F40B66C493D0409A54100F8B416F1376EE0C5832D65B681E9
 0x4000
 mem 0x841B54 0x9C
 ```
+## 油门映射说明
+
+日常交付只引用 `Robin_24G_Car_flight_control_baseline.bin`。历史油门映射候选只保留在 Git 记录中，不作为日常推荐镜像。
+
+后续标定要求见 [tools/regression/THROTTLE_CALIBRATION.md](../tools/regression/THROTTLE_CALIBRATION.md)。当前固件仍使用 `29215e9` 原映射。
