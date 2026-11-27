@@ -48,9 +48,11 @@ def apply_scheme(events, name, bias):
                     w = max(0.15, w * 0.7)
                 else:
                     w = min(1.0, w * 1.05)
-            q = round(used * 1000)
+            # 写入 C 前按 Q16 m/s² 量化，CSV 保留同一整数。
+            q = round(used * 65536)
             e["value"] = q
-            e["used"] = q / 1000.0
+            e["az_q16"] = q
+            e["used"] = q / 65536
             e["weight"] = ww
         out.append(e)
     return out
@@ -90,7 +92,8 @@ def run_scheme(exe, h0, events, name, bias, kh, kv):
         r = by.get((e["tick"], e["kind"], e["seq"]))
         if r:
             out.append({"scheme": name, "t": e["rel_s"], "kind": e["kind"],
-                        "seq": e["seq"], "az_used": e.get("used", ""),
+                        "seq": e["seq"], "az_q16": e.get("az_q16", ""),
+                        "az_used_mps2": e.get("used", ""),
                         "weight": e.get("weight", ""),
                         "h": int(r["hA_q16"]) / Q16,
                         "vz": int(r["vzA_q16"]) / Q16})
@@ -118,6 +121,22 @@ def short_stats(exe, path, name, bias, kh, kv):
     return v[-1], max(abs(x) for x in v)
 
 
+
+def dimension_test(exe):
+    # 通过实际 Python→C 入口验证 Q16 量纲。
+    ev = []
+    for i in range(200):
+        ev.append({"tick": i * 120000, "kind": "AZ", "seq": i, "valid": 1,
+                   "value": round(1000.0 * 65536 / 1000)})
+    rows = run_c(exe, 0, ev, 32768, 32768)
+    vz = int(rows[-1]["vzA_q16"]) / Q16
+    qneg = round(-17.0 * 65536 / 1000)
+    ok = abs(vz - 1.0) < 0.02 and qneg == -1114
+    print("DIM %s: +1m/s2 1s -> vz=%.4f, -17mm/s2 -> q16=%d" %
+          ("PASS" if ok else "FAIL", vz, qneg))
+    if not ok:
+        raise SystemExit(1)
+
 def main():
     events = base.load_events(SYNC)
     az = [e for e in events if e["kind"] == "AZ" and e["valid"]
@@ -132,13 +151,15 @@ def main():
     kh, kv = gains_for_tau(2.0, period)
     exe = Path(tempfile.mkdtemp(prefix="vf3_")) / "vf.exe"
     base.compile_cli(exe)
+    dimension_test(exe)
 
     all_rows = []
     for name in ("raw", "median", "adaptive"):
         all_rows.extend(run_scheme(exe, h0, events, name, bias, kh, kv))
     with open(OUT, "w", newline="", encoding="utf-8-sig") as f:
         wr = csv.DictWriter(f, fieldnames=["scheme", "t", "kind", "seq",
-                                           "az_used", "weight", "h", "vz"])
+                                           "az_q16", "az_used_mps2",
+                                           "weight", "h", "vz"])
         wr.writeheader()
         wr.writerows(all_rows)
 
@@ -157,9 +178,9 @@ def main():
             print("  %-7s vz_mean=%.4f vz_sd=%.4f h=%.3f" %
                   (label, m, sd, sum(hs) / len(hs)))
         print("  short idle: endDv=%.3f maxDv=%.3f" %
-              short_stats(exe, IDLE, name, bias, kh, kv))
+              short_stats(exe, IDLE, name, 0.0, kh, kv))
         print("  short motor:endDv=%.3f maxDv=%.3f" %
-              short_stats(exe, MOTOR, name, bias, kh, kv))
+              short_stats(exe, MOTOR, name, 0.0, kh, kv))
     print("csv=", OUT)
 
 
