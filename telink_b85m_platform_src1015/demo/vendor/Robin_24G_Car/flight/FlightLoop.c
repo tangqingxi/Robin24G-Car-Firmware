@@ -38,6 +38,9 @@ static void flight_vf_link_check(void)
 #if C_STATE_STATS
 #include "StateStats.h"
 #endif
+#if C_K3_DIAG
+#include "K3Diag.h"
+#endif
 #if C_AZ_SAMPLE_IMAGE
 #include "AzSample.h"
 #include "UserPwm.h"
@@ -420,7 +423,7 @@ static void flight_vf_diag_init(void)
 	s_vf_prev_acc[2] = 0;
 	s_vf_missed_start = 0;
 	AltHold_Init(&s_alt_hold);
-#if !C_STATE_STATS
+#if !C_STATE_STATS && !C_K3_DIAG
 	AzDiag_Init();
 #endif
 	s_estop_seen = 0;
@@ -1097,7 +1100,20 @@ void FlightLoop_Process(void)
 								 AttitudeEstimate_IsReady(&s_fl.attitude),
 								 alt_ok, h_q16, vz_q16, s_fl.rc.cmd[0]);
 		s_alt_hold_key_press = 0;
+#if C_K3_DIAG
+		// 诊断版只记录 K3 请求，电机实际沿用手动油门。
+		thr_cmd = s_fl.rc.cmd[0];
+		K3Diag_Update(now, &s_alt_hold, s_alt_hold.trim,
+					  s_alt_hold.base_throttle, out, s_fl.rc.cmd[0],
+					  (u16)MotorMixer_Thrust(s_alt_hold.base_throttle),
+					  (u16)MotorMixer_Thrust(out),
+					  (u16)MotorMixer_Thrust(s_fl.rc.cmd[0]),
+					  (s_alt_hold.last_h_q16 * 1000) / 65536,
+					  (s_alt_hold.last_vz_q16 * 1000) / 65536,
+					  alt_ok, s_fl.safety.armed);
+#else
 		thr_cmd = out;
+#endif
 		g_alt_hold_diag.mode = s_alt_hold.mode;
 		g_alt_hold_diag.exit_reason = s_alt_hold.exit_reason;
 		g_alt_hold_diag.reject_reason = s_alt_hold.reject_reason;
@@ -1188,7 +1204,7 @@ void FlightLoop_Process(void)
 			ds.estop_seen = s_estop_seen;
 			ds.bias_ready = s_vf_bias_ready;
 			ds.valid = s_az_valid_tick;
-#if !C_STATE_STATS
+#if !C_STATE_STATS && !C_K3_DIAG
 			AzDiag_Sample(&ds);
 #endif
 		}

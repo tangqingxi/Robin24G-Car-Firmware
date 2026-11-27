@@ -27,6 +27,9 @@
 #endif
 #endif
 
+#ifndef C_K3_DIAG
+#define C_K3_DIAG 0
+#endif
 #ifndef C_STATE_STATS
 #define C_STATE_STATS 0
 #endif
