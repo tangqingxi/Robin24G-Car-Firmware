@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""三种 AZ 方案回放汇总：冻结尖峰、静置假垂速、HB 高度对照。"""
+import csv
+import math
+import statistics
+from pathlib import Path
+
+ROOT = Path(r"E:\泡沫纸飞机\code")
+IDLE = Path(r"E:\tmp\idle_ring.csv")
+MOTOR = Path(r"E:\tmp\motor_ring.csv")
+SYNC = ROOT / r"data\logs\azhb_20261126_130906.csv"
+OUT = ROOT / r"data\archive\az_sample_20261127\replay_summary.csv"
+
+
+def median3(v):
+    return sorted(v[-3:])[1] if len(v) >= 3 else v[-1]
+
+
+def scheme_values(vals, name):
+    out, w = [], 1.0
+    for v in vals:
+        med = median3(vals[:len(out) + 1])
+        if name == "raw":
+            x = v
+        elif name == "median":
+            x = med
+        else:
+            x = med * w
+            if abs(v - med) > 1200.0:
+                w = max(0.15, w * 0.7)
+            else:
+                w = min(1.0, w * 1.05)
+        out.append(x)
+    return out
+
+
+def load_ring(path):
+    r = list(csv.DictReader(open(path, encoding="utf-8-sig")))
+    return [(int(x["tick"]), float(x["az_debias_mm_s2"])) for x in r]
+
+
+def short(rows, name):
+    vals = scheme_values([x[1] for x in rows], name)
+    v = 0.0
+    for i in range(1, len(rows)):
+        v += vals[i] * (rows[i][0] - rows[i - 1][0]) / 24000000.0
+    return max(abs(x) for x in vals), abs(v) / 1000.0
+
+
+def main():
+    result = []
+    for label, path in (("idle", IDLE), ("motor", MOTOR)):
+        rows = load_ring(path)
+        for name in ("raw", "median", "adaptive"):
+            peak_az, peak_dv = short(rows, name)
+            result.append([label, name, round(peak_az), round(peak_dv, 3)])
+    sync = list(csv.DictReader(open(SYNC, encoding="utf-8-sig")))
+    az = [(float(x["rel_s"]), float(x["value"]))
+          for x in sync if x["kind"] == "AZ"]
+    hb = [(float(x["rel_s"]), float(x["value"]) / 1000.0)
+          for x in sync if x["kind"] == "HB" and x["valid"] == "1"]
+    for name in ("raw", "median", "adaptive"):
+        vals = scheme_values([x[1] for x in az], name)
+        seg = [v for t, v in zip([x[0] for x in az], vals) if 46 <= t <= 53]
+        v = 0.0
+        prev = 46.0
+        for t, x in zip([x[0] for x in az], vals):
+            if 46 <= t <= 53:
+                v += x * (t - prev)
+                prev = t
+        result.append(["static", name, round(statistics.mean(seg), 1),
+                       round(statistics.pstdev(seg), 1), round(v / 1000.0, 3)])
+    def hbm(a, b):
+        x = [v for t, v in hb if a <= t <= b]
+        return statistics.mean(x)
+    g = hbm(46, 53)
+    result.append(["hb", "table_delta", round(hbm(57, 68) - g, 3)])
+    result.append(["hb", "return_delta", round(hbm(75, 90) - g, 3)])
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with open(OUT, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["set", "scheme", "value1", "value2", "value3"])
+        w.writerows(result)
+    for r in result:
+        print(r)
+    print("csv=", OUT)
+
+
+if __name__ == "__main__":
+    main()
