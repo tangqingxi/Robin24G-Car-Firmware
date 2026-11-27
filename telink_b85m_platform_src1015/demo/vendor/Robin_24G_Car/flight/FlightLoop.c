@@ -1139,6 +1139,7 @@ void FlightLoop_Process(void)
 							  (s_vf_run.h_q16 * 1000) / 65536,
 							  (s_vf_run.vz_q16 * 1000) / 65536,
 							  s_vf_alt.sample_sequence,
+							  s_vf_alt.hb_mm, g_vf_diag.az_used_q16,
 							  g_vf_diag.full_max_ticks,
 							  g_vf_diag.remain_min_ticks,
 							  g_vf_diag.missed_ticks,

@@ -6,7 +6,7 @@ static void step(u8 armed, u16 base, u16 pwm, u8 ready, u32 hb)
 {
 	t += 120000u;
 	StateStats_Update(t, armed, base, pwm, pwm, pwm, pwm,
-					  0, 0, hb, 1000, 2000, 0, ready);
+					  0, 0, hb, 0, 0, 1000, 2000, 0, ready);
 }
 
 int main(void)

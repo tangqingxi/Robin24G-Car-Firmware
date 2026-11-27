@@ -39,6 +39,7 @@ void StateStats_Init(void)
 void StateStats_Update(u32 now, u8 armed, u16 base_pwm,
 					   u16 p0, u16 p1, u16 p2, u16 p3,
 					   s32 h_mm, s32 vz_mm_s, u32 hb_seq,
+					   s32 hb_mm, s32 az_q16,
 					   u32 max_ticks, u32 remain_min_ticks,
 					   u32 missed_ticks, u8 ready)
 {
@@ -101,6 +102,13 @@ void StateStats_Update(u32 now, u8 armed, u16 base_pwm,
 		s->vz_sum_mm_s = 0;
 		s->vz_min_mm_s = 0;
 		s->vz_max_mm_s = 0;
+		s->hb_start_mm = hb_mm;
+		s->hb_end_mm = hb_mm;
+		s->hb_min_mm = hb_mm;
+		s->hb_max_mm = hb_mm;
+		s->az_sum_mm_s = 0;
+		s->az_min_mm_s = 0;
+		s->az_max_mm_s = 0;
 		s_last_hb[slot] = hb_seq;
 	}
 	s->base_min = minu(s->base_min, base_pwm);
@@ -116,6 +124,20 @@ void StateStats_Update(u32 now, u8 armed, u16 base_pwm,
 		if (vz_mm_s < s->vz_min_mm_s) s->vz_min_mm_s = (s16)vz_mm_s;
 		if (vz_mm_s > s->vz_max_mm_s) s->vz_max_mm_s = (s16)vz_mm_s;
 	}
+	{
+		s32 az_mm_s = (az_q16 * 1000) / 65536;
+		s->az_sum_mm_s += az_mm_s;
+		if (s->n == 0) {
+			s->az_min_mm_s = (s16)az_mm_s;
+			s->az_max_mm_s = (s16)az_mm_s;
+		} else {
+			if (az_mm_s < s->az_min_mm_s) s->az_min_mm_s = (s16)az_mm_s;
+			if (az_mm_s > s->az_max_mm_s) s->az_max_mm_s = (s16)az_mm_s;
+		}
+	}
+	s->hb_end_mm = hb_mm;
+	if (hb_mm < s->hb_min_mm) s->hb_min_mm = hb_mm;
+	if (hb_mm > s->hb_max_mm) s->hb_max_mm = hb_mm;
 	if (hb_seq != s_last_hb[slot]) {
 		s_last_hb[slot] = hb_seq;
 		s->hb_count++;
