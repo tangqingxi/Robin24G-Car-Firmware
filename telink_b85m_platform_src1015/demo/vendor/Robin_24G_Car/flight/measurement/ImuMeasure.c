@@ -71,6 +71,7 @@ u8 ImuMeasure_Update(ImuMeasure *m, ImuSample *out)
 		m->last_tick = tick;
 	}
 
+	for (i = 0; i < 3; i++) out->acc_pre_lpf_mg[i] = acc_mg[i];
 	if (!m->lpf_ok) {
 		m->lpf[0] = acc_mg[0];
 		m->lpf[1] = acc_mg[1];

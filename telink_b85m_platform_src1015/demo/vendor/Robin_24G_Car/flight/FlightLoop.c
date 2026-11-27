@@ -87,6 +87,10 @@ static AltHold s_alt_hold;
 static u8 s_alt_hold_key_press;
 static u8 s_estop_seen;
 static u8 s_estop_pending;
+static s32 s_az_raw_z;
+static s32 s_az_pre_z;
+static s32 s_az_post_z;
+static s32 s_az_debias;
 static volatile struct __attribute__((aligned(4))) {
 	u32 magic;
 	u8 mode;
@@ -963,17 +967,12 @@ void FlightLoop_Process(void)
 				&& VerticalAccel_Update(&s_vf_vaccel,
 					AttitudeEstimate_GetState(&s_fl.attitude),
 					imu.acc_mg, imu.tick, imu.tick, 1, 1)) {
-				{
-					s32 debias = s_vf_vaccel.az_mm_s2;
-					if (s_vf_bias_ready)
-						debias -= (s_vf_bias_q16 * 1000) / 65536;
-					AzDiag_Sample(now, s_fl.safety.armed, s_estop_seen,
-								  s_vf_bias_ready, s_fl.rc.cmd[0],
-								  (LFmotDuty | LBmotDuty | RBmotDuty | RFmotDuty) ? 1u : 0u,
-								  imu.acc_mg,
-								  AttitudeEstimate_GetState(&s_fl.attitude)->q,
-								  s_vf_vaccel.az_mm_s2, debias);
-				}
+				s_az_raw_z = imu.raw_acc[2];
+				s_az_pre_z = imu.acc_pre_lpf_mg[2];
+				s_az_post_z = imu.acc_mg[2];
+				s_az_debias = s_vf_vaccel.az_mm_s2;
+				if (s_vf_bias_ready)
+					s_az_debias -= (s_vf_bias_q16 * 1000) / 65536;
 				flight_vf_diag_az(flight_mm_to_q16(s_vf_vaccel.az_mm_s2),
 								   imu.tick, imu.acc_mg, imu.gyro_q10,
 								   imu.dt_ticks);
@@ -1056,11 +1055,30 @@ void FlightLoop_Process(void)
 	{
 		MotorMixerOutput mix;
 
-		MotorMixer_Mix(MotorMixer_Thrust(thr_cmd),
-					   s_fl.ratec.corr[0], s_fl.ratec.corr[1],
-					   s_fl.ratec.corr[2], &mix);
-		mixer_limited = mix.limited;
-		FlightSafety_Apply(&s_fl.safety, &mix);
+		{
+			int base_pwm = MotorMixer_Thrust(thr_cmd);
+			MotorMixer_Mix(base_pwm,
+						   s_fl.ratec.corr[0], s_fl.ratec.corr[1],
+						   s_fl.ratec.corr[2], &mix);
+			mixer_limited = mix.limited;
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+			{
+				AzDiagSample ds;
+				ds.now = now;
+				ds.raw_z_lsb = s_az_raw_z;
+				ds.pre_lpf_z_mg = s_az_pre_z;
+				ds.post_lpf_z_mg = s_az_post_z;
+				ds.az_mm_s2 = s_vf_vaccel.az_mm_s2;
+				ds.az_debias_mm_s2 = s_az_debias;
+				ds.pwm = (u16)base_pwm;
+				ds.armed = s_fl.safety.armed;
+				ds.estop_seen = s_estop_seen;
+				ds.bias_ready = s_vf_bias_ready;
+				AzDiag_Sample(&ds);
+			}
+#endif
+			FlightSafety_Apply(&s_fl.safety, &mix);
+		}
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 		// 急停后确认四路 PWM 已清零，才允许第 2 段开始累计。
 		if (s_estop_pending && !s_fl.safety.armed

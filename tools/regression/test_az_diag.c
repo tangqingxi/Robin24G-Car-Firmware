@@ -3,31 +3,31 @@
 
 int main(void)
 {
-	s32 acc[3] = {10, -20, 1000};
-	s32 q[4] = {32767, 0, 0, 0};
+	AzDiagSample s;
 	u32 t = 0;
 
 	AzDiag_Init();
-	for (int i = 0; i < 10; i++) {
-		AzDiag_Sample(t, 0, 0, 1, 0, 0, acc, q, 5, 3);
-		t += 120000u;
+	s.now = 0; s.raw_z_lsb = 10; s.pre_lpf_z_mg = 1000;
+	s.post_lpf_z_mg = 1050; s.az_mm_s2 = 50; s.az_debias_mm_s2 = 20;
+	s.pwm = 0; s.armed = 0; s.estop_seen = 0; s.bias_ready = 1;
+	for (int i = 0; i < 1200; i++) {
+		s.now = t; AzDiag_Sample(&s); t += 240000u;
 	}
-	if (!g_az_diag.seg[0].n) return 1;
-	for (int i = 0; i < 10; i++) {
-		AzDiag_Sample(t, 1, 0, 1, 100, 1, acc, q, 5, 3);
-		t += 120000u;
+	if (g_az_diag.seg[0].n == 0) return 1;
+	s.armed = 1; s.pwm = 100;
+	for (int i = 0; i < 1500; i++) {
+		s.now = t; AzDiag_Sample(&s); t += 240000u;
 	}
-	if (!g_az_diag.seg[1].n) return 1;
-	for (int i = 0; i < 10; i++) {
-		AzDiag_Sample(t, 0, 1, 1, 0, 0, acc, q, 5, 3);
-		t += 120000u;
+	if (g_az_diag.seg[1].n == 0) return 1;
+	if (g_az_diag.seg[1].pwm_min != 100
+		|| g_az_diag.seg[1].pwm_max != 100) return 1;
+	s.armed = 0; s.estop_seen = 1; s.pwm = 0;
+	for (int i = 0; i < 1500; i++) {
+		s.now = t; AzDiag_Sample(&s); t += 240000u;
 	}
-	if (!g_az_diag.seg[2].n) return 1;
-	if (g_az_diag.seg[0].n != 10 || g_az_diag.seg[1].n != 10
-		|| g_az_diag.seg[2].n != 10) return 1;
-	if (g_az_diag.seg[0].sum[2] != 10000
-		|| g_az_diag.seg[0].min[2] != 1000
-		|| g_az_diag.seg[0].max[2] != 1000) return 1;
-	printf("PASS az diag: locked/low/estop segments, sums/min/max\n");
+	if (g_az_diag.seg[2].n == 0) return 1;
+	if (g_az_diag.seg[2].min[3] != 20
+		|| g_az_diag.seg[2].max[3] != 20) return 1;
+	printf("PASS az 4ch: segments, wait, pwm range, min/max\n");
 	return 0;
 }

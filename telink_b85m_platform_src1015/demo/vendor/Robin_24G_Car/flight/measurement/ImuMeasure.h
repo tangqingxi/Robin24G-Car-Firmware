@@ -6,6 +6,7 @@
 // 一次有效六轴读数的结果；加速度单位 mg，陀螺 Q10 rad/s。
 typedef struct __attribute__((aligned(4))) {
 	s32 acc_mg[3];
+	s32 acc_pre_lpf_mg[3];
 	s32 gyro_q10[3];
 	u32 tick;
 	u32 dt_ticks;
