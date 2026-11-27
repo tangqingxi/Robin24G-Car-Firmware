@@ -896,6 +896,7 @@ void FlightLoop_Process(void)
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 	s_vf_entry_late = (u32)(now - planned);
 	s_vf_tick_flags = 0;
+	s_az_valid_tick = 0;
 	s_vf_baro_ticks = 0;
 	s_vf_filter_ticks = 0;
 	s_vf_hb_ticks = 0;
@@ -968,6 +969,7 @@ void FlightLoop_Process(void)
 				&& VerticalAccel_Update(&s_vf_vaccel,
 					AttitudeEstimate_GetState(&s_fl.attitude),
 					imu.acc_mg, imu.tick, imu.tick, 1, 1)) {
+				s_az_valid_tick = 1;
 				s_az_raw_z = imu.raw_acc[2];
 				s_az_pre_z = imu.acc_pre_lpf_mg[2];
 				s_az_post_z = imu.acc_mg[2];
