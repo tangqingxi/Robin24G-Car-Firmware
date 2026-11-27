@@ -39,6 +39,9 @@ static void flight_vf_link_check(void)
 #include "StateStats.h"
 #endif
 #if C_K3_DIAG
+#include "K3Baro.h"
+#endif
+#if C_K3_DIAG
 #include "K3Diag.h"
 #endif
 #if C_AZ_SAMPLE_IMAGE
@@ -675,6 +678,9 @@ static void flight_baro_step(void)
 		if (BaroAltitude_Update(&s_vf_alt, &sample, now, 1)) {
 			flight_vf_diag_hb(flight_mm_to_q16(s_vf_alt.hb_mm),
 							  sample.sequence, sample.tick, &sample);
+#if C_K3_DIAG
+			K3Baro_Add(s_vf_alt.hb_mm, sample.tick, sample.sequence);
+#endif
 		}
 #endif
 	}
@@ -859,6 +865,10 @@ void FlightLoop_Init(void)
 #endif
 	now = clock_time();
 	s_fl.next_tick = now + FLIGHT_PERIOD_TICKS;
+#if C_K3_DIAG
+	K3Diag_Init();
+	K3Baro_Init();
+#endif
 	s_fl.inited = 1;
 }
 
@@ -1088,13 +1098,21 @@ void FlightLoop_Process(void)
 	thr_cmd = s_fl.rc.cmd[0];
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 	{
-		s32 h_q16 = s_vf_run.h_q16;
-		s32 vz_q16 = s_vf_run.vz_q16;
+		s32 h_q16;
+		s32 vz_q16;
+		u8 alt_ok;
+#if C_K3_DIAG
+		// 诊断版 K3 使用独立气压估计，不经过 AZ 融合。
+		K3Baro_Get(now, &h_q16, &vz_q16, &alt_ok);
+#else
 		u32 hb_age = (u32)(now - s_vf_alt.sample_tick);
+		h_q16 = s_vf_run.h_q16;
+		vz_q16 = s_vf_run.vz_q16;
 		// AZ 零偏、融合状态和最后一次有效 HB 都有效，且 HB 未超龄。
-		u8 alt_ok = (s_vf_bias_ready && s_vf_run.valid
+		alt_ok = (s_vf_bias_ready && s_vf_run.valid
 			&& s_vf_hb_ready
 			&& hb_age <= 2500u * FLIGHT_TICKS_PER_MS) ? 1u : 0u;
+#endif
 		s32 out = AltHold_Update(&s_alt_hold, s_alt_hold_key_press,
 								 s_fl.safety.armed,
 								 AttitudeEstimate_IsReady(&s_fl.attitude),
@@ -1107,7 +1125,6 @@ void FlightLoop_Process(void)
 					  s_alt_hold.base_throttle, out, s_fl.rc.cmd[0],
 					  (u16)MotorMixer_Thrust(s_alt_hold.base_throttle),
 					  (u16)MotorMixer_Thrust(out),
-					  (u16)MotorMixer_Thrust(s_fl.rc.cmd[0]),
 					  (s_alt_hold.last_h_q16 * 1000) / 65536,
 					  (s_alt_hold.last_vz_q16 * 1000) / 65536,
 					  alt_ok, s_fl.safety.armed);
@@ -1149,6 +1166,10 @@ void FlightLoop_Process(void)
 						   s_fl.ratec.corr[2], &mix);
 			mixer_limited = mix.limited;
 			FlightSafety_Apply(&s_fl.safety, &mix);
+#if C_K3_DIAG
+			// 只有安全层写完后，四路实际 PWM 才是最终电机输出。
+			K3Diag_Actual(LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty);
+#endif
 #if C_STATE_STATS
 			StateStats_Update(now, s_fl.safety.armed, (u16)base_pwm,
 							  LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty,

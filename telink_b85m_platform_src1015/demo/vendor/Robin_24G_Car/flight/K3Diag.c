@@ -18,7 +18,7 @@ void K3Diag_Init(void)
 	g_k3_diag.out_thr = 0;
 	g_k3_diag.base_pwm = 0;
 	g_k3_diag.req_pwm = 0;
-	g_k3_diag.actual_pwm = 0;
+	for (int i = 0; i < 4; i++) g_k3_diag.actual_pwm[i] = 0;
 	g_k3_diag.h_mm = 0;
 	g_k3_diag.vz_mm_s = 0;
 	g_k3_diag.n = 0;
@@ -30,9 +30,17 @@ void K3Diag_Init(void)
 	s_div = 0;
 }
 
+void K3Diag_Actual(u16 p0, u16 p1, u16 p2, u16 p3)
+{
+	g_k3_diag.actual_pwm[0] = p0;
+	g_k3_diag.actual_pwm[1] = p1;
+	g_k3_diag.actual_pwm[2] = p2;
+	g_k3_diag.actual_pwm[3] = p3;
+}
+
 void K3Diag_Update(u32 now, const AltHold *a,
 				   s32 trim, s32 base_thr, s32 req_thr, s32 out_thr,
-				   u16 base_pwm, u16 req_pwm, u16 actual_pwm,
+				   u16 base_pwm, u16 req_pwm,
 				   s32 h_mm, s32 vz_mm_s, u8 alt_valid, u8 armed)
 {
 	g_k3_diag.mode = a->mode;
@@ -45,7 +53,6 @@ void K3Diag_Update(u32 now, const AltHold *a,
 	g_k3_diag.out_thr = out_thr;
 	g_k3_diag.base_pwm = base_pwm;
 	g_k3_diag.req_pwm = req_pwm;
-	g_k3_diag.actual_pwm = actual_pwm;
 	g_k3_diag.h_mm = (s16)h_mm;
 	g_k3_diag.vz_mm_s = (s16)vz_mm_s;
 	g_k3_diag.enter_count = a->enter_count;

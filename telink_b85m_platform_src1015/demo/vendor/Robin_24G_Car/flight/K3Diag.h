@@ -4,7 +4,7 @@
 #include <types.h>
 #include "AltHold.h"
 
-#define K3_DIAG_RING 16u
+#define K3_DIAG_RING 8u
 
 typedef struct {
 	u32 tick;
@@ -26,7 +26,7 @@ typedef struct {
 	s32 out_thr;
 	u16 base_pwm;
 	u16 req_pwm;
-	u16 actual_pwm;
+	u16 actual_pwm[4];
 	s16 h_mm;
 	s16 vz_mm_s;
 	u32 n;
@@ -41,9 +41,10 @@ typedef struct {
 extern K3Diag g_k3_diag;
 
 void K3Diag_Init(void);
+void K3Diag_Actual(u16 p0, u16 p1, u16 p2, u16 p3);
 void K3Diag_Update(u32 now, const AltHold *alt_hold,
 				   s32 trim, s32 base_thr, s32 req_thr, s32 out_thr,
-				   u16 base_pwm, u16 req_pwm, u16 actual_pwm,
+				   u16 base_pwm, u16 req_pwm,
 				   s32 h_mm, s32 vz_mm_s, u8 alt_valid, u8 armed);
 
 #endif
