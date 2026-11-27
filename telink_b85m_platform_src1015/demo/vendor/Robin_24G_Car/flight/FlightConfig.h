@@ -27,6 +27,9 @@
 #endif
 #endif
 
+#ifndef C_AZ_SAMPLE_IMAGE
+#define C_AZ_SAMPLE_IMAGE 0
+#endif
 #ifndef C_FLIGHT_BARO_EN
 #define C_FLIGHT_BARO_EN 0
 #endif

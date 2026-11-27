@@ -35,6 +35,15 @@ static void flight_vf_link_check(void)
 }
 #endif
 
+#if C_AZ_SAMPLE_IMAGE
+#include "AzSample.h"
+#include "UserPwm.h"
+static s32 s_azs_raw_z;
+static s32 s_azs_pre[3];
+static s32 s_azs_post[3];
+static s32 s_azs_q[4];
+static u8 s_azs_valid;
+#endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 #include "VerticalFilter.h"
 #include "VerticalAccel.h"
@@ -44,9 +53,15 @@ static void flight_vf_link_check(void)
 #include "PwmTicks.h"
 #include "VfLogPolicy.h"
 #include "AltHold.h"
+#if C_AZ_SAMPLE_IMAGE
+#include "AzSample.h"
+#endif
 #include "AzDiag.h"
 #include "UserPwm.h"
 #include "AltHold.h"
+#if C_AZ_SAMPLE_IMAGE
+#include "AzSample.h"
+#endif
 #include "AzDiag.h"
 #include "UserPwm.h"
 
@@ -1086,6 +1101,15 @@ void FlightLoop_Process(void)
 						   s_fl.ratec.corr[2], &mix);
 			mixer_limited = mix.limited;
 			FlightSafety_Apply(&s_fl.safety, &mix);
+#if C_AZ_SAMPLE_IMAGE
+			if (s_azs_valid) {
+				AzSample_Control(now, s_fl.safety.armed, thr_cmd, (u16)base_pwm,
+								  LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty,
+								  s_azs_pre, s_azs_post, s_azs_raw_z,
+								  s_azs_q, 1, 1);
+				s_azs_valid = 0;
+			}
+#endif
 		}
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 		// 急停后确认四路 PWM 已清零，才允许第 2 段开始累计。
