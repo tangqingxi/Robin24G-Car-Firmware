@@ -27,6 +27,9 @@
 #endif
 #endif
 
+#ifndef C_STATE_STATS
+#define C_STATE_STATS 0
+#endif
 #ifndef C_AZ_SAMPLE_IMAGE
 #define C_AZ_SAMPLE_IMAGE 0
 #endif

@@ -35,6 +35,9 @@ static void flight_vf_link_check(void)
 }
 #endif
 
+#if C_STATE_STATS
+#include "StateStats.h"
+#endif
 #if C_AZ_SAMPLE_IMAGE
 #include "AzSample.h"
 #include "UserPwm.h"
@@ -790,6 +793,9 @@ void FlightLoop_Init(void)
 #if C_AZ_SAMPLE_IMAGE
 	AzSample_Init();
 #endif
+#if C_STATE_STATS
+	StateStats_Init();
+#endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 	flight_vf_diag_init();
 #endif
@@ -1125,6 +1131,16 @@ void FlightLoop_Process(void)
 						   s_fl.ratec.corr[2], &mix);
 			mixer_limited = mix.limited;
 			FlightSafety_Apply(&s_fl.safety, &mix);
+#if C_STATE_STATS
+			StateStats_Update(now, s_fl.safety.armed, (u16)base_pwm,
+							  LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty,
+							  (s_vf_run.h_q16 * 1000) / 65536,
+							  (s_vf_run.vz_q16 * 1000) / 65536,
+							  s_vf_alt.sample_sequence,
+							  g_vf_diag.full_max_ticks,
+							  g_vf_diag.remain_min_ticks,
+							  g_vf_diag.missed_ticks);
+#endif
 #if C_AZ_SAMPLE_IMAGE
 			if (s_azs_valid) {
 				AzSample_Control(now, s_fl.safety.armed, thr_cmd, (u16)base_pwm,
