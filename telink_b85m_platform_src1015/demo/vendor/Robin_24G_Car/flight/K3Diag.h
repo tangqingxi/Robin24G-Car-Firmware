@@ -33,6 +33,7 @@ typedef struct {
 	u32 sat_count;
 	u32 enter_count;
 	u32 exit_count;
+	u32 selftest;
 	u16 ring_head;
 	u16 ring_count;
 	K3DiagEntry ring[K3_DIAG_RING];

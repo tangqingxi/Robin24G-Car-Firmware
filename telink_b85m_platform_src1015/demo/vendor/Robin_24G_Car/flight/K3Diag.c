@@ -1,6 +1,7 @@
 #include "FlightConfig.h"
 #if C_K3_DIAG
 #include "K3Diag.h"
+#include "K3Baro.h"
 
 K3Diag g_k3_diag;
 static u32 s_div;
@@ -25,6 +26,7 @@ void K3Diag_Init(void)
 	g_k3_diag.sat_count = 0;
 	g_k3_diag.enter_count = 0;
 	g_k3_diag.exit_count = 0;
+	g_k3_diag.selftest = 0;
 	g_k3_diag.ring_head = 0;
 	g_k3_diag.ring_count = 0;
 	s_div = 0;
@@ -57,6 +59,7 @@ void K3Diag_Update(u32 now, const AltHold *a,
 	g_k3_diag.vz_mm_s = (s16)vz_mm_s;
 	g_k3_diag.enter_count = a->enter_count;
 	g_k3_diag.exit_count = a->exit_count;
+	g_k3_diag.selftest = K3Baro_SelfTest();
 	if (a->mode == ALT_HOLD_ACTIVE) {
 		g_k3_diag.n++;
 		if (trim >= ALT_HOLD_TRIM_LIMIT || trim <= -ALT_HOLD_TRIM_LIMIT)
