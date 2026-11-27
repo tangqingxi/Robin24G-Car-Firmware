@@ -1,0 +1,12 @@
+set,scheme,value1,value2,value3
+idle,raw,3641,0.156
+idle,median,2219,0.131
+idle,adaptive,1606,0.102
+motor,raw,5836,0.509
+motor,median,4600,0.466
+motor,adaptive,1827,0.109
+static,raw,-89.3,14.2,-0.626
+static,median,-89.0,12.3,-0.623
+static,adaptive,-89.0,12.3,-0.623
+hb,table_delta,-0.807
+hb,return_delta,-0.062
