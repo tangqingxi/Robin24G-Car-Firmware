@@ -630,10 +630,29 @@ static volatile struct __attribute__((aligned(4))) {
 	u32 missed_control_ticks;
 } s_flight_baro_diag;
 
+static BaroMeasureSample s_pending_hb;
+static u8 s_pending_hb_valid;
+static u32 s_last_queued_seq;
+
 static void flight_baro_step(void)
 {
 	u32 now = clock_time();
 	BaroMeasureSample sample;
+
+	// 温补在 BaroMeasure 内完成；HB 修正延后到下一控制拍，各自检查剩余预算。
+	if (s_pending_hb_valid) {
+		if ((s32)(s_fl.next_tick - now) < (s32)(1000u * FLIGHT_TICKS_PER_US)) {
+			return;
+		}
+		sample = s_pending_hb;
+		s_pending_hb_valid = 0;
+#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG && !C_AZ_HB_DIAG
+		if (BaroAltitude_Update(&s_vf_alt, &sample, now, 1)) {
+			flight_vf_diag_hb(flight_mm_to_q16(s_vf_alt.hb_mm),
+							  sample.sequence, sample.tick, &sample);
+		}
+#endif
+	}
 
 	if (BaroMeasure_Service(now, s_fl.next_tick)) {
 		u32 elapsed = (u32)(clock_time() - now) / FLIGHT_TICKS_PER_US;
@@ -646,9 +665,11 @@ static void flight_baro_step(void)
 			s_flight_baro_diag.pressure_01pa = sample.pressure_01pa;
 			s_flight_baro_diag.samples = sample.sequence;
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG && !C_AZ_HB_DIAG
-			if (BaroAltitude_Update(&s_vf_alt, &sample, now, 1)) {
-				flight_vf_diag_hb(flight_mm_to_q16(s_vf_alt.hb_mm),
-								  sample.sequence, sample.tick, &sample);
+			// 只入队，不在同一拍执行 HB 修正。
+			if (sample.sequence != s_last_queued_seq) {
+				s_last_queued_seq = sample.sequence;
+				s_pending_hb = sample;
+				s_pending_hb_valid = 1;
 			}
 #endif
 #if C_AZ_HB_DIAG
