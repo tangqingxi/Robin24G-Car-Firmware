@@ -24,14 +24,18 @@ def median3(v):
     return sorted(v[-3:])[1] if len(v) >= 3 else v[-1]
 
 
-def apply_scheme(events, name):
-    out = []
-    hist = []
-    w = 1.0
+def gains_for_tau(tau_s, period_s):
+    lam = math.exp(-period_s / tau_s)
+    return round((1.0 - lam * lam) * Q16), round((1.0 - lam) ** 2 / period_s * Q16)
+
+
+def apply_scheme(events, name, bias):
+    out, hist, w = [], [], 1.0
     for e in events:
         e = dict(e)
         if e["kind"] == "AZ" and e["valid"]:
-            a = e["value"] / 1000.0
+            # 预处理前先扣同一开机静置零偏。
+            a = e["value"] / 1000.0 - bias
             hist.append(a)
             med = median3(hist)
             if name == "raw":
@@ -39,36 +43,57 @@ def apply_scheme(events, name):
             elif name == "median":
                 used, ww = med, 1.0
             else:
-                used = med * w
-                ww = w
+                used, ww = med * w, w
                 if abs(a - med) > 1.2:
                     w = max(0.15, w * 0.7)
                 else:
                     w = min(1.0, w * 1.05)
-            e["value"] = round(used * 1000)
-            e["used"] = used
+            q = round(used * 1000)
+            e["value"] = q
+            e["used"] = q / 1000.0
             e["weight"] = ww
         out.append(e)
     return out
 
 
-def run_scheme(exe, h0, events, name):
-    ev = apply_scheme(events, name)
-    rows = base.run_filter(exe, h0, ev, 0.0)
-    by = {}
-    for r in rows:
-        by[(int(r["tick"]), r["kind"], int(r["seq"]))] = r
+def run_c(exe, h0, events, kh, kv):
+    import os
+    import subprocess
+    fd, name = tempfile.mkstemp(suffix=".csv", prefix="vf3_")
+    os.close(fd)
+    norm = Path(name)
+    with norm.open("w", newline="", encoding="utf-8") as f:
+        wr = csv.writer(f)
+        for e in events:
+            if not e["valid"]:
+                continue
+            if e["kind"] == "AZ":
+                wr.writerow([e["tick"], "AZ", e["value"], 0, e["seq"], 1])
+            elif e["kind"] == "HB":
+                wr.writerow([e["tick"], "HB", round(e["value"] / 1000.0 * Q16),
+                             0, e["seq"], 1])
+    proc = subprocess.run([str(exe), str(kh), str(kv), str(h0), str(norm)],
+                          check=True, text=True, capture_output=True)
+    try:
+        norm.unlink()
+    except OSError:
+        pass
+    return list(csv.DictReader(proc.stdout.splitlines()))
+
+
+def run_scheme(exe, h0, events, name, bias, kh, kv):
+    ev = apply_scheme(events, name, bias)
+    by = {(int(r["tick"]), r["kind"], int(r["seq"])): r
+          for r in run_c(exe, h0, ev, kh, kv)}
     out = []
     for e in ev:
         r = by.get((e["tick"], e["kind"], e["seq"]))
-        if not r:
-            continue
-        out.append({
-            "scheme": name, "t": e["rel_s"], "kind": e["kind"],
-            "seq": e["seq"], "az_used": e.get("used", ""),
-            "weight": e.get("weight", ""),
-            "h": int(r["hA_q16"]) / Q16, "vz": int(r["vzA_q16"]) / Q16,
-        })
+        if r:
+            out.append({"scheme": name, "t": e["rel_s"], "kind": e["kind"],
+                        "seq": e["seq"], "az_used": e.get("used", ""),
+                        "weight": e.get("weight", ""),
+                        "h": int(r["hA_q16"]) / Q16,
+                        "vz": int(r["vzA_q16"]) / Q16})
     return out
 
 
@@ -83,20 +108,13 @@ def ring_vals(path):
     return out
 
 
-def short_stats(exe, path, name):
-    vals = ring_vals(path)
+def short_stats(exe, path, name, bias, kh, kv):
     ev = []
-    for i, (tick, a) in enumerate(vals):
-        hist = [x[1] for x in vals[:i + 1]]
-        med = median3(hist)
-        w = 1.0
-        if name == "adaptive" and abs(a - med) > 1.2:
-            w = 0.15
-        used = a if name == "raw" else (med if name == "median" else med * w)
+    for i, (tick, a) in enumerate(ring_vals(path)):
         ev.append({"tick": tick, "kind": "AZ", "seq": i, "valid": 1,
-                   "value": round(used * 1000), "rel_s": i * 0.005})
-    rows = base.run_filter(exe, 0, ev, 0.0)
-    v = [int(r["vzA_q16"]) / Q16 for r in rows]
+                   "value": round(a * 1000), "rel_s": i * 0.005})
+    ev = apply_scheme(ev, name, bias)
+    v = [int(r["vzA_q16"]) / Q16 for r in run_c(exe, 0, ev, kh, kv)]
     return v[-1], max(abs(x) for x in v)
 
 
@@ -108,39 +126,40 @@ def main():
     hb = [e for e in events if e["kind"] == "HB" and e["valid"]]
     start = max((e for e in hb if e["rel_s"] <= 25.0), key=lambda e: e["rel_s"])
     h0 = round(start["value"] / 1000.0 * Q16)
-    events = [e for e in events if e["u"] >= start["u"]]
-    events = [e for e in events if e is not start]
+    events = [e for e in events if e["u"] >= start["u"] and e is not start]
+    hb_t = sorted(e["rel_s"] for e in hb)
+    period = sorted(hb_t[i] - hb_t[i - 1] for i in range(1, len(hb_t)))[len(hb_t) // 2]
+    kh, kv = gains_for_tau(2.0, period)
     exe = Path(tempfile.mkdtemp(prefix="vf3_")) / "vf.exe"
     base.compile_cli(exe)
 
     all_rows = []
     for name in ("raw", "median", "adaptive"):
-        rows = run_scheme(exe, h0, events, name)
-        all_rows.extend(rows)
+        all_rows.extend(run_scheme(exe, h0, events, name, bias, kh, kv))
     with open(OUT, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=["scheme", "t", "kind", "seq",
-                                          "az_used", "weight", "h", "vz"])
-        w.writeheader()
-        w.writerows(all_rows)
+        wr = csv.DictWriter(f, fieldnames=["scheme", "t", "kind", "seq",
+                                           "az_used", "weight", "h", "vz"])
+        wr.writeheader()
+        wr.writerows(all_rows)
 
-    def seg(name, kind, a, b):
-        z = [r for r in all_rows if r["scheme"] == name and r["kind"] == kind
-             and a <= r["t"] < b]
-        return z
-
-    print("bias_mps2=%.6f h0=%.3f" % (bias, h0 / Q16))
+    print("bias_mps2=%.6f h0=%.3f hb_period_s=%.4f kh_q16=%d kv_q16=%d" %
+          (bias, h0 / Q16, period, kh, kv))
     for name in ("raw", "median", "adaptive"):
         print("--", name)
         for label, a, b in (("ground", 46, 53), ("desktop", 57, 68),
                             ("return", 75, 90)):
-            vz = [r["vz"] for r in seg(name, "AZ", a, b)]
-            hs = [r["h"] for r in seg(name, "HB", a, b)]
+            vz = [r["vz"] for r in all_rows if r["scheme"] == name
+                  and r["kind"] == "AZ" and a <= r["t"] < b]
+            hs = [r["h"] for r in all_rows if r["scheme"] == name
+                  and r["kind"] == "HB" and a <= r["t"] < b]
             m = sum(vz) / len(vz)
             sd = math.sqrt(sum((x - m) ** 2 for x in vz) / len(vz))
             print("  %-7s vz_mean=%.4f vz_sd=%.4f h=%.3f" %
                   (label, m, sd, sum(hs) / len(hs)))
-        print("  short idle: endDv=%.3f maxDv=%.3f" % short_stats(exe, IDLE, name))
-        print("  short motor:endDv=%.3f maxDv=%.3f" % short_stats(exe, MOTOR, name))
+        print("  short idle: endDv=%.3f maxDv=%.3f" %
+              short_stats(exe, IDLE, name, bias, kh, kv))
+        print("  short motor:endDv=%.3f maxDv=%.3f" %
+              short_stats(exe, MOTOR, name, bias, kh, kv))
     print("csv=", OUT)
 
 
