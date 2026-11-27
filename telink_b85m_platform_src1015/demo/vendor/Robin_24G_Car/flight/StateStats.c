@@ -3,7 +3,8 @@
 #include "StateStats.h"
 
 StateStatsDiag g_state_stats;
-static u16 s_last_hb[STATE_STATS_SLOTS];
+static u16 s_ref[STATE_STATS_SLOTS];
+static u32 s_last_hb[STATE_STATS_SLOTS];
 
 static u16 minu(u16 a, u16 b) { return a < b ? a : b; }
 static u16 maxu(u16 a, u16 b) { return a > b ? a : b; }
@@ -31,6 +32,7 @@ void StateStats_Init(void)
 		g_state_stats.slot[i].active = 0;
 		g_state_stats.slot[i].done = 0;
 		s_last_hb[i] = 0;
+		s_ref[i] = 0;
 	}
 }
 
@@ -38,7 +40,7 @@ void StateStats_Update(u32 now, u8 armed, u16 base_pwm,
 					   u16 p0, u16 p1, u16 p2, u16 p3,
 					   s32 h_mm, s32 vz_mm_s, u32 hb_seq,
 					   u32 max_ticks, u32 remain_min_ticks,
-					   u32 missed_ticks)
+					   u32 missed_ticks, u8 ready)
 {
 	u16 amin = minu(minu(p0, p1), minu(p2, p3));
 	u16 amax = maxu(maxu(p0, p1), maxu(p2, p3));
@@ -46,18 +48,50 @@ void StateStats_Update(u32 now, u8 armed, u16 base_pwm,
 	u32 elapsed;
 	StateStatsSlot *s;
 
-	if (!armed && amax == 0) slot = 0;       // 锁定静置
-	else if (armed && base_pwm <= 120 && amax > 0) slot = 1; // 怠速
-	else if (armed && base_pwm >= 150 && amax > 0) slot = 2; // 较高稳定档
-	else return;
-
+	// 未就绪前 n 保持 0，稳定等待也不开始；未完成窗口直接作废。
+	if (!ready) {
+		for (u32 i = 0; i < STATE_STATS_SLOTS; i++) {
+			if (!g_state_stats.slot[i].done) g_state_stats.slot[i].active = 0;
+		}
+		return;
+	}
+	if (!armed && amax == 0) slot = 0;
+	else if (armed && base_pwm <= 120 && amax > 0) slot = 1;
+	else if (armed && base_pwm >= 150 && amax > 0) slot = 2;
+	else {
+		for (u32 i = 0; i < STATE_STATS_SLOTS; i++) {
+			if (!g_state_stats.slot[i].done) g_state_stats.slot[i].active = 0;
+		}
+		return;
+	}
 	s = &g_state_stats.slot[slot];
-	if (!s->active || s->done || base_pwm + 5 < s->base_min
-		|| base_pwm > s->base_max + 5) {
-		if (s->done) return;
+	if (s->done) return;
+
+	// 固定参考 PWM 在进入档位时锁存，不跟随当前 base_min/max 漂移。
+	if (!s->active) {
 		s->active = 1;
 		s->start_tick = now;
 		s->n = 0;
+		s->hb_count = 0;
+		s_ref[slot] = base_pwm;
+	}
+	if (base_pwm + 5 < s_ref[slot] || base_pwm > s_ref[slot] + 5) {
+		// 缓慢推杆累计超过 ±5 也重开，避免多档混在一起。
+		s->active = 1;
+		s->start_tick = now;
+		s->n = 0;
+		s->hb_count = 0;
+		s_ref[slot] = base_pwm;
+		return;
+	}
+	elapsed = (u32)(now - s->start_tick);
+	if (elapsed < STATE_STATS_WAIT) return;
+	if (elapsed >= STATE_STATS_WAIT + STATE_STATS_WIN) {
+		s->done = 1;
+		return;
+	}
+	if (s->n == 0) {
+		// 稳满 1 秒后的第一条正式样本建立窗口基线。
 		s->base_min = base_pwm;
 		s->base_max = base_pwm;
 		s->actual_min = amin;
@@ -67,14 +101,7 @@ void StateStats_Update(u32 now, u8 armed, u16 base_pwm,
 		s->vz_sum_mm_s = 0;
 		s->vz_min_mm_s = 0;
 		s->vz_max_mm_s = 0;
-		s->hb_count = 0;
 		s_last_hb[slot] = hb_seq;
-	}
-	elapsed = (u32)(now - s->start_tick);
-	if (elapsed < STATE_STATS_WAIT) return;
-	if (elapsed >= STATE_STATS_WAIT + STATE_STATS_WIN) {
-		s->done = 1;
-		return;
 	}
 	s->base_min = minu(s->base_min, base_pwm);
 	s->base_max = maxu(s->base_max, base_pwm);

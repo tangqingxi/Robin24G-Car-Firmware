@@ -1,3 +1,5 @@
+#include "FlightConfig.h"
+#if !C_STATE_STATS
 #include "AzDiag.h"
 
 AzDiag g_az_diag;
@@ -84,3 +86,4 @@ void AzDiag_Sample(const AzDiagSample *s)
 		st->sum[j] += clamp16(x[j]);
 	st->n++;
 }
+#endif

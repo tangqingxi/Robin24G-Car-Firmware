@@ -420,7 +420,9 @@ static void flight_vf_diag_init(void)
 	s_vf_prev_acc[2] = 0;
 	s_vf_missed_start = 0;
 	AltHold_Init(&s_alt_hold);
+#if !C_STATE_STATS
 	AzDiag_Init();
+#endif
 	s_estop_seen = 0;
 	s_estop_pending = 0;
 	g_alt_hold_diag.magic = 0x41484C44u; // "AHLD"
@@ -1139,7 +1141,11 @@ void FlightLoop_Process(void)
 							  s_vf_alt.sample_sequence,
 							  g_vf_diag.full_max_ticks,
 							  g_vf_diag.remain_min_ticks,
-							  g_vf_diag.missed_ticks);
+							  g_vf_diag.missed_ticks,
+							  (s_vf_bias_ready && s_vf_run.valid
+							   && s_vf_hb_ready
+							   && (u32)(now - s_vf_alt.sample_tick)
+								  <= 2500u * FLIGHT_TICKS_PER_MS) ? 1u : 0u);
 #endif
 #if C_AZ_SAMPLE_IMAGE
 			if (s_azs_valid) {
@@ -1181,7 +1187,9 @@ void FlightLoop_Process(void)
 			ds.estop_seen = s_estop_seen;
 			ds.bias_ready = s_vf_bias_ready;
 			ds.valid = s_az_valid_tick;
+#if !C_STATE_STATS
 			AzDiag_Sample(&ds);
+#endif
 		}
 		// PWM 写完立即取时，后续用无符号差计算入口到 PWM 完成耗时。
 		s_vf_pwm_end = clock_time();

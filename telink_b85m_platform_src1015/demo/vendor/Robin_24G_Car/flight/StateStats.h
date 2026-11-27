@@ -39,6 +39,6 @@ void StateStats_Update(u32 now, u8 armed, u16 base_pwm,
 					   u16 p0, u16 p1, u16 p2, u16 p3,
 					   s32 h_mm, s32 vz_mm_s, u32 hb_seq,
 					   u32 max_ticks, u32 remain_min_ticks,
-					   u32 missed_ticks);
+					   u32 missed_ticks, u8 ready);
 
 #endif
