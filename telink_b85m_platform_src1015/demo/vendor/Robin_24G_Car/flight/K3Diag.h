@@ -4,7 +4,7 @@
 #include <types.h>
 #include "AltHold.h"
 
-#define K3_DIAG_RING 12u
+#define K3_DIAG_RING 16u
 
 typedef struct {
 	u32 tick;
