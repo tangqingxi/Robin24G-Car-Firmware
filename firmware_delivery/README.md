@@ -77,3 +77,22 @@ mem 0x841B1C 0x9C
 日常交付只引用 `Robin_24G_Car_flight_control_baseline.bin`。历史油门映射候选只保留在 Git 记录中，不作为日常推荐镜像。
 
 后续标定要求见 [tools/regression/THROTTLE_CALIBRATION.md](../tools/regression/THROTTLE_CALIBRATION.md)。当前固件仍使用 `29215e9` 原映射。
+## 当前定高候选
+
+| 文件 | 用途 | 烧录地址 |
+|---|---|---|
+| [Robin_24G_Car_alt_hold_current.bin](candidates/Robin_24G_Car_alt_hold_current.bin) | 当前待测 K3 定高候选 | `0x4000` |
+
+对应构建文件：
+
+```text
+firmware_delivery/candidates/Robin_24G_Car_alt_hold_current.elf
+firmware_delivery/candidates/Robin_24G_Car_alt_hold_current.map
+```
+
+BIN：
+
+```text
+35540 字节
+SHA256 31A0E21692A55563E3A1FF65B08ABD24491A62F891D743AE47994C0DA5F81494
+```
