@@ -71,7 +71,9 @@ static void predict_to(u32 tick)
 	s32 vz = g_two_stage.vz_q16;
 
 	if (s_have_hb && s_have_az && dt && tick - s_last_az_tick <= TWO_STAGE_AZ_GAP_TICKS) {
-		s32 dv = div_s64_u32(mul_s32_s64(s_last_az_q16, (s32)dt), 24000000u);
+		// 只在公共预测入口缩放 AZ 速度增量。
+		s32 az_eff = s_last_az_q16 / C_TWO_STAGE_AZ_DIV;
+		s32 dv = div_s64_u32(mul_s32_s64(az_eff, (s32)dt), 24000000u);
 		s32 dh = div_s64_u32(mul_s32_s64(vz + vz + dv, (s32)dt), 48000000u);
 		g_two_stage.h_q16 += dh;
 		g_two_stage.vz_q16 = vz + dv;
