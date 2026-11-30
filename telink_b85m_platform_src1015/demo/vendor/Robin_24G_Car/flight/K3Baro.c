@@ -1,5 +1,5 @@
 #include "FlightConfig.h"
-#if C_K3_DIAG
+#if C_K3_DIAG || C_TWO_STAGE_DIAG
 #include "K3Baro.h"
 
 #ifndef FLIGHT_HOST_TEST

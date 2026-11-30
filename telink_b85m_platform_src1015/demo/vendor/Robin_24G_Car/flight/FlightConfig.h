@@ -27,6 +27,9 @@
 #endif
 #endif
 
+#ifndef C_AUTO_ALT
+#define C_AUTO_ALT 0
+#endif
 #ifndef C_TWO_STAGE_AZ_DIV
 #define C_TWO_STAGE_AZ_DIV 4
 #endif

@@ -38,8 +38,12 @@ static void flight_vf_link_check(void)
 #if C_STATE_STATS
 #include "StateStats.h"
 #endif
+#if C_AUTO_ALT
+#include "AutoAlt.h"
+#endif
 #if C_TWO_STAGE_DIAG
-#if !C_FLIGHT_BARO_EN || !C_VERTICAL_FILTER_DIAG || !C_K3_DIAG || C_AZ_HB_DIAG
+#if !C_FLIGHT_BARO_EN || !C_VERTICAL_FILTER_DIAG \
+	|| (!C_K3_DIAG && !C_AUTO_ALT) || C_AZ_HB_DIAG
 #error C_TWO_STAGE_DIAG requires the K3 and vertical filter barometer diagnostic path
 #endif
 #include "TwoStage.h"
@@ -117,8 +121,10 @@ static u32 s_vf_hb_ticks;
 static u32 s_vf_log_ticks;
 static u32 s_vf_tick_flags;
 static u32 s_vf_missed_start;
-static AltHold s_alt_hold;
 static u8 s_alt_hold_key_press;
+#if !C_AUTO_ALT
+static AltHold s_alt_hold;
+#endif
 static u8 s_estop_seen;
 static u8 s_estop_pending;
 static s32 s_az_raw_z;
@@ -126,6 +132,7 @@ static s32 s_az_pre_z;
 static s32 s_az_post_z;
 static s32 s_az_debias;
 static u8 s_az_valid_tick;
+#if !C_AUTO_ALT
 static volatile struct __attribute__((aligned(4))) {
 	u32 magic;
 	u8 mode;
@@ -141,6 +148,7 @@ static volatile struct __attribute__((aligned(4))) {
 	u32 exit_count;
 	u32 reject_count;
 } g_alt_hold_diag;
+#endif
 #if C_VF_SERIAL_LOG
 static char s_vf_log_buf[148];
 typedef struct {
@@ -435,12 +443,15 @@ static void flight_vf_diag_init(void)
 	s_vf_prev_acc[1] = 0;
 	s_vf_prev_acc[2] = 0;
 	s_vf_missed_start = 0;
+#if !C_AUTO_ALT
 	AltHold_Init(&s_alt_hold);
-#if !C_STATE_STATS && !C_K3_DIAG
+#endif
+#if !C_STATE_STATS && !C_K3_DIAG && !C_AUTO_ALT
 	AzDiag_Init();
 #endif
 	s_estop_seen = 0;
 	s_estop_pending = 0;
+#if !C_AUTO_ALT
 	g_alt_hold_diag.magic = 0x41484C44u; // "AHLD"
 	g_alt_hold_diag.mode = ALT_HOLD_OFF;
 	g_alt_hold_diag.exit_reason = ALT_HOLD_EXIT_NONE;
@@ -453,6 +464,7 @@ static void flight_vf_diag_init(void)
 	g_alt_hold_diag.enter_count = 0;
 	g_alt_hold_diag.exit_count = 0;
 	g_alt_hold_diag.reject_count = 0;
+#endif
 	s_alt_hold_key_press = 0;
 	g_vf_diag.magic = 0x56464447u; // "VFDG"
 	g_vf_diag.kh_q16 = VF_DIAG_KH_Q16;
@@ -900,10 +912,15 @@ void FlightLoop_Init(void)
 	s_fl.next_tick = now + FLIGHT_PERIOD_TICKS;
 #if C_K3_DIAG
 	K3Diag_Init();
+#endif
+#if C_K3_DIAG || C_TWO_STAGE_DIAG
 	K3Baro_Init();
 #endif
 #if C_TWO_STAGE_DIAG
 	TwoStage_Init();
+#endif
+#if C_AUTO_ALT
+	AutoAlt_Init();
 #endif
 	s_fl.inited = 1;
 }
@@ -1133,6 +1150,17 @@ void FlightLoop_Process(void)
 #endif
 	thr_cmd = s_fl.rc.cmd[0];
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+#if C_AUTO_ALT
+	{
+		s32 h_q16;
+		s32 vz_q16;
+		u8 alt_ok;
+		TwoStage_Get(&h_q16, &vz_q16, &alt_ok);
+		AutoAlt_Update(s_fl.safety.armed, alt_ok, h_q16, vz_q16,
+					   s_fl.rc.cmd[0]);
+		thr_cmd = g_auto_alt.out;
+	}
+#else
 	{
 		s32 h_q16;
 		s32 vz_q16;
@@ -1190,6 +1218,7 @@ void FlightLoop_Process(void)
 		g_alt_hold_diag.reject_count = s_alt_hold.reject_count;
 	}
 #endif
+#endif
 
 	if (att_updated && s_fl.rc.link && s_fl.rc.cmd_ok) {
 		AttitudeControl_Update(&s_fl.attc, AttitudeEstimate_GetState(&s_fl.attitude));
@@ -1215,6 +1244,9 @@ void FlightLoop_Process(void)
 #if C_K3_DIAG
 			// 只有安全层写完后，四路实际 PWM 才是最终电机输出。
 			K3Diag_Actual(LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty);
+#endif
+#if C_AUTO_ALT
+			AutoAlt_Actual(LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty);
 #endif
 #if C_STATE_STATS
 			StateStats_Update(now, s_fl.safety.armed, (u16)base_pwm,
@@ -1275,7 +1307,7 @@ void FlightLoop_Process(void)
 			ds.estop_seen = s_estop_seen;
 			ds.bias_ready = s_vf_bias_ready;
 			ds.valid = s_az_valid_tick;
-#if !C_STATE_STATS && !C_K3_DIAG
+#if !C_STATE_STATS && !C_K3_DIAG && !C_AUTO_ALT
 			AzDiag_Sample(&ds);
 #endif
 		}

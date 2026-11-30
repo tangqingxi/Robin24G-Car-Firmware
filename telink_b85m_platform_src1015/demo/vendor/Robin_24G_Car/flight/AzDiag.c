@@ -1,5 +1,5 @@
 #include "FlightConfig.h"
-#if !C_STATE_STATS && !C_K3_DIAG
+#if !C_STATE_STATS && !C_K3_DIAG && !C_AUTO_ALT
 #include "AzDiag.h"
 
 AzDiag g_az_diag;
