@@ -1152,6 +1152,8 @@ void FlightLoop_Process(void)
 			&& s_vf_hb_ready
 			&& hb_age <= 2500u * FLIGHT_TICKS_PER_MS) ? 1u : 0u;
 #endif
+		AltHold_SetBasePwm(&s_alt_hold,
+						   MotorMixer_Thrust(s_fl.rc.cmd[0]));
 		s32 out = AltHold_Update(&s_alt_hold, s_alt_hold_key_press,
 								 s_fl.safety.armed,
 								 AttitudeEstimate_IsReady(&s_fl.attitude),

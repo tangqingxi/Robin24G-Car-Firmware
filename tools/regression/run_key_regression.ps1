@@ -152,6 +152,18 @@ try {
         (Join-Path $Estimation 'VerticalFilter.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
 
+    Invoke-Case 'k3_baro' @(
+        (Join-Path $Here 'test_k3_baro.c'),
+        (Join-Path $Flight 'K3Baro.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-DC_K3_DIAG=1', '-fpack-struct')
+
+    Invoke-Case 'two_stage' @(
+        (Join-Path $Here 'test_two_stage.c'),
+        (Join-Path $Flight 'TwoStage.c'),
+        (Join-Path $Flight 'K3Baro.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-DC_K3_DIAG=1',
+        '-DC_TWO_STAGE_DIAG=1', '-DC_TWO_STAGE_AZ_DIV=1', '-fpack-struct')
+
     Invoke-Case 'vf_log_policy' @(
         (Join-Path $Here 'test_vf_log_policy.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000')

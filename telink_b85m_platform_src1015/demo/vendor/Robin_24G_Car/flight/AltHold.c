@@ -22,6 +22,11 @@ static void exit_mode(AltHold *a, u8 reason)
 	a->exit_count++;
 }
 
+void AltHold_SetBasePwm(AltHold *a, s32 base_pwm)
+{
+	a->base_pwm = base_pwm;
+}
+
 void AltHold_Init(AltHold *a)
 {
 	a->mode = ALT_HOLD_OFF;
@@ -29,6 +34,9 @@ void AltHold_Init(AltHold *a)
 	a->reject_reason = 0;
 	a->target_h_q16 = 0;
 	a->base_throttle = 0;
+	a->base_pwm = 0;
+	a->target_vz_q16 = 0;
+	a->target_acc_q16 = 0;
 	a->trim = 0;
 	a->last_h_q16 = 0;
 	a->last_vz_q16 = 0;
@@ -76,6 +84,15 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 			a->reject_reason = 0;
 			a->target_h_q16 = h_q16;
 			a->base_throttle = manual_throttle;
+			if (a->base_pwm <= 0) {
+				// 未显式传入时按基线手动映射估算，仅作保护。
+				s32 fb = manual_throttle;
+				if (fb > 307) fb = 307;
+				if (fb < -307) fb = -307;
+				a->base_pwm = 190 + (fb * 140) / 307;
+			}
+			a->target_vz_q16 = 0;
+			a->target_acc_q16 = 0;
 			a->trim = 0;
 			a->enter_count++;
 			return clamp_thr(manual_throttle);
@@ -116,9 +133,16 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 		a->trim = 0;
 		return a->return_out;
 	}
-	// 定高期间不使用手动油门输入，只使用切入时锁存的基础推力。
-	// NED 向下为正：当前高度大于目标表示偏低，需要增加推力。
-	target_trim = (h_q16 - a->target_h_q16) / ALT_HOLD_TRIM_DIV;
+	// 串级 P：高度误差先给目标垂速，再给目标加速度。
+	// NED 向下为正：目标高度 - 当前高度 < 0 表示当前偏低，目标垂速向上为负。
+	a->target_vz_q16 = a->target_h_q16 - h_q16;
+	a->target_acc_q16 = (a->target_vz_q16 - vz_q16) * 4;
+	{
+		// 推力近似 ∝ PWM²；在锁存基础 PWM 附近线性化。
+		// ΔPWM ≈ -base_pwm × a_cmd / (2g)，再把 PWM 修正换成 trim 杆量。
+		s32 pwm_corr = -(a->base_pwm * a->target_acc_q16) / 1285816;
+		target_trim = (pwm_corr * 1024) / 467;
+	}
 	if (target_trim > ALT_HOLD_TRIM_LIMIT) target_trim = ALT_HOLD_TRIM_LIMIT;
 	if (target_trim < -ALT_HOLD_TRIM_LIMIT) target_trim = -ALT_HOLD_TRIM_LIMIT;
 	if (target_trim > a->trim + ALT_HOLD_TRIM_STEP)

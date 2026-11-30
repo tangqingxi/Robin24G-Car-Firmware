@@ -30,6 +30,9 @@ typedef struct __attribute__((aligned(4))) {
 	u8 reserved;
 	s32 target_h_q16;
 	s32 base_throttle;
+	s32 base_pwm;
+	s32 target_vz_q16;
+	s32 target_acc_q16;
 	s32 trim;
 	s32 last_h_q16;
 	s32 last_vz_q16;
@@ -41,6 +44,7 @@ typedef struct __attribute__((aligned(4))) {
 } AltHold;
 
 void AltHold_Init(AltHold *a);
+void AltHold_SetBasePwm(AltHold *a, s32 base_pwm);
 s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 				   u8 alt_valid, s32 h_q16, s32 vz_q16,
 				   s32 manual_throttle);
