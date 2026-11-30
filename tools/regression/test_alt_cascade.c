@@ -23,6 +23,20 @@ int main(void)
 	printf("up out=%d trim=%d tvz=%d tacc=%d\n", out, a.trim,
 		   a.target_vz_q16, a.target_acc_q16);
 	if (out >= high_out) return 1;
+	// 大幅低于目标：trim 越过 ±40，并在 PWM 上边界停住。
+	AltHold b;
+	AltHold_Init(&b);
+	AltHold_SetBasePwm(&b, 166);
+	(void)AltHold_Update(&b, 1, 1, 1, 1, 0, 0, -53);
+	for (int i = 0; i < 500; i++)
+		out = AltHold_Update(&b, 0, 1, 1, 1, 5 * 65536, 0, -53);
+	printf("boundary up out=%d trim=%d\n", out, b.trim);
+	if (b.trim <= 40 || out > 307) return 1;
+	// 误差反向后应离开上边界。
+	for (int i = 0; i < 500; i++)
+		out = AltHold_Update(&b, 0, 1, 1, 1, -5 * 65536, 0, -53);
+	printf("boundary down out=%d trim=%d\n", out, b.trim);
+	if (b.trim >= -40 || out >= 307) return 1;
 	// 再按 K3：进入交回，最终回到手动。
 	(void)AltHold_Update(&a, 1, 1, 1, 1, 6554, 0, -53);
 	if (a.mode != ALT_HOLD_RETURN) return 1;

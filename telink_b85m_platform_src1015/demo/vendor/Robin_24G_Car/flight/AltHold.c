@@ -24,7 +24,8 @@ static void exit_mode(AltHold *a, u8 reason)
 
 void AltHold_SetBasePwm(AltHold *a, s32 base_pwm)
 {
-	a->base_pwm = base_pwm;
+	// 只在切入前更新；定高期间保持切入时锁存的基础 PWM。
+	if (a->mode == ALT_HOLD_OFF) a->base_pwm = base_pwm;
 }
 
 void AltHold_Init(AltHold *a)
@@ -141,10 +142,13 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 		// 推力近似 ∝ PWM²；在锁存基础 PWM 附近线性化。
 		// ΔPWM ≈ -base_pwm × a_cmd / (2g)，再把 PWM 修正换成 trim 杆量。
 		s32 pwm_corr = -(a->base_pwm * a->target_acc_q16) / 1285816;
+		s32 trim_up = ((330 - a->base_pwm) * 1024 + 466) / 467;
+		s32 trim_dn = ((a->base_pwm - 60) * 1024 + 466) / 467;
 		target_trim = (pwm_corr * 1024) / 467;
+		// 只受锁存基础 PWM 到实际 PWM 边界的剩余范围约束。
+		if (target_trim > trim_up) target_trim = trim_up;
+		if (target_trim < -trim_dn) target_trim = -trim_dn;
 	}
-	if (target_trim > ALT_HOLD_TRIM_LIMIT) target_trim = ALT_HOLD_TRIM_LIMIT;
-	if (target_trim < -ALT_HOLD_TRIM_LIMIT) target_trim = -ALT_HOLD_TRIM_LIMIT;
 	if (target_trim > a->trim + ALT_HOLD_TRIM_STEP)
 		a->trim += ALT_HOLD_TRIM_STEP;
 	else if (target_trim < a->trim - ALT_HOLD_TRIM_STEP)

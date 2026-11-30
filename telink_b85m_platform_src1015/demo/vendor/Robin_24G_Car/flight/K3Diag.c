@@ -62,7 +62,8 @@ void K3Diag_Update(u32 now, const AltHold *a,
 	g_k3_diag.selftest = K3Baro_SelfTest();
 	if (a->mode == ALT_HOLD_ACTIVE) {
 		g_k3_diag.n++;
-		if (trim >= ALT_HOLD_TRIM_LIMIT || trim <= -ALT_HOLD_TRIM_LIMIT)
+		// 串级候选按实际请求 PWM 边界统计；trim 超过 ±40 本身不算饱和。
+		if (req_pwm <= 60 || req_pwm >= 330)
 			g_k3_diag.sat_count++;
 	}
 	if (!armed) return;
