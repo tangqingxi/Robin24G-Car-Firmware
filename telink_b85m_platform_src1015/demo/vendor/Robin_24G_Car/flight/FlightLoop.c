@@ -684,6 +684,10 @@ static void flight_baro_step(void)
 #if C_K3_DIAG
 			K3Baro_Add(s_vf_alt.hb_mm, sample.tick, sample.sequence);
 #endif
+#if C_TWO_STAGE_DIAG
+			TwoStage_Hb(flight_mm_to_q16(s_vf_alt.hb_mm),
+						sample.sequence, sample.tick);
+#endif
 		}
 #endif
 	}
@@ -1038,6 +1042,13 @@ void FlightLoop_Process(void)
 					AttitudeEstimate_GetState(&s_fl.attitude),
 					imu.acc_mg, imu.tick, imu.tick, 1, 1)) {
 				s_az_valid_tick = 1;
+#if C_TWO_STAGE_DIAG
+				if (s_vf_bias_ready) {
+					TwoStage_Az(g_vf_diag.az_used_q16, imu.tick,
+								(u16)MotorMixer_Thrust(s_fl.rc.cmd[0]),
+								(LFmotDuty | LBmotDuty | RBmotDuty | RFmotDuty) ? 1u : 0u);
+				}
+#endif
 				s_az_raw_z = imu.raw_acc[2];
 				s_az_pre_z = imu.acc_pre_lpf_mg[2];
 				s_az_post_z = imu.acc_mg[2];

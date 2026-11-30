@@ -4,7 +4,11 @@
 #include <types.h>
 #include "AltHold.h"
 
+#if C_TWO_STAGE_DIAG
 #define K3_DIAG_RING 1u
+#else
+#define K3_DIAG_RING 8u
+#endif
 
 typedef struct {
 	u32 tick;
