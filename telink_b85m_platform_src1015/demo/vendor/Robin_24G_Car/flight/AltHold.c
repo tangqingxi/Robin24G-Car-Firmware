@@ -149,12 +149,8 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 		if (target_trim > trim_up) target_trim = trim_up;
 		if (target_trim < -trim_dn) target_trim = -trim_dn;
 	}
-	if (target_trim > a->trim + ALT_HOLD_TRIM_STEP)
-		a->trim += ALT_HOLD_TRIM_STEP;
-	else if (target_trim < a->trim - ALT_HOLD_TRIM_STEP)
-		a->trim -= ALT_HOLD_TRIM_STEP;
-	else
-		a->trim = target_trim;
+	// 定高期间取消每拍 1 单位限速，直接应用已按输出边界裁剪的目标修正。
+	a->trim = target_trim;
 	return clamp_thr(a->base_throttle + a->trim);
 }
 
