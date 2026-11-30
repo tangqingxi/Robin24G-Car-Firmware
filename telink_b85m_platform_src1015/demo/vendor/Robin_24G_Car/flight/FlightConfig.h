@@ -27,6 +27,12 @@
 #endif
 #endif
 
+#ifndef C_TWO_STAGE_AZ_DIV
+#define C_TWO_STAGE_AZ_DIV 4
+#endif
+#ifndef C_TWO_STAGE_K3
+#define C_TWO_STAGE_K3 0
+#endif
 #ifndef C_TWO_STAGE_DIAG
 #define C_TWO_STAGE_DIAG 0
 #endif

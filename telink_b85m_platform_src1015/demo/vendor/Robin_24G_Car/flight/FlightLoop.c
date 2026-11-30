@@ -39,6 +39,9 @@ static void flight_vf_link_check(void)
 #include "StateStats.h"
 #endif
 #if C_TWO_STAGE_DIAG
+#if !C_FLIGHT_BARO_EN || !C_VERTICAL_FILTER_DIAG || !C_K3_DIAG || C_AZ_HB_DIAG
+#error C_TWO_STAGE_DIAG requires the K3 and vertical filter barometer diagnostic path
+#endif
 #include "TwoStage.h"
 #endif
 #if C_K3_DIAG
@@ -90,7 +93,9 @@ static u8 s_azs_prev_ok;
 #define C_VF_SERIAL_LOG 0
 #endif
 
+#if !C_TWO_STAGE_DIAG
 static VerticalFilter s_vf_run;
+#endif
 static VerticalFilter s_vf_fixed;
 static VerticalAccel s_vf_vaccel;
 static BaroAltitude s_vf_alt;
@@ -363,7 +368,7 @@ static void vf_log_hb(s32 hb_q16, u32 seq, u32 tick,
 	}
 	s_vf_log_last_seq = seq;
 	vf_log_queue("HBV", tick, seq, s_vf_alt.hb_mm,
-				 s_vf_run.h_q16, s_vf_run.vz_q16,
+				 g_vf_diag.live_h_q16, g_vf_diag.live_vz_q16,
 				 g_vf_diag.az_used_q16, s_vf_hb_ready);
 	s_vf_hb_snap.raw_pressure = sample->raw_pressure;
 	s_vf_hb_snap.comp_pressure = sample->pressure_01pa;
@@ -379,7 +384,7 @@ static void vf_log_vf_10hz(u32 tick)
 	if (++s_vf_log_div < 20u) return; // 200 Hz / 20 = 10 Hz
 	s_vf_log_div = 0;
 	vf_log_queue("VF", tick, g_vf_diag.az_count,
-				 s_vf_alt.hb_mm, s_vf_run.h_q16, s_vf_run.vz_q16,
+				 s_vf_alt.hb_mm, g_vf_diag.live_h_q16, g_vf_diag.live_vz_q16,
 				 g_vf_diag.az_used_q16,
 				 (s_vf_hb_ready && s_vf_bias_ready));
 	g_vf_diag.log_vf_count++;
@@ -414,7 +419,9 @@ static void flight_vf_fixed_test(void)
 
 static void flight_vf_diag_init(void)
 {
+#if !C_TWO_STAGE_DIAG
 	VerticalFilter_InitGains(&s_vf_run, 0, VF_DIAG_KH_Q16, VF_DIAG_KV_Q16);
+#endif
 	VerticalAccel_Init(&s_vf_vaccel);
 	BaroAltitude_Init(&s_vf_alt);
 	s_vf_hb_ready = 0;
@@ -497,7 +504,7 @@ static void flight_vf_diag_init(void)
 
 static void flight_vf_diag_az(s32 az_q16, u32 tick,
 							  const s32 acc_mg[3], const s32 gyr_q10[3],
-							  u32 dt_ticks)
+							  u32 dt_ticks, s32 manual_throttle)
 {
 	u32 t0;
 	u32 dt;
@@ -535,46 +542,69 @@ static void flight_vf_diag_az(s32 az_q16, u32 tick,
 	g_vf_diag.az_bias_q16 = s_vf_bias_q16;
 	g_vf_diag.az_used_q16 = az_q16 - s_vf_bias_q16;
 	t0 = clock_time();
+#if C_TWO_STAGE_DIAG
+	TwoStage_Az(g_vf_diag.az_used_q16, tick, (u16)MotorMixer_Thrust(manual_throttle),
+				(LFmotDuty | LBmotDuty | RBmotDuty | RFmotDuty) ? 1u : 0u);
+#else
+	(void)manual_throttle;
 	(void)VerticalFilter_Az(&s_vf_run, g_vf_diag.az_used_q16, tick);
+#endif
 	dt = clock_time() - t0;
 	s_vf_filter_ticks = dt;
 	if (dt > g_vf_diag.az_max_ticks) g_vf_diag.az_max_ticks = dt;
+#if C_TWO_STAGE_DIAG
+	g_vf_diag.live_h_q16 = g_two_stage.h_q16;
+	g_vf_diag.live_vz_q16 = g_two_stage.vz_q16;
+#else
 	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
 	g_vf_diag.live_vz_q16 = s_vf_run.vz_q16;
+#endif
 	g_vf_diag.az_count++;
 }
 
-static void flight_vf_diag_hb(s32 hb_q16, u32 seq, u32 tick,
+static void flight_vf_diag_hb(s32 hb_mm, u32 seq, u32 tick,
 							  const BaroMeasureSample *sample)
 {
 	u32 t0;
 	u32 dt;
+	s32 hb_q16;
 
+#if C_TWO_STAGE_DIAG
+	// 两级校正和本次气压斜率计算一起计入气压校正段。
+	t0 = clock_time();
+	hb_q16 = flight_mm_to_q16(hb_mm);
+	K3Baro_Add(hb_mm, tick, seq);
+	TwoStage_Hb(hb_q16, seq, tick);
+	dt = clock_time() - t0;
+	s_vf_hb_ticks = dt;
+	if (dt > g_vf_diag.hb_max_ticks) g_vf_diag.hb_max_ticks = dt;
+	s_vf_tick_flags |= 4u;
+	g_vf_diag.live_h_q16 = g_two_stage.h_q16;
+	g_vf_diag.live_vz_q16 = g_two_stage.vz_q16;
+#else
+	hb_q16 = flight_mm_to_q16(hb_mm);
 	if (!s_vf_hb_ready) {
 		// 第一条有效 HB 只初始化高度，vz=0。
 		VerticalFilter_InitGains(&s_vf_run, hb_q16,
 								 VF_DIAG_KH_Q16, VF_DIAG_KV_Q16);
 		s_vf_run.last_hb_seq = seq;
 		s_vf_run.have_hb = 1;
-		s_vf_hb_ready = 1;
-		g_vf_diag.init_hb_seq = seq;
-		g_vf_diag.live_h_q16 = s_vf_run.h_q16;
-		g_vf_diag.live_vz_q16 = 0;
-		g_vf_diag.flags |= 1u;
-		g_vf_diag.hb_count++;
-#if C_VF_SERIAL_LOG
-		vf_log_hb(hb_q16, seq, tick, sample);
-#endif
-		return;
+	} else {
+		t0 = clock_time();
+		(void)VerticalFilter_Hb(&s_vf_run, hb_q16, seq, tick);
+		s_vf_tick_flags |= 4u; // 气压高度修正
+		dt = clock_time() - t0;
+		s_vf_hb_ticks = dt;
+		if (dt > g_vf_diag.hb_max_ticks) g_vf_diag.hb_max_ticks = dt;
 	}
-	t0 = clock_time();
-	(void)VerticalFilter_Hb(&s_vf_run, hb_q16, seq, tick);
-	s_vf_tick_flags |= 4u; // HB 修正
-	dt = clock_time() - t0;
-	s_vf_hb_ticks = dt;
-	if (dt > g_vf_diag.hb_max_ticks) g_vf_diag.hb_max_ticks = dt;
 	g_vf_diag.live_h_q16 = s_vf_run.h_q16;
 	g_vf_diag.live_vz_q16 = s_vf_run.vz_q16;
+#endif
+	if (!s_vf_hb_ready) {
+		s_vf_hb_ready = 1;
+		g_vf_diag.init_hb_seq = seq;
+		g_vf_diag.flags |= 1u;
+	}
 	g_vf_diag.hb_count++;
 #if C_VF_SERIAL_LOG
 	vf_log_hb(hb_q16, seq, tick, sample);
@@ -679,14 +709,10 @@ static void flight_baro_step(void)
 		s_pending_hb_valid = 0;
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG && !C_AZ_HB_DIAG
 		if (BaroAltitude_Update(&s_vf_alt, &sample, now, 1)) {
-			flight_vf_diag_hb(flight_mm_to_q16(s_vf_alt.hb_mm),
+			flight_vf_diag_hb(s_vf_alt.hb_mm,
 							  sample.sequence, sample.tick, &sample);
-#if C_K3_DIAG
+#if C_K3_DIAG && !C_TWO_STAGE_DIAG
 			K3Baro_Add(s_vf_alt.hb_mm, sample.tick, sample.sequence);
-#endif
-#if C_TWO_STAGE_DIAG
-			TwoStage_Hb(flight_mm_to_q16(s_vf_alt.hb_mm),
-						sample.sequence, sample.tick);
 #endif
 		}
 #endif
@@ -726,8 +752,8 @@ static void flight_baro_step(void)
 					g_az_hb_diag.hb_seq = sample.sequence;
 					g_az_hb_diag.hb_zero_ready = s_baro_alt.zero_ready;
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
-					flight_vf_diag_hb(flight_mm_to_q16(s_baro_alt.hb_mm),
-									  sample.sequence, sample.tick);
+					flight_vf_diag_hb(s_baro_alt.hb_mm,
+									  sample.sequence, sample.tick, &sample);
 #endif
 					AzHbLog_Hb(sample.tick, sample.sequence,
 							   s_baro_alt.hb_mm, 1,
@@ -1042,13 +1068,6 @@ void FlightLoop_Process(void)
 					AttitudeEstimate_GetState(&s_fl.attitude),
 					imu.acc_mg, imu.tick, imu.tick, 1, 1)) {
 				s_az_valid_tick = 1;
-#if C_TWO_STAGE_DIAG
-				if (s_vf_bias_ready) {
-					TwoStage_Az(g_vf_diag.az_used_q16, imu.tick,
-								(u16)MotorMixer_Thrust(s_fl.rc.cmd[0]),
-								(LFmotDuty | LBmotDuty | RBmotDuty | RFmotDuty) ? 1u : 0u);
-				}
-#endif
 				s_az_raw_z = imu.raw_acc[2];
 				s_az_pre_z = imu.acc_pre_lpf_mg[2];
 				s_az_post_z = imu.acc_mg[2];
@@ -1057,7 +1076,7 @@ void FlightLoop_Process(void)
 					s_az_debias -= (s_vf_bias_q16 * 1000) / 65536;
 				flight_vf_diag_az(flight_mm_to_q16(s_vf_vaccel.az_mm_s2),
 								   imu.tick, imu.acc_mg, imu.gyro_q10,
-								   imu.dt_ticks);
+								   imu.dt_ticks, s_fl.rc.cmd[0]);
 			}
 #endif
 #if C_AZ_HB_DIAG
@@ -1118,7 +1137,10 @@ void FlightLoop_Process(void)
 		s32 h_q16;
 		s32 vz_q16;
 		u8 alt_ok;
-#if C_K3_DIAG
+#if C_TWO_STAGE_K3
+		// 实飞候选：K3 使用两级互补输出。
+		TwoStage_Get(&h_q16, &vz_q16, &alt_ok);
+#elif C_K3_DIAG
 		// 诊断版 K3 使用独立气压估计，不经过 AZ 融合。
 		K3Baro_Get(now, &h_q16, &vz_q16, &alt_ok);
 #else
@@ -1136,8 +1158,6 @@ void FlightLoop_Process(void)
 								 alt_ok, h_q16, vz_q16, s_fl.rc.cmd[0]);
 		s_alt_hold_key_press = 0;
 #if C_K3_DIAG
-		// 诊断版只记录 K3 请求，电机实际沿用手动油门。
-		thr_cmd = s_fl.rc.cmd[0];
 		K3Diag_Update(now, &s_alt_hold, s_alt_hold.trim,
 					  s_alt_hold.base_throttle, out, s_fl.rc.cmd[0],
 					  (u16)MotorMixer_Thrust(s_alt_hold.base_throttle),
@@ -1145,6 +1165,13 @@ void FlightLoop_Process(void)
 					  (s_alt_hold.last_h_q16 * 1000) / 65536,
 					  (s_alt_hold.last_vz_q16 * 1000) / 65536,
 					  alt_ok, s_fl.safety.armed);
+#endif
+#if C_TWO_STAGE_K3
+		// 实飞候选：K3 输出真正进入混控。
+		thr_cmd = out;
+#elif C_K3_DIAG
+		// 仅诊断：电机沿用当前手动油门。
+		thr_cmd = s_fl.rc.cmd[0];
 #else
 		thr_cmd = out;
 #endif
@@ -1190,17 +1217,21 @@ void FlightLoop_Process(void)
 #if C_STATE_STATS
 			StateStats_Update(now, s_fl.safety.armed, (u16)base_pwm,
 							  LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty,
-							  (s_vf_run.h_q16 * 1000) / 65536,
-							  (s_vf_run.vz_q16 * 1000) / 65536,
+							  (g_vf_diag.live_h_q16 * 1000) / 65536,
+							  (g_vf_diag.live_vz_q16 * 1000) / 65536,
 							  s_vf_alt.sample_sequence,
 							  s_vf_alt.hb_mm, g_vf_diag.az_used_q16,
 							  g_vf_diag.full_max_ticks,
 							  g_vf_diag.remain_min_ticks,
 							  g_vf_diag.missed_ticks,
+#if C_TWO_STAGE_DIAG
+							  (s_vf_bias_ready && g_two_stage.valid) ? 1u : 0u);
+#else
 							  (s_vf_bias_ready && s_vf_run.valid
 							   && s_vf_hb_ready
 							   && (u32)(now - s_vf_alt.sample_tick)
 								  <= 2500u * FLIGHT_TICKS_PER_MS) ? 1u : 0u);
+#endif
 #endif
 #if C_AZ_SAMPLE_IMAGE
 			if (s_azs_valid) {
