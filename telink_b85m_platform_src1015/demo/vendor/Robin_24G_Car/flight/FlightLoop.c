@@ -38,6 +38,9 @@ static void flight_vf_link_check(void)
 #if C_STATE_STATS
 #include "StateStats.h"
 #endif
+#if C_TWO_STAGE_DIAG
+#include "TwoStage.h"
+#endif
 #if C_K3_DIAG
 #include "K3Baro.h"
 #endif
@@ -868,6 +871,9 @@ void FlightLoop_Init(void)
 #if C_K3_DIAG
 	K3Diag_Init();
 	K3Baro_Init();
+#endif
+#if C_TWO_STAGE_DIAG
+	TwoStage_Init();
 #endif
 	s_fl.inited = 1;
 }

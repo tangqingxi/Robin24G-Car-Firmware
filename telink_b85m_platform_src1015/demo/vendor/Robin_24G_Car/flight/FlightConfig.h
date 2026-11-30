@@ -27,6 +27,9 @@
 #endif
 #endif
 
+#ifndef C_TWO_STAGE_DIAG
+#define C_TWO_STAGE_DIAG 0
+#endif
 #ifndef C_K3_DIAG
 #define C_K3_DIAG 0
 #endif
