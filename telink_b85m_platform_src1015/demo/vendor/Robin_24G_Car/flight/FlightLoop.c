@@ -38,6 +38,9 @@ static void flight_vf_link_check(void)
 #if C_STATE_STATS
 #include "StateStats.h"
 #endif
+#if C_ALT_CURVE_UART
+#include "AltCurveLog.h"
+#endif
 #if C_AUTO_ALT
 #include "AutoAlt.h"
 #endif
@@ -922,6 +925,9 @@ void FlightLoop_Init(void)
 #if C_AUTO_ALT
 	AutoAlt_Init();
 #endif
+#if C_ALT_CURVE_UART
+	AltCurve_Init();
+#endif
 	s_fl.inited = 1;
 }
 
@@ -1247,6 +1253,16 @@ void FlightLoop_Process(void)
 #endif
 #if C_AUTO_ALT
 			AutoAlt_Actual(LFmotDuty, LBmotDuty, RBmotDuty, RFmotDuty);
+#endif
+#if C_ALT_CURVE_UART
+			{
+				s32 c_h, c_vz;
+				u8 c_ok;
+				TwoStage_Get(&c_h, &c_vz, &c_ok);
+				AltCurve_Update(now, c_h, s_vf_alt.hb_mm, c_vz,
+								s_vf_alt.sample_sequence, c_ok,
+								(u16)LFmotDuty);
+			}
 #endif
 #if C_STATE_STATS
 			StateStats_Update(now, s_fl.safety.armed, (u16)base_pwm,

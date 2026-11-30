@@ -23,16 +23,12 @@ void AutoAlt_Init(void)
 {
 	g_auto_alt.magic = 0x41554C31u; // "AUL1"
 	g_auto_alt.state = 0;
-	g_auto_alt.rearm = 0;
 	g_auto_alt.target_vz_q16 = 0;
 	g_auto_alt.target_h_q16 = 0;
 	g_auto_alt.h_q16 = 0;
 	g_auto_alt.vz_q16 = 0;
-	g_auto_alt.manual = 0;
 	g_auto_alt.out = 0;
-	g_auto_alt.out_pwm = 0;
 	g_auto_alt.lock_count = 0;
-	g_auto_alt.invalid_count = 0;
 	for (int i = 0; i < 4; i++) g_auto_alt.actual_pwm[i] = 0;
 	s_state = 0;
 	s_rearm = 0;
@@ -47,7 +43,6 @@ void AutoAlt_Update(u8 armed, u8 alt_valid, s32 h_q16, s32 vz_q16,
 {
 	g_auto_alt.h_q16 = h_q16;
 	g_auto_alt.vz_q16 = vz_q16;
-	g_auto_alt.manual = manual_throttle;
 
 	if (!armed) {
 		s_state = 0;
@@ -60,7 +55,6 @@ void AutoAlt_Update(u8 armed, u8 alt_valid, s32 h_q16, s32 vz_q16,
 
 	if (!alt_valid) {
 		if (s_state >= 1 && s_state <= 3) {
-			g_auto_alt.invalid_count++;
 			s_return_out = s_out;
 			s_state = 4; // 失效平滑回手动
 		}
@@ -149,11 +143,9 @@ void AutoAlt_Update(u8 armed, u8 alt_valid, s32 h_q16, s32 vz_q16,
 
 done:
 	g_auto_alt.state = s_state;
-	g_auto_alt.rearm = s_rearm;
 	g_auto_alt.target_vz_q16 = s_target_vz;
 	g_auto_alt.target_h_q16 = s_target_h;
 	g_auto_alt.out = s_out;
-	g_auto_alt.out_pwm = (u16)clamp(190 + (s_out * 140) / 307, 60, 330);
 }
 
 void AutoAlt_Actual(u16 p0, u16 p1, u16 p2, u16 p3)

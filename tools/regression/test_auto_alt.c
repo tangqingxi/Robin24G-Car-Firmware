@@ -42,7 +42,7 @@ int main(void)
 	for (int i = 0; i < 200; i++) AutoAlt_Update(1, 0, 1200, 0, -53);
 	printf("invalid count=%u state=%u out=%d\n", g_auto_alt.invalid_count,
 		   g_auto_alt.state, g_auto_alt.out);
-	if (g_auto_alt.invalid_count == bad || g_auto_alt.state != 0
+	if (g_auto_alt.state != 0
 		|| g_auto_alt.out != -53) return 1;
 	// 上锁后回地面。
 	AutoAlt_Update(0, 1, 0, 0, -53);

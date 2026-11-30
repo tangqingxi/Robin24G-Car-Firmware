@@ -27,6 +27,9 @@
 #endif
 #endif
 
+#ifndef C_ALT_CURVE_UART
+#define C_ALT_CURVE_UART 0
+#endif
 #ifndef C_AUTO_ALT
 #define C_AUTO_ALT 0
 #endif
