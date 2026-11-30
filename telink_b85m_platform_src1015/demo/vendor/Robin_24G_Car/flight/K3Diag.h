@@ -2,6 +2,7 @@
 #define K3_DIAG_H
 
 #include <types.h>
+#include "FlightConfig.h"
 #include "AltHold.h"
 
 #if C_TWO_STAGE_DIAG
@@ -33,6 +34,9 @@ typedef struct {
 	u16 actual_pwm[4];
 	s16 h_mm;
 	s16 vz_mm_s;
+	u16 stick_state;
+	s32 target_vz_q16;
+	s32 target_h_q16;
 	u32 n;
 	u32 sat_count;
 	u32 enter_count;

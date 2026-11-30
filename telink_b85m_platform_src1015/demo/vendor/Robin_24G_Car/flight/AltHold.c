@@ -38,6 +38,9 @@ void AltHold_Init(AltHold *a)
 	a->base_pwm = 0;
 	a->target_vz_q16 = 0;
 	a->target_acc_q16 = 0;
+	a->stick_target_vz_q16 = 0;
+	a->stick_state = 0;
+	a->height_locked = 0;
 	a->trim = 0;
 	a->last_h_q16 = 0;
 	a->last_vz_q16 = 0;
@@ -94,6 +97,9 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 			}
 			a->target_vz_q16 = 0;
 			a->target_acc_q16 = 0;
+			a->stick_target_vz_q16 = 0;
+			a->stick_state = 0;
+			a->height_locked = 1;
 			a->trim = 0;
 			a->enter_count++;
 			return clamp_thr(manual_throttle);
@@ -134,9 +140,40 @@ s32 AltHold_Update(AltHold *a, u8 key_press, u8 armed, u8 att_ready,
 		a->trim = 0;
 		return a->return_out;
 	}
-	// 串级 P：高度误差先给目标垂速，再给目标加速度。
-	// NED 向下为正：目标高度 - 当前高度 < 0 表示当前偏低，目标垂速向上为负。
-	a->target_vz_q16 = a->target_h_q16 - h_q16;
+	// PX4 风格：杆控垂速 / 回中刹车 / 锁高。
+	// 中位死区 ±80，最大升降速度初值 1.0 m/s，锁高垂速阈值 0.05 m/s。
+	if (manual_throttle > 80 || manual_throttle < -80) {
+		s32 st = manual_throttle;
+		if (st > 307) st = 307;
+		if (st < -307) st = -307;
+		a->stick_state = 1; // 杆控垂速
+		a->height_locked = 0;
+		a->target_h_q16 = 0;
+		a->stick_target_vz_q16 = -(st * 65536) / 307;
+		a->target_vz_q16 = a->stick_target_vz_q16;
+	} else {
+		if (a->stick_state == 1) {
+			a->stick_state = 2; // 回中先刹车
+			a->target_vz_q16 = 0;
+		}
+		if (a->stick_state == 2) {
+			a->target_vz_q16 = 0;
+			if (vz_q16 <= 3277 && vz_q16 >= -3277) {
+				a->target_h_q16 = h_q16; // 垂速接近零后只锁一次
+				a->height_locked = 1;
+				a->stick_state = 0;
+			}
+		}
+		if (a->stick_state == 0) {
+			if (!a->height_locked) {
+				a->target_h_q16 = h_q16;
+				a->height_locked = 1;
+			}
+			a->target_vz_q16 = a->target_h_q16 - h_q16;
+		}
+	}
+	if (a->target_vz_q16 > 65536) a->target_vz_q16 = 65536;
+	if (a->target_vz_q16 < -65536) a->target_vz_q16 = -65536;
 	a->target_acc_q16 = (a->target_vz_q16 - vz_q16) * 4;
 	{
 		// 推力近似 ∝ PWM²；在锁存基础 PWM 附近线性化。

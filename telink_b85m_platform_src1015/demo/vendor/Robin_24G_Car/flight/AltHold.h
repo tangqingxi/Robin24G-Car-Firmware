@@ -33,6 +33,9 @@ typedef struct __attribute__((aligned(4))) {
 	s32 base_pwm;
 	s32 target_vz_q16;
 	s32 target_acc_q16;
+	s32 stick_target_vz_q16;
+	u8 stick_state;
+	u8 height_locked;
 	s32 trim;
 	s32 last_h_q16;
 	s32 last_vz_q16;

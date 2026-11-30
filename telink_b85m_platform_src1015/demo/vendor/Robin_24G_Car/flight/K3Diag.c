@@ -22,6 +22,9 @@ void K3Diag_Init(void)
 	for (int i = 0; i < 4; i++) g_k3_diag.actual_pwm[i] = 0;
 	g_k3_diag.h_mm = 0;
 	g_k3_diag.vz_mm_s = 0;
+	g_k3_diag.stick_state = 0;
+	g_k3_diag.target_vz_q16 = 0;
+	g_k3_diag.target_h_q16 = 0;
 	g_k3_diag.n = 0;
 	g_k3_diag.sat_count = 0;
 	g_k3_diag.enter_count = 0;
@@ -57,6 +60,9 @@ void K3Diag_Update(u32 now, const AltHold *a,
 	g_k3_diag.req_pwm = req_pwm;
 	g_k3_diag.h_mm = (s16)h_mm;
 	g_k3_diag.vz_mm_s = (s16)vz_mm_s;
+	g_k3_diag.stick_state = a->stick_state;
+	g_k3_diag.target_vz_q16 = a->target_vz_q16;
+	g_k3_diag.target_h_q16 = a->target_h_q16;
 	g_k3_diag.enter_count = a->enter_count;
 	g_k3_diag.exit_count = a->exit_count;
 	g_k3_diag.selftest = K3Baro_SelfTest();
