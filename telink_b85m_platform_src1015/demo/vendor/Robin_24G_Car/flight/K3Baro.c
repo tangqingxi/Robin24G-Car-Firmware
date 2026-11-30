@@ -126,6 +126,10 @@ void K3Baro_Add(s32 h_mm, u32 tick, u32 seq)
 	if (s_have_seq && seq == s_seq) return;
 	s_have_seq = 1;
 	s_seq = seq;
+	if (s_count && (s32)(tick - s_tick[(s_head + K3_BARO_N - 1u) % K3_BARO_N])
+		> (s32)K3_BARO_MAX_AGE_TICKS) {
+		s_expired = 1;
+	}
 	if (s_expired) {
 		// 过期后旧样本全部作废，重新积累。
 		s_head = 0;
@@ -153,7 +157,7 @@ void K3Baro_Get(u32 now, s32 *h_q16, s32 *vz_q16, u8 *valid)
 	idx = (u8)((s_head + K3_BARO_N - 1u) % K3_BARO_N);
 	*h_q16 = (s_h[idx] * 65536) / 1000;
 	age = now - s_tick[idx];
-	if (age > 2500u * 24000u) {
+	if (age > K3_BARO_MAX_AGE_TICKS) {
 		s_expired = 1;
 		return;
 	}

@@ -4,6 +4,7 @@
 #include <types.h>
 
 #define K3_BARO_N 8u
+#define K3_BARO_MAX_AGE_TICKS (2500u * 24000u)
 
 void K3Baro_Init(void);
 void K3Baro_Add(s32 h_mm, u32 tick, u32 seq);
