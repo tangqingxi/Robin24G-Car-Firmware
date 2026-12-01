@@ -19,6 +19,7 @@ typedef struct {
 	s32 vz_q16;
 	s32 manual;
 	s32 out;
+	s32 i_q16;
 	u16 out_pwm;
 	u16 actual_pwm[4];
 	u32 lock_count;
