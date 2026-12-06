@@ -53,7 +53,7 @@
       },
       "host_regression": "通过：k3_hover166、baro64_k3_hover166_flow、完整 run_key_regression.ps1。",
       "tc32_build": "通过；a1d923c 独立重建 BIN 一致。",
-      "board_test": "未烧录/待板测。"
+      "board_test": "待测"
     },
     "k3_cascade_pi": {
       "role": "K3 锁存油门 P–PI 回退候选",
@@ -69,8 +69,8 @@
       "doc": "versions/cascade_pi/BARO64_K3_CASCADE_PI.md",
       "flash_address": "0x4000",
       "build_flag": "-DC_BARO64_K3_CASCADE=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1",
-      "source_commit": "a1d923cdad13d0dd00444932ef0ba1291ce81b80",
-      "source_note": "原镜像构建于悬停 166 改动前的未提交工作区；a1d923c 独立重建 BIN 为 90FA0528718CB6820FAA6B490EC8C794380630937E3A1F9DE69ADF70895826E2（同 33220 字节），保留原 7AB6... 镜像。差异来自共享 K3 源码的 K6 base_pwm/悬停分支；P–PI 行为回归通过。",
+      "source_commit": null,
+      "source_note": "原 BIN/ELF/map 的精确源码提交待确认；a1d923c 是重建参考。原交付 BIN 与 a1d923c 重建 BIN 同为 33220 字节，118 个字节不同；交付 SHA256 7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2，重建 SHA256 90FA0528718CB6820FAA6B490EC8C794380630937E3A1F9DE69ADF70895826E2。保留原 BIN/ELF/map。",
       "key_params": {
         "height_tau_ms": 3000,
         "vz_tau_ms": 2000,
@@ -84,8 +84,13 @@
         "trim_step": 1
       },
       "host_regression": "通过：k3_cascade、baro64_k3_cascade_flow、完整 run_key_regression.ps1。",
-      "tc32_build": "原镜像保留；a1d923c 重建 BIN 哈希不同（见 source_note），行为回归通过。",
-      "board_test": "未烧录/待板测。"
+      "tc32_build": "原镜像保留；a1d923c 独立重建 BIN 同为 33220 字节，118 字节不同（7AB6... vs 90FA...），行为回归通过。",
+      "board_test": "未烧录/待板测。",
+      "source_commit_status": "待确认",
+      "rebuild_reference_commit": "a1d923cdad13d0dd00444932ef0ba1291ce81b80",
+      "rebuild_bin_bytes": 33220,
+      "rebuild_bin_sha256": "90FA0528718CB6820FAA6B490EC8C794380630937E3A1F9DE69ADF70895826E2",
+      "bin_diff_bytes": 118
     },
     "baro64_est_diag": {
       "role": "64 Hz 纯气压高度/垂速诊断",
@@ -96,13 +101,13 @@
       "elf_bytes": 162062,
       "elf_sha256": "F29A5FC22B5352F2C451D3CB007BAD70C9B9020B9B5FB6C7F8B36BAF0F92A5A7",
       "map": "versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.map",
-      "map_bytes": 276468,
-      "map_sha256": "7D255ED9E403E81D74D39FA9D1B796F4AD278B1CD82828A08D4260ECF3C895D1",
+      "map_bytes": 315910,
+      "map_sha256": "8CD94935926EE745262D06DEA3DD986B7BE0A5237A577C91DACD6FF3C13BF2D1",
       "doc": "versions/baro64_est_diag/BARO64_EST_DIAG.md",
       "flash_address": "0x4000",
       "build_flag": "-DC_BARO_RATE_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1",
       "source_commit": "a1d923cdad13d0dd00444932ef0ba1291ce81b80",
-      "source_note": "从 a1d923c 独立重建，BIN 逐字节一致；ELF/map 为交付同次构建。",
+      "source_note": "从 a1d923c 独立重建，BIN 和 ELF 逐字节一致；map 采用本次重建。",
       "key_params": {
         "baro_hz": 64,
         "osr": 8,
@@ -113,8 +118,10 @@
         "vz_tau_ms": 2000
       },
       "host_regression": "通过：baro64_est、baro64_q16、baro64_b6_overflow、baro64_ui、完整 run_key_regression.ps1。",
-      "tc32_build": "通过；a1d923c 独立重建 BIN 一致。",
-      "board_test": "已有 2026-12-05 64 Hz 抬放记录（见 docs/EXPERIMENTS.md）；本镜像待板测。"
+      "tc32_build": "通过；a1d923c 独立重建 BIN/ELF 一致；map 采用本次重建。",
+      "board_test": "已有 2026-12-05 64 Hz 抬放记录（见 docs/EXPERIMENTS.md）；本镜像待板测。",
+      "map_source": "2026-12-06 从 a1d923c 按清单开关独立重建；BIN/ELF 逐字节一致",
+      "map_previous_git_ref": "14dd6c8:firmware_delivery/versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.map"
     },
     "bootloader": {
       "role": "无 OTA bootloader",

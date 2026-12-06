@@ -1,3 +1,6 @@
+> 历史说明。当前固件入口见 `../README.md`；本文件的旧路径已按新目录修正，
+> 已退役文件给出可验证的 Git 恢复引用。
+
 > 鍘嗗彶璇︾粏璇存槑銆傚綋鍓嶇儳褰曞叆鍙ｃ€佹牎楠屽懡浠ゅ拰鏃т欢浣嶇疆浠?`README.md` / `INVENTORY.md` 涓哄噯銆?
 
 # Robin_24G_Car 鐑у綍闀滃儚浜や粯璇存槑
@@ -10,8 +13,8 @@
 
 | 鐢ㄩ€?| 鍊欓€夋枃浠?| 瀛楄妭 | SHA256 | 鐑у綍鍦板潃 | 鏋勫缓寮€鍏?|
 |---|---|---:|---|---|---|
-| 姝ｅ父椋炴帶 | [`archive/Robin_24G_Car_flight_control_alignfix.bin`](archive/Robin_24G_Car_flight_control_alignfix.bin) | 24900 | `008FB301A43782E1F74046C755FC8D942229C6468D68F18057C5E73AF8449087` | 0x4000 | `-DC_FLIGHT_CONTROL_EN=1` |
-| 瑙ｉ攣璇婃柇 | [`archive/Robin_24G_Car_flight_arm_debug_alignfix.bin`](archive/Robin_24G_Car_flight_arm_debug_alignfix.bin) | 30452 | `1FA9323EF35333E201C87A32E4AE6B00F87508C0CC725FFE93BDA10817A1E189` | 0x4000 | `-DC_FLIGHT_CONTROL_EN=1 -DC_FLIGHT_ARM_DEBUG=1` |
+| 姝ｅ父椋炴帶 | `archive/Robin_24G_Car_flight_control_alignfix.bin`（恢复：git show 412d6b5:firmware_delivery/candidates/Robin_24G_Car_flight_control_alignfix.bin） | 24900 | `008FB301A43782E1F74046C755FC8D942229C6468D68F18057C5E73AF8449087` | 0x4000 | `-DC_FLIGHT_CONTROL_EN=1` |
+| 瑙ｉ攣璇婃柇 | `archive/Robin_24G_Car_flight_arm_debug_alignfix.bin`（恢复：git show 412d6b5:firmware_delivery/candidates/Robin_24G_Car_flight_arm_debug_alignfix.bin） | 30452 | `1FA9323EF35333E201C87A32E4AE6B00F87508C0CC725FFE93BDA10817A1E189` | 0x4000 | `-DC_FLIGHT_CONTROL_EN=1 -DC_FLIGHT_ARM_DEBUG=1` |
 
 - 涓や唤鍊欓€夊潎浠庡悓涓€淇鎻愪氦鏋勫缓锛涙甯稿€欓€夋棤 UART 璇婃柇锛岃瘖鏂€欓€夊鐢ㄧ幇鏈?
   `--arm-debug` GUI/CSV銆?
@@ -29,10 +32,10 @@ python uart_sensor_monitor.py --port COM12 --arm-debug --duration 60 --csv "..\d
 
 | 鐢ㄩ€?| 鍊欓€夋枃浠?| 瀛楄妭 | SHA256 | 鐑у綍鍦板潃 |
 |---|---|---:|---|---|
-| 鏃?OTA bootloader | [`candidates/Robin_24G_Bootloader_no_ota.bin`](candidates/Robin_24G_Bootloader_no_ota.bin) | 6844 | `4BA1B269A24779D664360B1F405374975241E86E7D90291CB904EBB41D014096` | 0x0 |
-| 200Hz 椋炴帶 + FlightLog | [`candidates/Robin_24G_Car_flight_control_log.bin`](candidates/Robin_24G_Car_flight_control_log.bin) | 27636 | `989AA5573CE4DE210278096E630AEBB11B88CA054F780D7B9F1BDA6071F33562` | 0x4000 |
-| 鏃ュ織+鏃跺簭璇婃柇 | [`candidates/Robin_24G_Car_flight_log_debug.bin`](candidates/Robin_24G_Car_flight_log_debug.bin) | 33844 | `AE8C58EA4E2C154E4190B383930F916E1E8C9E0CEF5BC4AF17EFF556A1ED713A` | 0x4000 |
-| 閬ユ帶鍣ㄥ綍鍒堕敭淇 | [`candidates/Robin_24G_Remote_logkey.bin`](candidates/Robin_24G_Remote_logkey.bin) | 19880 | `C11CD83F5D19AFE5289DE60561A4D338B5290BB64974B407EA9C57596DE96F09` | 0x0 |
+| 鏃?OTA bootloader | [`candidates/Robin_24G_Bootloader_no_ota.bin`](../auxiliary/Robin_24G_Bootloader_no_ota.bin) | 6844 | `4BA1B269A24779D664360B1F405374975241E86E7D90291CB904EBB41D014096` | 0x0 |
+| 200Hz 椋炴帶 + FlightLog | `candidates/Robin_24G_Car_flight_control_log.bin`（恢复：git show 59fddea^:firmware_delivery/candidates/Robin_24G_Car_flight_control_log.bin） | 27636 | `989AA5573CE4DE210278096E630AEBB11B88CA054F780D7B9F1BDA6071F33562` | 0x4000 |
+| 鏃ュ織+鏃跺簭璇婃柇 | `candidates/Robin_24G_Car_flight_log_debug.bin`（恢复：git show 59fddea^:firmware_delivery/candidates/Robin_24G_Car_flight_log_debug.bin） | 33844 | `AE8C58EA4E2C154E4190B383930F916E1E8C9E0CEF5BC4AF17EFF556A1ED713A` | 0x4000 |
+| 閬ユ帶鍣ㄥ綍鍒堕敭淇 | [`candidates/Robin_24G_Remote_logkey.bin`](../auxiliary/Robin_24G_Remote_logkey.bin) | 19880 | `C11CD83F5D19AFE5289DE60561A4D338B5290BB64974B407EA9C57596DE96F09` | 0x0 |
 
 - 鏃ュ織鍖?`0x10000..0x1CFFF`锛?3脳4KiB锛夛紝甯冨眬 v2锛涘綍鍒剁敱閬ユ帶 K3鈥滄紨绀衡€濋敭 0x0004 鍚姩銆?
 - v2 姣忔墖鍖?256B 澶淬€?5 涓?256B 鐗╃悊椤点€佹瘡椤?4 鏉?56B锛沚aseline/summary/tail 鍒嗘鍐欏叆锛屾棫 v1 浠嶅彲瀵煎嚭銆?
@@ -57,8 +60,8 @@ Set-Location "E:\娉℃搏绾搁鏈篭code\tools"
 
 | 鐢ㄩ€?| 浜や粯鏂囦欢 | 瀛楄妭 | SHA256 | 鐑у綍鍦板潃 | 涓婁綅鏈?|
 |---|---|---|---|---|---|
-| **褰撳墠 200 Hz 椋炴帶锛堟棤瀹炴椂涓插彛锛?* | [`archive/Robin_24G_Car_flight_control.bin`](archive/Robin_24G_Car_flight_control.bin) | 28500 | `AA3D53590D2C366EE203B9840207ABCA4E434E5281C77A72FB9F4C59AFEEAB60` | 0x4000 | 姝ｅ父杩愯鏃犲疄鏃跺浘锛涘巻鍙叉姤鏂囦粛鍙敤 `--l400` 瑙ｆ瀽 |
-| **鍏酱鏍″噯缁存姢鐗?* | [`daily/Robin_24G_Car_maint_269a.bin`](daily/Robin_24G_Car_maint_269a.bin) | 17716 | `F8E59BD29D35C2D8138F9CE60D5202C32907DFB50C7B469EFF60DF123B5C5C38` | 0x4000 | 涓変釜鏍″噯鑴氭湰锛涢粯璁?0x269A 鍏酱妯″紡 |
+| **褰撳墠 200 Hz 椋炴帶锛堟棤瀹炴椂涓插彛锛?* | `archive/Robin_24G_Car_flight_control.bin`（恢复：git show 412d6b5:firmware_delivery/daily/Robin_24G_Car_flight_control.bin） | 28500 | `AA3D53590D2C366EE203B9840207ABCA4E434E5281C77A72FB9F4C59AFEEAB60` | 0x4000 | 姝ｅ父杩愯鏃犲疄鏃跺浘锛涘巻鍙叉姤鏂囦粛鍙敤 `--l400` 瑙ｆ瀽 |
+| **鍏酱鏍″噯缁存姢鐗?* | [`daily/Robin_24G_Car_maint_269a.bin`](../auxiliary/Robin_24G_Car_maint_269a.bin) | 17716 | `F8E59BD29D35C2D8138F9CE60D5202C32907DFB50C7B469EFF60DF123B5C5C38` | 0x4000 | 涓変釜鏍″噯鑴氭湰锛涢粯璁?0x269A 鍏酱妯″紡 |
 
 - **200 Hz 椋炴帶**锛氭瀯寤烘簮鐮?`f7cf2ae`锛岃涓哄熀绾垮崟鐙褰?
   `b3cb56f`锛涙瀯寤哄紑鍏?`-DC_FLIGHT_CONTROL_EN=1`銆?ms 鑺傛媿锛屾甯歌繍琛屼笉鍐嶅彂閫?
@@ -82,10 +85,10 @@ Set-Location "E:\娉℃搏绾搁鏈篭code\tools"
 
 | 鐢ㄩ€?| 鏂囦欢 | 瀛楄妭 | SHA256 | 鐑у綍鍦板潃 | 璇存槑 |
 |---|---|---|---|---|---|
-| 鎷嗗垎鍓嶉鎺у洖閫€浠讹紙`b3cb56f`锛?| [`archive/Robin_24G_Car_flight_control_b3cb56f.bin`](archive/Robin_24G_Car_flight_control_b3cb56f.bin) | 35108 | `F8607D150B56FCDABEDC10F1DE8AE514039CED1CCEB6F500DC5B35A3C8824BF5` | 0x4000 | 鎷嗗垎鍓?200Hz 鑱旇皟闀滃儚锛屼粎鍥為€€ |
-| 鍘嗗彶 400 Hz 鑱旇皟鐗?| [`archive/Robin_24G_Car_rc_loop400.bin`](archive/Robin_24G_Car_rc_loop400.bin) | 25156 | `3F8F62093D97F48E98F8F1B287C05011B4CDCA534CB74E49657F19AD547AA821` | 0x4000 | `7d01167`锛宍-DC_RC_LOOP_400_EN=1`锛孡400 闀胯锛屼粎鍥為€€ |
-| 鍗曠嫭鐨?RC 鑱旇皟鐗?| [`archive/Robin_24G_Car_rc_bringup.bin`](archive/Robin_24G_Car_rc_bringup.bin) | 18228 | `476628BD9A3FE679E857104A36956E611ECCE775E327FD8D3CC76235EE152F0F` | 0x4000 | 鏋勫缓寮€鍏?`-DC_RC_BRINGUP_EN=1`锛屼覆鍙ｈ緭鍑?`RC lk=...`锛涘綋鍓嶇洃瑙嗗櫒鏈В鏋愯繖绉嶆枃鏈紝浠呭綊妗?|
-| 鍘嗗彶濮挎€佺増锛堥噸寤哄洖閫€浠讹級 | [`archive/Robin_24G_Car_att_bench_dad49ff_rebuilt.bin`](archive/Robin_24G_Car_att_bench_dad49ff_rebuilt.bin) | 24852 | `54CE488F2F0AB045A924CFF2CFF25772798D0F02D12F841AD88276746D781BD1` | 0x4000 | 榛樿鍙版灦濮挎€佹ā寮忥紙`C_ATT_BENCH_EN=1`锛屾棤鑱旇皟瀹忥級锛屼覆鍙ｈ緭鍑?`ATT ...` / `STA ...`锛涚洃瑙嗗櫒鐢?`--attitude` |
+| 鎷嗗垎鍓嶉鎺у洖閫€浠讹紙`b3cb56f`锛?| [`archive/Robin_24G_Car_flight_control_b3cb56f.bin`](../archive/Robin_24G_Car_flight_control_b3cb56f.bin) | 35108 | `F8607D150B56FCDABEDC10F1DE8AE514039CED1CCEB6F500DC5B35A3C8824BF5` | 0x4000 | 鎷嗗垎鍓?200Hz 鑱旇皟闀滃儚锛屼粎鍥為€€ |
+| 鍘嗗彶 400 Hz 鑱旇皟鐗?| [`archive/Robin_24G_Car_rc_loop400.bin`](../archive/Robin_24G_Car_rc_loop400.bin) | 25156 | `3F8F62093D97F48E98F8F1B287C05011B4CDCA534CB74E49657F19AD547AA821` | 0x4000 | `7d01167`锛宍-DC_RC_LOOP_400_EN=1`锛孡400 闀胯锛屼粎鍥為€€ |
+| 鍗曠嫭鐨?RC 鑱旇皟鐗?| [`archive/Robin_24G_Car_rc_bringup.bin`](../archive/Robin_24G_Car_rc_bringup.bin) | 18228 | `476628BD9A3FE679E857104A36956E611ECCE775E327FD8D3CC76235EE152F0F` | 0x4000 | 鏋勫缓寮€鍏?`-DC_RC_BRINGUP_EN=1`锛屼覆鍙ｈ緭鍑?`RC lk=...`锛涘綋鍓嶇洃瑙嗗櫒鏈В鏋愯繖绉嶆枃鏈紝浠呭綊妗?|
+| 鍘嗗彶濮挎€佺増锛堥噸寤哄洖閫€浠讹級 | [`archive/Robin_24G_Car_att_bench_dad49ff_rebuilt.bin`](../archive/Robin_24G_Car_att_bench_dad49ff_rebuilt.bin) | 24852 | `54CE488F2F0AB045A924CFF2CFF25772798D0F02D12F841AD88276746D781BD1` | 0x4000 | 榛樿鍙版灦濮挎€佹ā寮忥紙`C_ATT_BENCH_EN=1`锛屾棤鑱旇皟瀹忥級锛屼覆鍙ｈ緭鍑?`ATT ...` / `STA ...`锛涚洃瑙嗗櫒鐢?`--attitude` |
 
 鍘嗗彶濮挎€佺増鐨勮鏄庤鍗曠嫭鐪嬶細
 
@@ -98,7 +101,7 @@ Set-Location "E:\娉℃搏绾搁鏈篭code\tools"
 
 ### 涓撶敤瑙ｉ攣璇婃柇闀滃儚
 
-[`archive/Robin_24G_Car_flight_arm_debug.bin`](archive/Robin_24G_Car_flight_arm_debug.bin)
+`archive/Robin_24G_Car_flight_arm_debug.bin`（恢复：git show f7cf2ae:firmware_delivery/arm_debug/Robin_24G_Car_flight_arm_debug.bin）
 
 ```text
 33876 瀛楄妭
@@ -228,4 +231,4 @@ python firmware_delivery\test_verify_hashes.py
 | 鍘嗗彶濮挎€佺増锛堝綊妗ｏ級 | `--attitude` | 涓嶉€傜敤 |
 | RC 鑱旇皟鐗堬紙褰掓。锛?| 褰撳墠鏈В鏋愶紙鏂囨湰 `RC lk=...`锛?| 涓嶉€傜敤 |
 
-鍏蜂綋涓插彛鍛戒护瑙?[`../tools/README.md`](../tools/README.md) 绗?4 鑺傘€?
+鍏蜂綋涓插彛鍛戒护瑙?[`../tools/README.md`](../../tools/README.md) 绗?4 鑺傘€?

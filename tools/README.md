@@ -26,7 +26,7 @@ python tools\build_tc32_flight.py
 python tools\check_bin_size.py path\to\Robin_24G_Car_Flash.bin
 ```
 
-正常飞控构建会在系统临时目录创建本次的输出子目录，并打印 BIN 路径和 SHA256。已验收的日常烧录文件见[固件交付](../firmware_delivery/README.md)。需要浮点验收时使用[浮点探针构建命令](float_probe/README.md)。
+正常飞控构建会在系统临时目录创建本次的输出子目录，并打印 BIN 路径和 SHA256。已验收的日常烧录文件见[固件交付](../firmware_delivery/README.md)。浮点探针构建目录已退役；需要查看原说明时用 `git show ea43987:tools/float_probe/README.md` 恢复。
 
 正常飞行构建开关：
 

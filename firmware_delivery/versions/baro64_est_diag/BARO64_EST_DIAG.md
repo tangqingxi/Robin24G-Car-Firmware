@@ -203,6 +203,12 @@ retention 348 + data 12 + bss 2262 = 2622 字节（不含栈）
 - `Robin_24G_Car_baro64_est_diag.elf`
 - `Robin_24G_Car_baro64_est_diag.map`
 
+map 来源：2026-12-06 从 `a1d923c` 按本文件清单开关独立重建，BIN 和
+ELF 与交付件逐字节一致；map 采用这次重建的文件（315910 字节，
+SHA256 `8CD94935926EE745262D06DEA3DD986B7BE0A5237A577C91DACD6FF3C13BF2D1`）。
+旧 map 的 Git 追溯位置：
+`git show 14dd6c8:firmware_delivery/versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.map`。
+
 ## 主机回归
 
 - `baro64_est`：8 s 零点、首样本对齐、0.5 s/2.0 s 低通、重复样本、

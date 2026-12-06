@@ -109,6 +109,79 @@ COM14 采集仍按原流程保存到 `data/logs/baro_comp_<时间>.csv`；采集
   −219.4 Pa，可能是传感器/参考高度差异。ULog 与本机 CSV 的绝对
   时间对齐仍需补证，量化高度误差前应先统一零点和时间轴。
 
+## 6. 2026-12-06 64 Hz 纯气压抬放（最新）
+
+- **条件**：固定机身，64 Hz 温补压力、8 s 静置零点；约 73.5 cm
+  地面↔桌面抬放；原始 CSV 159 s，B6 1514 条、BR 158 条。
+- **固件**：原始 B6 来自 `firmware_delivery/versions/baro64_est_diag/`
+  （64 Hz 纯诊断，高度 τ=500 ms）；回放分析使用 K3 候选估计器
+  （高度 τ=3000 ms、垂速 τ=2000 ms）。
+- **原始数据**：
+  `data/experiments/20261206_baro64_lift/raw/baro_comp_20261206_140530.csv`
+  （SHA256
+  `592ED3EBDAAEE19EE3E369AD266374862ED672BA9084BCE757A310EA909D6FBF`）。
+  原文件在 `data/logs/baro_comp_20261206_140530.csv`，已移入本实验
+  `raw/` 目录。
+- **分析结果**：
+  - `analysis/baro64_k3_3s_replay.csv`（3 s 回放逐样本，SHA256
+    `748244C53B43455B88802400B25D301BA9C15C9CA08C510D168B5F3577810FDC`）
+  - `analysis/baro64_k3_3s_replay.png`（滤波高度/垂速，SHA256
+    `97B0AF4AE864AE3DF4AAC990107921D288D0D1C16A58F52D1B476EBAFE46763D`）
+  - `analysis/replay_report.txt`（事件和停稳窗口文本，SHA256
+    `037FFB2BCD2E386BA06EDDD422939FB5699045EAFA9A137471DB4A53FA171232`）
+- **结论**：回放有效估计 1435 条，覆盖 155 s。69 s 和 123 s 的主要
+  抬放/放下事件 63% 响应分别约 3.08 s 和 4.11 s，与 3 s 高度低通
+  加人手动作时间一致；36 s/51 s 的小动作受压力噪声和事件判据影响，
+  只作量级参考。原始数据在本机归档，Git 只跟踪本索引。
+
+## 7. 2026-12-06 CUAV 十分钟静置
+
+- **条件**：CUAV/PX4 十分钟静置 ULog；记录含
+  `vehicle_air_data`、`vehicle_local_position`、`vehicle_attitude`、
+  `sensor_combined`。
+- **固件/来源**：CUAV/PX4 参考数据，不是本机飞控固件。
+- **原始数据**：
+  `data/experiments/20261206_cuav_static_10min/raw/log_101_2026-12-6-16-10-30.ulg`
+  （SHA256
+  `472F12FDDAF19543B828950350B9E2659AA6A1ADC8E3DFD0C88F236C3C9D88A7`）。
+  ULog 原件仍在
+  `D:\app\Wechat\Users\Documents\xwechat_files\wxid_p943u39vp4o422_85be\msg\file\2026-12\log_101_2026-12-6-16-10-30.ulg`，
+  副本哈希与原件一致。
+- **分析结果**：十分钟气压对照沿用现有的、已去掉飞控输出高度的
+  气压对照图
+  `data/experiments/20261204_cuav_compare/analysis/px4_vs_ours_baro_20261204_183229.png`
+  （SHA256 `4B4380D74C69E57D06F5F45B6B68D5EC7A467FF771297DCDF5F7D4881C4FFC97`）；
+  PX4 内部参考图
+  `px4_sensor_baro_vs_vehicle_air_data.png`
+  （SHA256 `59CA546F92725665FF0B6AD46D24FC595754BFE93E6F755DA417B964DB0F3189`）
+  一并保留。
+- **结论**：现有对照图显示 PX4 与本机 4 Hz 温补气压的波动量级相近
+  （σ≈5.03 vs 3.45 Pa），均值差约 −219 Pa，可能是传感器/参考高度
+  差异。`log_101` 是新的 CUAV/PX4 十分钟原始记录，专用重绘图和
+  与本机 CSV 的绝对时间对齐待补。
+
+## 8. 2026-12-05 CUAV 桌面振动
+
+- **条件**：CUAV/PX4 桌面振动 ULog；记录含
+  `vehicle_air_data`、`vehicle_local_position`、`vehicle_attitude`、
+  `sensor_combined`。
+- **固件/来源**：CUAV/PX4 参考数据，不是本机飞控固件。
+- **原始数据**：
+  `data/experiments/20261205_cuav_desk_vibration/raw/log_99_2026-12-5-16-36-12.ulg`
+  （SHA256
+  `2BEC18420429260218200B72B32E9734E39E9F599875B5B62F26597FC2DF3572`）。
+  ULog 原件仍在
+  `D:\app\Wechat\Users\Documents\xwechat_files\wxid_p943u39vp4o422_85be\msg\file\2026-12\log_99_2026-12-5-16-36-12.ulg`，
+  副本哈希与原件一致。
+- **分析结果**：现有同类桌面振动图
+  `data/experiments/20261205_desk_vibration/analysis/z_axis_20261205_210322_hand_vs_desk.png`
+  （SHA256 `945957CFED77B46B9AD4137964B4F74F2781E385553CBFEE9A35CA9D4CCA1757`）
+  已挂到本索引。
+- **结论**：现有同类图显示桌面加重物/桌上自由与手持条件的 Z 轴均值
+  变化方向相反（桌面约 +170…+300 mg，手持约 −71…−220 mg），说明
+  安装方式/支承条件会改变振动偏置。`log_99` 的 CUAV 专用重绘图和
+  结论待补。
+
 ## 长期保留数据与哈希
 
 以下文件位于本机 `data/experiments/`，**不进入 Git**；本表用于迁移
@@ -130,6 +203,20 @@ COM14 采集仍按原流程保存到 `data/logs/baro_comp_<时间>.csv`；采集
 | CUAV 对照 | `analysis/px4_vs_ours_baro_20261204_183229.png` | `4B4380D7...8C4FFC97` |
 | CUAV 对照 | `analysis/px4_sensor_baro_vs_vehicle_air_data.png` | `59CA546F...DB0F3189` |
 
+### 2026-12-06 新增归档
+
+| 实验 | 文件 | SHA256 |
+|---|---|---|
+| 12-06 64 Hz 抬放 | `20261206_baro64_lift/raw/baro_comp_20261206_140530.csv` | `592ED3EBDAAEE19EE3E369AD266374862ED672BA9084BCE757A310EA909D6FBF` |
+| 12-06 64 Hz 抬放 | `20261206_baro64_lift/analysis/baro64_k3_3s_replay.csv` | `748244C53B43455B88802400B25D301BA9C15C9CA08C510D168B5F3577810FDC` |
+| 12-06 64 Hz 抬放 | `20261206_baro64_lift/analysis/baro64_k3_3s_replay.png` | `97B0AF4AE864AE3DF4AAC990107921D288D0D1C16A58F52D1B476EBAFE46763D` |
+| 12-06 64 Hz 抬放 | `20261206_baro64_lift/analysis/replay_report.txt` | `037FFB2BCD2E386BA06EDDD422939FB5699045EAFA9A137471DB4A53FA171232` |
+| CUAV 十分钟静置 | `20261206_cuav_static_10min/raw/log_101_2026-12-6-16-10-30.ulg` | `472F12FDDAF19543B828950350B9E2659AA6A1ADC8E3DFD0C88F236C3C9D88A7` |
+| CUAV 桌面振动 | `20261205_cuav_desk_vibration/raw/log_99_2026-12-5-16-36-12.ulg` | `2BEC18420429260218200B72B32E9734E39E9F599875B5B62F26597FC2DF3572` |
+
+两个 ULog 的微信原件路径已在第 7、8 节记录；副本哈希与原件一致。
+ULog 专用分析图尚未重绘，索引中挂的是现有同类图。
+
 完整 SHA256 可用：
 
 ```powershell
@@ -141,6 +228,9 @@ Get-FileHash data\experiments\*\analysis\* -Algorithm SHA256
 
 - 12-04/12-05 两组十分钟静置和桌面振动使用的历史诊断固件版本号；
   当前只能从图注、源码目录和归档说明对应到诊断类型。
+- 12-06 `log_101` 十分钟静置和 12-05 `log_99` 桌面振动目前只归档了
+  ULog 原件/副本；索引中挂的是现有同类图，ULog 专用重绘图和结论
+  待补。
 - CUAV ULog 与本机 CSV 的绝对时间对齐；需要同一段静置的时间戳
   才能做严格的同高度误差量化。
 - 11-25/11-30 的早期 CUAV ULog 尚未纳入本索引；对应实验如果继续

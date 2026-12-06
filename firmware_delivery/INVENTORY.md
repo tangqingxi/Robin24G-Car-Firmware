@@ -35,7 +35,7 @@ versions/hover166/BARO64_K3_CASCADE_HOVER166.md
 | 关键参数 | 高度 τ=3000 ms，垂速 τ=2000 ms；高度 P=0.15 s⁻¹；垂速 P=3、I=0.10 s⁻²；上升/下降目标 100/50 mm/s；悬停 PWM=166，切入过渡 4 单位/拍；修正限幅 40、每拍 1 单位 |
 | 主机回归 | 通过：`k3_hover166`、`baro64_k3_hover166_flow`、完整 `run_key_regression.ps1` |
 | TC32 构建 | 通过；从 a1d923c 独立重建 BIN 逐字节一致 |
-| 板测 | 未烧录/待板测 |
+| 板测 | 待测 |
 
 ## 回退：K3 锁存油门 P–PI
 
@@ -48,15 +48,17 @@ versions/cascade_pi/BARO64_K3_CASCADE_PI.md
 
 | 项目 | 值 |
 |---|---|
-| 源码 | 原 BIN 构建于悬停 166 改动前的未提交工作区；最近源码提交为 a1d923c |
+| 源码 | 原 BIN/ELF/map 的精确源码提交待确认；a1d923c 是重建参考 |
 | 构建开关 | `-DC_BARO64_K3_CASCADE=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1` |
 | 字节数 | BIN 33220 / ELF 160911 / map 303159 |
-| SHA256 | BIN `7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2` |
+| 交付 BIN SHA256 | `7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2` |
+| a1d923c 重建 BIN | `90FA0528718CB6820FAA6B490EC8C794380630937E3A1F9DE69ADF70895826E2`，同为 33220 字节 |
+| 交付与重建差异 | 118 个字节不同（首个差异偏移 17556）；保留原 BIN/ELF/map |
 | 烧录地址 | `0x4000` |
 | 关键参数 | 高度 τ=3000 ms，垂速 τ=2000 ms；高度 P=0.15 s⁻¹；垂速 P=3、I=0.10 s⁻²；上升/下降目标 100/50 mm/s；修正限幅 40、每拍 1 单位 |
 | 主机回归 | 通过：`k3_cascade`、`baro64_k3_cascade_flow`、完整回归 |
-| TC32 构建 | 原镜像保留；从 a1d923c 独立重建 BIN 为 `90FA0528718CB6820FAA6B490EC8C794380630937E3A1F9DE69ADF70895826E2`（同 33220 字节），行为回归通过。差异来自共享 K3 源码的 K6 `base_pwm`/悬停分支，保留原镜像。 |
-| 板测 | 未烧录/待板测 |
+| TC32 构建 | 原镜像保留；a1d923c 独立重建 BIN 同为 33220 字节、118 字节不同（7AB6... vs 90FA...），行为回归通过。差异来自共享 K3 源码的 K6 `base_pwm`/悬停分支。 |
+| 板测 | 待测 |
 
 ## 诊断：64 Hz 纯气压高度/垂速
 
@@ -71,8 +73,10 @@ versions/baro64_est_diag/BARO64_EST_DIAG.md
 |---|---|
 | 源码 | a1d923c |
 | 构建开关 | `-DC_BARO_RATE_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1` |
-| 字节数 | BIN 33300 / ELF 162062 / map 276468 |
+| 字节数 | BIN 33300 / ELF 162062 / map 315910 |
 | SHA256 | BIN `3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207` |
+| map 来源 | 2026-12-06 从 a1d923c 按清单开关重建；BIN/ELF 与交付件逐字节一致，map 采用本次重建 |
+| 旧 map | `git show 14dd6c8:firmware_delivery/versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.map` |
 | 烧录地址 | `0x4000` |
 | 关键参数 | 压力 64 Hz/OSR8，温度 1 Hz/OSR1，零点 8000 ms/至少 32 样本，高度 τ=500 ms，垂速 τ=2000 ms |
 | 主机回归 | 通过：`baro64_est`、`baro64_q16`、`baro64_b6_overflow`、`baro64_ui`、完整回归 |

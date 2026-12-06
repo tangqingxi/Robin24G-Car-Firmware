@@ -52,6 +52,11 @@ versions/cascade_pi/     锁存油门 P–PI 回退：BIN/ELF/map/BARO64_K3_CASC
 versions/baro64_est_diag/ 64 Hz 纯气压诊断：BIN/ELF/map/BARO64_EST_DIAG.md
 ```
 
+## 实验记录
+
+- [实验索引](../docs/EXPERIMENTS.md)：64 Hz 抬放、十分钟静置、桌面振动、
+  CUAV/PX4 对照的原始数据、图、哈希和结论。
+
 ## 历史与归档
 
 - [history/INDEX.md](history/INDEX.md)：旧纯 P、旧 AutoAlt、退役气压诊断
