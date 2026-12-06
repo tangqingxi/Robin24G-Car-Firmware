@@ -68,9 +68,21 @@ typedef struct{
  unsigned char Reserve[2];
 }uart_rxdata_t;
 
-#define UART_DATA_LEN    96     // 台架姿态文本约 100 字节；0x269B 帧 44 字节也够用
-									//   调试帧 21B，36B 足够；原 252B 白占 216B 压垮栈
-									//   测量版：性能统计帧 44B，扩到 48B（+12B 静态 RAM）
+// 地面诊断默认关闭；构建时用 -DC_GROUND_UART_DIAG=1 启用。
+#ifndef C_GROUND_UART_DIAG
+#define C_GROUND_UART_DIAG 0
+#endif
+// 地面诊断的 YAW 文本需要 160 字节；K3 串级 K6 帧约 100 字节，留 128 字节。
+// 其余 64 Hz 版本保持 96 字节。
+#if C_GROUND_UART_DIAG
+#define UART_DATA_LEN    160
+#elif (defined(C_BARO64_K3_CASCADE) && C_BARO64_K3_CASCADE) \
+	|| (defined(C_BARO64_K3_CASCADE_HOVER166) \
+		&& C_BARO64_K3_CASCADE_HOVER166)
+#define UART_DATA_LEN    128
+#else
+#define UART_DATA_LEN    96
+#endif
 typedef struct{
  unsigned int len;        // dma len must be 4 byte
  unsigned char data[UART_DATA_LEN];

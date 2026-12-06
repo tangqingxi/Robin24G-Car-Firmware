@@ -1,6 +1,6 @@
 #include "FlightConfig.h"
 
-#if C_BARO64_EST_DIAG
+#if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 #include "Baro64Est.h"
 #include "UserUart.h"
 #ifdef FLIGHT_HOST_TEST
@@ -15,6 +15,13 @@ extern unsigned int clock_time(void);
 	((u32)C_BARO_MAX_AGE_MS * FLIGHT_TICKS_PER_MS)
 #define B64_TELEM_TICKS \
 	((u32)C_BARO64_TELEM_MS * FLIGHT_TICKS_PER_MS)
+
+/* 两个 K3 候选都使用 3000 ms 高度低通；纯诊断镜像继续使用 500 ms。 */
+#if C_BARO64_K3_ANY
+#define B64_HEIGHT_TAU_MS C_BARO64_K3_HEIGHT_TAU_MS
+#else
+#define B64_HEIGHT_TAU_MS C_BARO64_HEIGHT_TAU_MS
+#endif
 
 /* Q16 定点：高度 1 LSB = 1/65536 m ≈ 0.0153 mm；垂速 1 LSB ≈ 0.0153 mm/s。
  * 0.1 Pa 对应 8.5 mm，即 Q16 下 557.056；拆成整数和小数两部分，避免
@@ -137,12 +144,46 @@ static s32 q16_step(s32 diff, s32 alpha_q16, s32 *rem)
 }
 
 // 只在 B6 打包时把 Q16 米/米每秒对称舍入为整 mm/mm/s。
+// 先拆整数和小数部分，避免 q16 * 1000 在约 ±32.8 m 处溢出 32 位。
 static s32 q16_m_to_mm(s32 q16)
 {
-	s32 num = q16 * 1000;
+	s32 whole = q16 / 65536;
+	s32 frac = q16 % 65536;
+	s32 frac_mm;
 
-	if (num >= 0) return (num + 32768) / 65536;
-	return -((-num + 32768) / 65536);
+	if (frac < 0) {
+		u32 mag = (u32)(-(frac + 1)) + 1u;
+
+		frac_mm = -(s32)((mag * 1000u + 32768u) / 65536u);
+	} else {
+		frac_mm = (s32)(((u32)frac * 1000u + 32768u) / 65536u);
+	}
+	return whole * 1000 + frac_mm;
+}
+
+// 把 Q16 高度差换算成 Q16 垂速：diff * 1000 / dt_ms。
+// 按 dt 拆分整数和余数，避免 diff * 1000 溢出；结果对称舍入并饱和。
+static s32 q16_diff_to_vz(s32 diff, u32 dt_ms)
+{
+	u32 mag;
+	u32 q;
+	u32 r;
+	u32 res;
+	u8 neg = diff < 0;
+
+	if (!dt_ms) return 0;
+	mag = neg ? (u32)(-(diff + 1)) + 1u : (u32)diff;
+	q = mag / dt_ms;
+	r = mag % dt_ms;
+	// q * 1000 超过 s32 正端时直接饱和，正常高度差不会到这里。
+	if (q > 2147483u) {
+		return neg ? (-2147483647 - 1) : 2147483647;
+	}
+	res = q * 1000u + (r * 1000u + dt_ms / 2u) / dt_ms;
+	if (res > 2147483647u) {
+		return neg ? (-2147483647 - 1) : 2147483647;
+	}
+	return neg ? -(s32)res : (s32)res;
 }
 
 static u8 b64_send(void)
@@ -188,6 +229,16 @@ void Baro64Est_GetQ16(s32 *hb_q16, s32 *h_q16, s32 *vz_q16)
 	if (hb_q16) *hb_q16 = s_hb_q16;
 	if (h_q16) *h_q16 = s_h_q16;
 	if (vz_q16) *vz_q16 = s_vz_q16;
+}
+
+u8 Baro64Est_GetControl(u32 now, s32 *h_q16, s32 *vz_q16, u32 *sample_tick)
+{
+	if (h_q16) *h_q16 = s_h_q16;
+	if (vz_q16) *vz_q16 = s_vz_q16;
+	if (sample_tick) *sample_tick = s_last_tick;
+	if (!s_zero_ready || !s_have_sample) return 0;
+	// 用当前控制拍与最后一条压力样本 tick 的无符号差判断年龄，覆盖回绕。
+	return ((u32)(now - s_last_tick) <= B64_MAX_AGE_TICKS) ? 1u : 0u;
 }
 
 void Baro64Est_Init(u32 now)
@@ -281,12 +332,13 @@ void Baro64Est_OnSample(u32 now, const BaroMeasureSample *sample)
 
 	// 高度一阶低通，alpha = dt / (tau + dt)，Q16；余数保留。
 	alpha_h = (s32)((dt_ms * 65536u)
-					/ (dt_ms + C_BARO64_HEIGHT_TAU_MS));
+					/ (dt_ms + B64_HEIGHT_TAU_MS));
 	dh = hb_q16 - s_h_q16;
 	s_h_q16 += q16_step(dh, alpha_h, &s_h_rem);
 
 	// 对更新后的 Q16 高度差分，得到 Q16 m/s；再由 2.0 s 低通。
-	vz_raw = ((s_h_q16 - s_prev_h_q16) * 1000) / (s32)dt_ms;
+	// 用拆分除法避免高度差乘 1000 时溢出。
+	vz_raw = q16_diff_to_vz(s_h_q16 - s_prev_h_q16, dt_ms);
 	alpha_v = (s32)((dt_ms * 65536u)
 					/ (dt_ms + C_BARO64_VZ_TAU_MS));
 	s_vz_q16 += q16_step(vz_raw - s_vz_q16, alpha_v, &s_vz_rem);
@@ -323,4 +375,4 @@ void Baro64Est_Service(u32 now, const u16 pwm[4])
 	}
 }
 
-#endif /* C_BARO64_EST_DIAG */
+#endif /* C_BARO64_EST_DIAG || C_BARO64_K3_ANY */

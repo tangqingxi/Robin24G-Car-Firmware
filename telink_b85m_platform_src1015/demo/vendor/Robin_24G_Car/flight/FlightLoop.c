@@ -3,8 +3,14 @@
 #if C_BARO_RATE_DIAG
 #include "BaroRateDiag.h"
 #endif
-#if C_BARO64_EST_DIAG
+#if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 #include "Baro64Est.h"
+#endif
+#if C_BARO64_K3_ANY
+#include "K3Hold.h"
+// K3 候选的控制状态与按键沿锁存；与旧 VF 定高路径互斥。
+static K3Hold s_k3_hold;
+static u8 s_k3_key_press;
 #endif
 #if C_HEIGHT_EST_MOTOR_DIAG
 #include "MotorDiag.h"
@@ -756,7 +762,7 @@ static void flight_baro_step(void)
 #if C_BARO_RATE_DIAG
 			BaroRateDiag_OnSample(clock_time(), &sample);
 #endif
-#if C_BARO64_EST_DIAG
+#if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 			Baro64Est_OnSample(clock_time(), &sample);
 #endif
 #if C_HEIGHT_EST_MOTOR_DIAG
@@ -935,9 +941,13 @@ void FlightLoop_Init(void)
 	// 气压采样率/时序诊断只旁听 BaroMeasure，不增加第二套采样。
 	BaroRateDiag_Init(clock_time());
 #endif
-#if C_BARO64_EST_DIAG
-	// 64 Hz 纯气压估计只消费 BaroMeasure 的新序号，不接定高闭环。
+#if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
+	// 64 Hz 纯气压估计只消费 BaroMeasure 的新序号。
 	Baro64Est_Init(clock_time());
+#endif
+#if C_BARO64_K3_ANY
+	K3Hold_Init(&s_k3_hold);
+	s_k3_key_press = 0;
 #endif
 	s_flight_baro_diag.magic = 0x31524142u;  // 小端字节为 BAR1。
 #endif
@@ -997,7 +1007,12 @@ void FlightLoop_OnRcPacket(unsigned short thr, unsigned short rot,
 		FlightSafety_Lock(&s_fl.safety, stop);
 		return;
 	}
-#if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
+#if C_BARO64_K3_ANY
+	if (FlightSafety_TakeDemoKey(&s_fl.safety)) {
+		// 每个短按沿只置一次，长按或重复遥控包不会再次触发。
+		s_k3_key_press = 1;
+	}
+#elif defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 	if (FlightSafety_TakeDemoKey(&s_fl.safety)) {
 		// 每个短按沿只置一次，重复遥控包不会再次触发。
 		s_alt_hold_key_press = 1;
@@ -1276,6 +1291,30 @@ void FlightLoop_Process(void)
 #endif
 #endif
 
+#if C_BARO64_K3_ANY
+	{
+		s32 k3_h_q16;
+		s32 k3_vz_q16;
+		u32 k3_baro_tick;
+		u8 k3_baro_ok;
+		s32 k3_out;
+
+		// 用当前控制拍 tick 判断气压样本是否有效/过期，覆盖 tick 回绕。
+		k3_baro_ok = Baro64Est_GetControl(now, &k3_h_q16, &k3_vz_q16,
+										  &k3_baro_tick);
+		(void)k3_baro_tick;
+		k3_out = K3Hold_Update(&s_k3_hold, s_k3_key_press,
+							   s_fl.safety.armed,
+							   (s_fl.rc.link && s_fl.rc.cmd_ok) ? 1u : 0u,
+							   AttitudeEstimate_IsReady(&s_fl.attitude),
+							   k3_baro_ok, k3_h_q16, k3_vz_q16,
+							   s_fl.rc.cmd[0]);
+		s_k3_key_press = 0;
+		// 候选定高输出进入实际混控，之后仍由 FlightSafety 处理。
+		thr_cmd = k3_out;
+	}
+#endif
+
 	if (att_updated && s_fl.rc.link && s_fl.rc.cmd_ok) {
 		AttitudeControl_Update(&s_fl.attc, AttitudeEstimate_GetState(&s_fl.attitude));
 		RateControl_Update(&s_fl.ratec, s_fl.attc.tgt_rate, s_fl.rate);
@@ -1521,13 +1560,17 @@ void FlightLoop_Process(void)
 						  pwm, s_fl.safety.armed);
 	}
 #endif
-#if C_BARO64_EST_DIAG
+#if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 	{
 		u16 pwm[4];
 
 		// 先发纯气压估计帧，确保其串口耗时计入后面的整拍余量统计。
 		FlightSafety_GetPwm(&s_fl.safety, pwm);
 		Baro64Est_Service(clock_time(), pwm);
+#if C_BARO64_K3_ANY
+		// K6 记录控制模式、锁存高度、修正量、请求油门和四路实际 PWM。
+		K3Hold_Service(&s_k3_hold, clock_time(), pwm);
+#endif
 	}
 #endif
 #if C_BARO_RATE_DIAG
@@ -1579,6 +1622,14 @@ int FlightLoop_StartupTestLpf(int i) { return s_fl.imu.lpf[i]; }
 void FlightLoop_StartupTestPwm(unsigned short out[4])
 {
 	FlightSafety_GetPwm(&s_fl.safety, out);
+}
+#endif
+
+#if defined(FLIGHT_K3_TEST) && C_BARO64_K3_ANY
+// 仅主机 K3 候选回归使用：读取正常飞控入口内的定高控制状态。
+const K3Hold *FlightLoop_K3TestState(void)
+{
+	return &s_k3_hold;
 }
 #endif
 

@@ -1,3 +1,4 @@
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include "GroundDiag.h"
@@ -49,13 +50,19 @@ int main(void)
 	/* 宽值必须被截断到 160 字节内，且仍以换行结束。 */
 	{
 		int n;
-		for (n = 0; n < 4; n++) q[n] = 2147483647;
-		for (n = 0; n < 3; n++) acc[n] = (n == 0 ? -32768 : 32767);
+		for (n = 0; n < 3; n++) {
+			tgt[n] = INT_MIN;
+			gyro[n] = INT_MAX;
+			corr[n] = INT_MIN;
+			acc[n] = (n == 0 ? -32768 : 32767);
+		}
+		for (n = 0; n < 4; n++) q[n] = INT_MAX;
 		pwm[0] = pwm[1] = pwm[2] = pwm[3] = 65535;
 		GroundDiag_OnControl(65535, 32767, tgt, gyro, corr, pwm, acc, q, 1, 1, 1);
 		now += 2400000;
 		GroundDiag_Process();
-		if (last_len > 160 || last_len == 0 || line[last_len - 1] != '\n') {
+		if (last_len != sizeof(line) - 1 || line[last_len - 1] != '\n'
+			|| !strstr(line, "-2147483648")) {
 			printf("FAIL wide UART line len=%d\n", last_len);
 			return 1;
 		}

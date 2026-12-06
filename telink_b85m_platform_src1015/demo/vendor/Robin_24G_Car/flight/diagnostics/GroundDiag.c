@@ -6,6 +6,11 @@
 #include "GroundDiag.h"
 #include "FlightConfig.h"
 #include "UserUart.h"
+#ifdef FLIGHT_HOST_TEST
+extern unsigned int clock_time(void);
+#else
+#include "driver.h"
+#endif
 
 static char s_line[UART_DATA_LEN * 2];
 static unsigned char s_have;
@@ -31,7 +36,7 @@ static char *d_put_s32(char *p, int v)
 
 	if (v < 0) {
 		*p++ = '-';
-		u = (unsigned int)(-v);
+		u = 0u - (unsigned int)v;
 	} else {
 		u = (unsigned int)v;
 	}

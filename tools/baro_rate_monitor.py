@@ -129,6 +129,89 @@ def parse_est_line(line):
             "valid": flags}
 
 
+def parse_k3_line(line):
+    """K6 诊断帧，支持纯 P（17 列）、锁存油门串级（20 列）和
+    悬停 166 串级（22 列）三种格式。
+
+    纯 P：
+      K6,tick,seq,mode,exit,reject,flags,target_mm,h_mm,vz_mm_s,
+      trim,base_thr,req_thr,pwm0..3
+    锁存油门串级：
+      K6,tick,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
+      h_mm,vz_mm_s,trim,base_thr,base_pwm,req_thr,limit_flags,pwm0..3
+    悬停 166 串级：在上面的 limit_flags 后增加 hover_pwm 和 offset，
+      再接 pwm0..3。
+    串级目标垂速在固件里已转成向上为正，与 B6/界面一致。
+    """
+    p = line.strip().split(",")
+    if p[0] != "K6" or len(p) not in (17, 20, 22):
+        return None
+    try:
+        tick = int(p[1], 16)
+        seq = int(p[2])
+        mode = int(p[3])
+        exit_reason = int(p[4])
+        reject = int(p[5])
+        flags = int(p[6])
+        target = int(p[7])
+        hover_pwm = None
+        offset = None
+        if len(p) == 17:
+            target_vz = None
+            height = int(p[8])
+            vz = int(p[9])
+            trim = int(p[10])
+            base = int(p[11])
+            base_pwm = None
+            req = int(p[12])
+            limit = None
+            pwm = [int(v) for v in p[13:17]]
+        else:
+            target_vz = int(p[8])
+            height = int(p[9])
+            vz = int(p[10])
+            trim = int(p[11])
+            base = int(p[12])
+            base_pwm = int(p[13])
+            req = int(p[14])
+            limit = int(p[15])
+            if len(p) == 22:
+                hover_pwm = int(p[16])
+                offset = int(p[17])
+                pwm = [int(v) for v in p[18:22]]
+            else:
+                pwm = [int(v) for v in p[16:20]]
+    except ValueError:
+        return None
+    if (not (0 <= tick <= 0xFFFFFFFF) or seq < 0
+            or not (0 <= mode <= 2) or not (0 <= flags <= 0x0F)
+            or any(not (0 <= v <= 1000) for v in pwm)
+            or not (-1000 <= trim <= 1000)
+            or not (-1000 <= base <= 1000)
+            or not (-1000 <= req <= 1000)):
+        return None
+    rec = {"kind": "K6", "tick": tick, "seq": seq,
+           "k3_mode": mode, "k3_exit": exit_reason, "k3_reject": reject,
+           "k3_flags": flags, "k3_target_mm": target, "k3_h_mm": height,
+           "k3_vz_mm_s": vz, "k3_trim": trim, "k3_base_thr": base,
+           "k3_req_thr": req,
+           "pwm0": pwm[0], "pwm1": pwm[1], "pwm2": pwm[2], "pwm3": pwm[3]}
+    if len(p) >= 20:
+        if (not (0 <= base_pwm <= 1000) or not (0 <= limit <= 0x3F)):
+            return None
+        # K6 的目标垂速已由固件转成向上为正，与 B6/界面一致。
+        rec["k3_target_vz_up_mm_s"] = target_vz
+        rec["k3_base_pwm"] = base_pwm
+        rec["k3_limit_flags"] = limit
+    if len(p) == 22:
+        if (not (0 <= hover_pwm <= 1000)
+                or not (-1000 <= offset <= 1000)):
+            return None
+        rec["k3_hover_pwm"] = hover_pwm
+        rec["k3_offset"] = offset
+    return rec
+
+
 def parse_phase_line(line):
     """BF,tick,seq,ready_us,press_us,temp_us,comp_us,uart_us,full_us,flags"""
     p = line.strip().split(",")

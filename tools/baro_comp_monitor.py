@@ -12,8 +12,8 @@ import threading
 import time
 
 from baro_rate_monitor import (parse_control_line, parse_error_line,
-                               parse_est_line, parse_phase_line,
-                               parse_rate_line)
+                               parse_est_line, parse_k3_line,
+                               parse_phase_line, parse_rate_line)
 
 HEIGHT_CSV_FIELDS = [
     "recv_s", "recv_epoch", "rel_s", "kind", "tick", "seq",
@@ -30,6 +30,11 @@ HEIGHT_CSV_FIELDS = [
     "z_raw_mean", "z_pre_mean", "z_post_mean",
     "z_raw_min", "z_raw_max", "z_n", "z_flags",
     "p_01pa", "pressure_tick", "dt_ms", "est_flags",
+    "k3_mode", "k3_exit", "k3_reject", "k3_flags",
+    "k3_target_mm", "k3_h_mm", "k3_vz_mm_s", "k3_trim",
+    "k3_base_thr", "k3_req_thr",
+    "k3_target_vz_up_mm_s", "k3_base_pwm", "k3_limit_flags",
+    "k3_hover_pwm", "k3_offset",
     "rate_cfg_hz", "rate_elapsed_ms", "rate_samples", "rate_hb",
     "rate_x100", "rate_median_ms", "rate_max_ms", "rate_dups",
     "prs_cfg", "tmp_cfg", "meas_cfg",
@@ -42,6 +47,9 @@ HEIGHT_CSV_FIELDS = [
 ]
 
 GAP_S = 0.35
+# 板端 tick 为 24 MHz；压力样本年龄按 B6 发送 tick 与 pressure_tick 的差换算。
+BOARD_TICKS_PER_MS = 24000
+BARO_MAX_AGE_MS = 2500
 CSV_KEYS = [k for k in HEIGHT_CSV_FIELDS
             if k not in ("recv_s", "recv_epoch", "rel_s", "kind", "tick",
                          "seq", "gap")]
@@ -282,6 +290,8 @@ def parse_line(line):
         return parse_baro_z_line(line)
     if line.startswith("B6,"):
         return parse_est_line(line)
+    if line.startswith("K6,"):
+        return parse_k3_line(line)
     if line.startswith("BR,"):
         return parse_rate_line(line)
     if line.startswith("BE,"):
@@ -446,18 +456,35 @@ class HeightEstPlot:
         plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei",
                                            "Noto Sans CJK SC", "DejaVu Sans"]
         plt.rcParams["axes.unicode_minus"] = False
-        self.fig, (self.ax_top, self.ax_bottom) = plt.subplots(
-            2, 1, sharex=True, figsize=(12.8, 8.2))
+        self.fig, (self.ax_pressure, self.ax_top, self.ax_bottom) = plt.subplots(
+            3, 1, sharex=True, figsize=(12.8, 9.6))
         self.fig.canvas.manager.set_window_title(
             "Robin_24G_Car 高度/气压监视器")
+        # 三张图共用板端时间轴：压力在上，HB/h 居中，垂速在下。
+        self.l_pressure = self.ax_pressure.plot(
+            [], [], color="#2ca02c", lw=1.1)[0]
         self.lines = [self.ax_top.plot([], [], color="#1f77b4", lw=1.0)[0],
                       self.ax_top.plot([], [], color="#ff7f0e", lw=1.0)[0],
                       self.ax_top.plot([], [], color="#d62728", lw=1.1)[0]]
         self.l_vz = self.ax_bottom.plot([], [], color="#9467bd", lw=1.2)[0]
-        for ax_obj in (self.ax_top, self.ax_bottom):
+        for ax_obj in (self.ax_pressure, self.ax_top, self.ax_bottom):
             ax_obj.grid(True, alpha=0.3)
         self.status = self.fig.text(0.01, 0.008, "等待数据…", fontsize=9)
-        self.fig.subplots_adjust(left=0.09, right=0.98, top=0.88, bottom=0.12)
+        self.fig.subplots_adjust(left=0.09, right=0.98, top=0.93,
+                                 bottom=0.08, hspace=0.28)
+        # 压力刻度保留绝对数值，不使用 1e5 偏移或科学计数。
+        self.ax_pressure.ticklabel_format(
+            axis="y", style="plain", useOffset=False)
+        # 保存三行布局和旧帧模式的两行布局；用元组复制，避免被 set_position 改写。
+        self._pos3 = [tuple(ax.get_position().bounds) for ax in
+                      (self.ax_pressure, self.ax_top, self.ax_bottom)]
+        pos_p, pos_t, pos_b = self._pos3
+        gap = pos_p[1] - (pos_t[1] + pos_t[3])
+        height = (pos_p[1] + pos_p[3] - pos_b[1] - gap) / 2.0
+        self._pos2 = [
+            [pos_t[0], pos_b[1] + height + gap, pos_t[2], height],
+            [pos_t[0], pos_b[1], pos_t[2], height],
+        ]
         self.fig.canvas.mpl_connect("close_event", self._on_close)
         self.timer = self.fig.canvas.new_timer(interval=self.PLOT_MS)
         self.timer.add_callback(self._refresh)
@@ -473,19 +500,39 @@ class HeightEstPlot:
             if len(self.records) > 30000:
                 del self.records[:8000]
 
+    def _set_pressure_row(self, show):
+        """B6 模式显示压力行；旧帧模式恢复原先的两行布局。"""
+        if show:
+            if not self.ax_pressure.get_visible():
+                self.ax_pressure.set_visible(True)
+                for ax_obj, pos in zip(
+                        (self.ax_pressure, self.ax_top, self.ax_bottom),
+                        self._pos3):
+                    ax_obj.set_position(pos)
+        elif self.ax_pressure.get_visible():
+            self.ax_pressure.set_visible(False)
+            for ax_obj, pos in zip((self.ax_top, self.ax_bottom), self._pos2):
+                ax_obj.set_position(pos)
+
     def _configure(self, mode):
         self.mode = mode
+        self._set_pressure_row(mode == "baro64")
         if mode == "baro64":
+            self.ax_pressure.set_ylabel("温补压力 (Pa，绝对)")
+            self.ax_pressure.set_title(
+                "64 Hz 纯气压：温补压力 / HB / 滤波高度与滤波垂速"
+                "（无效、缺帧或压力过期处断线）")
+            self.ax_pressure.legend([self.l_pressure], ["温补压力"],
+                                    loc="upper right", fontsize=8,
+                                    framealpha=0.6)
+            self.ax_top.set_title("")
             self.ax_top.set_ylabel("相对高度 (m，向上为正)")
             self.ax_bottom.set_ylabel("滤波垂速 vz (m/s，向上为正)")
             self.ax_bottom.set_xlabel("板端相对时间 (s)")
-            self.ax_top.set_title(
-                "64 Hz 纯气压：HB / 滤波高度与滤波垂速"
-                "（无平滑；无效或缺帧处断线）")
             self.ax_top.legend([self.lines[0], self.lines[1]],
                                ["HB 气压高度", "h 滤波高度"],
-                               loc="lower center", bbox_to_anchor=(0.5, 1.005),
-                               ncol=2, frameon=False, fontsize=9)
+                               loc="upper right", fontsize=8,
+                               framealpha=0.6)
         elif mode == "ab":
             self.ax_top.set_ylabel("相对高度 (m，向上为正)")
             self.ax_bottom.set_ylabel("融合垂速 vz (m/s，向上为正)")
@@ -528,6 +575,36 @@ class HeightEstPlot:
             ys.append(rec[key] / 1000.0
                       if flags & 0x02 and rec.get(key) is not None
                       else float("nan"))
+            xs.append(x)
+            prev = rec
+        return xs, ys
+
+    def _pressure_series(self):
+        """B6 温补压力 p_01pa/10；置零前也显示，缺帧、缺值或过期断线。"""
+        xs, ys, prev = [], [], None
+        for rec in self.records:
+            if rec["kind"] != "B6":
+                continue
+            x = rec["rel_s"]
+            if prev is not None and (rec["seq"] != prev["seq"] + 1
+                                     or x - prev["rel_s"] > GAP_S):
+                xs.append(x)
+                ys.append(float("nan"))
+            p = rec.get("p_01pa")
+            ptick = rec.get("pressure_tick")
+            tick = rec.get("tick")
+            flags = rec.get("est_flags", 0)
+            fresh = True
+            if ptick is None:
+                fresh = False
+            elif tick is not None:
+                age = (tick - ptick) & 0xFFFFFFFF
+                # 压力时间戳越过发送 tick 的回绕边界时按刚更新处理。
+                if age > 0x80000000:
+                    age = 0
+                fresh = age <= BARO_MAX_AGE_MS * BOARD_TICKS_PER_MS
+            show = p is not None and not (flags & 0x04) and fresh
+            ys.append(p / 10.0 if show else float("nan"))
             xs.append(x)
             prev = rec
         return xs, ys
@@ -587,7 +664,10 @@ class HeightEstPlot:
         if self.mode != mode:
             self._configure(mode)
         now = self.records[-1]["rel_s"]
+        if mode != "baro64":
+            self.l_pressure.set_data([], [])
         if mode == "baro64":
+            self.l_pressure.set_data(*self._pressure_series())
             for line, key in zip(self.lines, ("hb_mm", "h_mm")):
                 line.set_data(*self._b6_series(key))
             self.lines[2].set_data([], [])
@@ -639,7 +719,7 @@ class HeightEstPlot:
                 line.set_data([], [])
             msg = f"BC1 {len(recs)} 条"
         x0 = max(0.0, now - self.window)
-        for ax_obj in (self.ax_top, self.ax_bottom):
+        for ax_obj in (self.ax_pressure, self.ax_top, self.ax_bottom):
             ax_obj.set_xlim(x0, max(x0 + self.window, now))
             ax_obj.relim()
             ax_obj.autoscale_view(scalex=False, scaley=True)

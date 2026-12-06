@@ -66,7 +66,8 @@ try {
     Invoke-Case 'ground_diag' @(
         (Join-Path $Here 'test_ground_diag.c'),
         (Join-Path $Diagnostics 'GroundDiag.c')
-    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_GROUND_UART_DIAG=1', '-fpack-struct')
 
     Invoke-Case 'yaw_symmetry' @(
         (Join-Path $Here 'test_yaw_symmetry.c'),
@@ -234,6 +235,88 @@ try {
         '-DC_BARO_RATE_DIAG=1', '-DC_FLIGHT_CONTROL_EN=1',
         '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
         '-DCLOCK_SYS_CLOCK_HZ=24000000')
+
+    Invoke-Case 'baro64_b6_overflow' @(
+        (Join-Path $Here 'test_baro64_b6_overflow.c'),
+        (Join-Path $Diagnostics 'Baro64Est.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DC_BARO64_EST_DIAG=1',
+        '-DC_BARO_RATE_DIAG=1', '-DC_FLIGHT_CONTROL_EN=1',
+        '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DCLOCK_SYS_CLOCK_HZ=24000000')
+
+    Invoke-Case 'k3_hold' @(
+        (Join-Path $Here 'test_k3_hold.c'),
+        (Join-Path $Control 'K3Hold.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_BARO64_K3_CAND=1', '-DC_FLIGHT_CONTROL_EN=1',
+        '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
+
+    Invoke-Case 'baro64_k3_step' @(
+        (Join-Path $Here 'test_baro64_k3_step.c'),
+        (Join-Path $Diagnostics 'Baro64Est.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_BARO64_K3_CAND=1', '-DC_FLIGHT_CONTROL_EN=1',
+        '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
+
+    Invoke-Case 'baro64_k3_flow' @(
+        (Join-Path $Here 'test_baro64_k3_flow.c'),
+        (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $App 'RcInput.c'),
+        (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Control 'MotorMixer.c'),
+        (Join-Path $Diagnostics 'Baro64Est.c'),
+        (Join-Path $Control 'K3Hold.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_BARO64_K3_CAND=1', '-DC_FLIGHT_CONTROL_EN=1',
+        '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DFLIGHT_TUNING_GROUP=1', '-DFLIGHT_K3_TEST=1', '-fpack-struct')
+
+    Invoke-Case 'k3_cascade' @(
+        (Join-Path $Here 'test_k3_cascade.c'),
+        (Join-Path $Control 'K3Hold.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_BARO64_K3_CASCADE=1', '-DC_FLIGHT_CONTROL_EN=1',
+        '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
+
+    Invoke-Case 'baro64_k3_cascade_flow' @(
+        (Join-Path $Here 'test_baro64_k3_flow.c'),
+        (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $App 'RcInput.c'),
+        (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Control 'MotorMixer.c'),
+        (Join-Path $Diagnostics 'Baro64Est.c'),
+        (Join-Path $Control 'K3Hold.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_BARO64_K3_CASCADE=1', '-DC_FLIGHT_CONTROL_EN=1',
+        '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DFLIGHT_TUNING_GROUP=1', '-DFLIGHT_K3_TEST=1', '-fpack-struct')
+
+    Invoke-Case 'k3_hover166' @(
+        (Join-Path $Here 'test_k3_hover166.c'),
+        (Join-Path $Control 'K3Hold.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_BARO64_K3_CASCADE_HOVER166=1', '-DC_FLIGHT_CONTROL_EN=1',
+        '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
+
+    Invoke-Case 'baro64_k3_hover166_flow' @(
+        (Join-Path $Here 'test_baro64_k3_flow.c'),
+        (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $App 'RcInput.c'),
+        (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Control 'MotorMixer.c'),
+        (Join-Path $Diagnostics 'Baro64Est.c'),
+        (Join-Path $Control 'K3Hold.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_BARO64_K3_CASCADE_HOVER166=1', '-DC_FLIGHT_CONTROL_EN=1',
+        '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DFLIGHT_TUNING_GROUP=1', '-DFLIGHT_K3_TEST=1', '-fpack-struct')
 
     Invoke-Case 'baro_altitude' @(
         (Join-Path $Here 'test_baro_altitude.c'),
