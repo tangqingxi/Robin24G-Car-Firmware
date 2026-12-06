@@ -74,13 +74,31 @@ class VerifyHashesTest(unittest.TestCase):
     def test_changed_daily_image_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._make_tree(tmp)
-            target = root / "firmware_delivery" / "daily" / "Robin_24G_Car_maint_269a.bin"
+            target = (root / "firmware_delivery" / "auxiliary"
+                      / "Robin_24G_Car_maint_269a.bin")
             data = bytearray(target.read_bytes())
             data[0] ^= 0xFF
             target.write_bytes(data)
             result = self._run(root)
             self.assertEqual(result.returncode, 1, result.stdout)
             self.assertIn("交付镜像存在不一致", result.stdout)
+
+    def test_changed_elf_and_map_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._make_tree(tmp)
+            delivery = root / "firmware_delivery"
+            manifest = json.loads((delivery / "manifest.json").read_text(encoding="utf-8"))
+            entry = manifest["current"]["k3_hover166"]
+            for key in ("elf", "map"):
+                target = delivery / entry[key]
+                original = target.read_bytes()
+                data = bytearray(original)
+                data[0] ^= 0xFF
+                target.write_bytes(data)
+                result = self._run(root)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("交付镜像存在不一致", result.stdout)
+                target.write_bytes(original)
 
 
 if __name__ == "__main__":

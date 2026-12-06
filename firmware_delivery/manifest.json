@@ -1,4 +1,7 @@
 {
+  "schema": 2,
+  "generated_at": "2026-12-06",
+  "source_commit_latest": "a1d923cdad13d0dd00444932ef0ba1291ce81b80",
   "current": {
     "flight_baseline": {
       "role": "当前实飞基线（唯一日常）",
@@ -7,53 +10,180 @@
       "sha256": "C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2",
       "flash_address": "0x4000",
       "build_flag": "-DC_FLIGHT_CONTROL_EN=1",
-      "build_commit": "29215e9",
-      "yaw_kp_q8": 512,
-      "yaw_p": 2.0,
-      "acceptance": "主机回归和构建检查通过；实飞记录属于归档的 fb28cc3 镜像",
-      "baro_enabled": false,
-      "old_file": "candidates/Robin_24G_Car_flight_control_baseline.bin"
+      "source_commit": "29215e9988de9ed1ca9b13e34805a31c864c54e1",
+      "source_note": "沿用 29215e9 基线；本轮未重建。",
+      "key_params": {
+        "baro_enabled": false,
+        "yaw_kp_q8": 512,
+        "yaw_p": 2.0
+      },
+      "host_regression": "历史记录通过；本轮未重跑完整回归。",
+      "tc32_build": "历史构建记录；本轮未重建。",
+      "board_test": "归档 fb28cc3 镜像有实飞记录；本镜像未在本轮烧录。"
+    },
+    "k3_hover166": {
+      "role": "K3 固定悬停 PWM 166 的 P–PI 候选（本轮待板测）",
+      "file": "versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin",
+      "bytes": 33396,
+      "sha256": "6DC8A1B0C704618D1D7999BFBEACBCB2BC19A2FD4C93E952EE82D40EA53912CB",
+      "elf": "versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.elf",
+      "elf_bytes": 161196,
+      "elf_sha256": "014D4D2A1DFCE058F0C32B4C329D404C865ED565A3B4B7867FCBCE9CD22600AE",
+      "map": "versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.map",
+      "map_bytes": 310521,
+      "map_sha256": "BEDA7FBB478906809B2E54537A8909090A8DB2154BBB7E6B871EEE81FCC2D5A7",
+      "doc": "versions/hover166/BARO64_K3_CASCADE_HOVER166.md",
+      "flash_address": "0x4000",
+      "build_flag": "-DC_BARO64_K3_CASCADE_HOVER166=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1",
+      "source_commit": "a1d923cdad13d0dd00444932ef0ba1291ce81b80",
+      "source_note": "从 a1d923c 独立重建，BIN 逐字节一致；ELF/map 为交付同次构建。",
+      "key_params": {
+        "height_tau_ms": 3000,
+        "vz_tau_ms": 2000,
+        "height_p_q16": 9830,
+        "vz_p": 3,
+        "vz_i_num": 1,
+        "vz_i_div": "10*FLIGHT_LOOP_HZ",
+        "vz_up_mm_s": 100,
+        "vz_down_mm_s": 50,
+        "hover_pwm": 166,
+        "entry_step": 4,
+        "trim_limit": 40,
+        "trim_step": 1
+      },
+      "host_regression": "通过：k3_hover166、baro64_k3_hover166_flow、完整 run_key_regression.ps1。",
+      "tc32_build": "通过；a1d923c 独立重建 BIN 一致。",
+      "board_test": "未烧录/待板测。"
+    },
+    "k3_cascade_pi": {
+      "role": "K3 锁存油门 P–PI 回退候选",
+      "file": "versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin",
+      "bytes": 33220,
+      "sha256": "7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2",
+      "elf": "versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.elf",
+      "elf_bytes": 160911,
+      "elf_sha256": "1F0AC94B571292489F46E0E0F9119B3FB823EE7CBEEAC822D3CCEE1214093D21",
+      "map": "versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.map",
+      "map_bytes": 303159,
+      "map_sha256": "2AF0A1DAA962B71B50C8996FB293CD70ED1728CBE21CB4D7F036D512190B5386",
+      "doc": "versions/cascade_pi/BARO64_K3_CASCADE_PI.md",
+      "flash_address": "0x4000",
+      "build_flag": "-DC_BARO64_K3_CASCADE=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1",
+      "source_commit": "a1d923cdad13d0dd00444932ef0ba1291ce81b80",
+      "source_note": "原镜像构建于悬停 166 改动前的未提交工作区；a1d923c 独立重建 BIN 为 90FA0528718CB6820FAA6B490EC8C794380630937E3A1F9DE69ADF70895826E2（同 33220 字节），保留原 7AB6... 镜像。差异来自共享 K3 源码的 K6 base_pwm/悬停分支；P–PI 行为回归通过。",
+      "key_params": {
+        "height_tau_ms": 3000,
+        "vz_tau_ms": 2000,
+        "height_p_q16": 9830,
+        "vz_p": 3,
+        "vz_i_num": 1,
+        "vz_i_div": "10*FLIGHT_LOOP_HZ",
+        "vz_up_mm_s": 100,
+        "vz_down_mm_s": 50,
+        "trim_limit": 40,
+        "trim_step": 1
+      },
+      "host_regression": "通过：k3_cascade、baro64_k3_cascade_flow、完整 run_key_regression.ps1。",
+      "tc32_build": "原镜像保留；a1d923c 重建 BIN 哈希不同（见 source_note），行为回归通过。",
+      "board_test": "未烧录/待板测。"
+    },
+    "baro64_est_diag": {
+      "role": "64 Hz 纯气压高度/垂速诊断",
+      "file": "versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin",
+      "bytes": 33300,
+      "sha256": "3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207",
+      "elf": "versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.elf",
+      "elf_bytes": 162062,
+      "elf_sha256": "F29A5FC22B5352F2C451D3CB007BAD70C9B9020B9B5FB6C7F8B36BAF0F92A5A7",
+      "map": "versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.map",
+      "map_bytes": 276468,
+      "map_sha256": "7D255ED9E403E81D74D39FA9D1B796F4AD278B1CD82828A08D4260ECF3C895D1",
+      "doc": "versions/baro64_est_diag/BARO64_EST_DIAG.md",
+      "flash_address": "0x4000",
+      "build_flag": "-DC_BARO_RATE_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1",
+      "source_commit": "a1d923cdad13d0dd00444932ef0ba1291ce81b80",
+      "source_note": "从 a1d923c 独立重建，BIN 逐字节一致；ELF/map 为交付同次构建。",
+      "key_params": {
+        "baro_hz": 64,
+        "osr": 8,
+        "temp_hz": 1,
+        "temp_osr": 1,
+        "zero_ms": 8000,
+        "height_tau_ms": 500,
+        "vz_tau_ms": 2000
+      },
+      "host_regression": "通过：baro64_est、baro64_q16、baro64_b6_overflow、baro64_ui、完整 run_key_regression.ps1。",
+      "tc32_build": "通过；a1d923c 独立重建 BIN 一致。",
+      "board_test": "已有 2026-12-05 64 Hz 抬放记录（见 docs/EXPERIMENTS.md）；本镜像待板测。"
     },
     "bootloader": {
-      "file": "candidates/Robin_24G_Bootloader_no_ota.bin",
+      "role": "无 OTA bootloader",
+      "file": "auxiliary/Robin_24G_Bootloader_no_ota.bin",
       "bytes": 6844,
       "sha256": "4BA1B269A24779D664360B1F405374975241E86E7D90291CB904EBB41D014096",
       "flash_address": "0x0",
+      "device": "Robin_24G Car 主板",
       "ota": false,
       "app_validate": [
         "startup_flag",
         "size<=0xB000",
         "crc32"
-      ],
-      "role": "无 OTA bootloader"
+      ]
     },
     "remote_recovery": {
-      "file": "candidates/Robin_24G_Remote_logkey.bin",
+      "role": "遥控器恢复镜像",
+      "file": "auxiliary/Robin_24G_Remote_logkey.bin",
       "bytes": 19880,
       "sha256": "C11CD83F5D19AFE5289DE60561A4D338B5290BB64974B407EA9C57596DE96F09",
       "flash_address": "0x0",
+      "device": "Robin_24G 遥控器",
       "key": "0x0004 StuntShow short press",
-      "physical": "演示（Stunt）键，方向键上排第三个，右与K7之间",
-      "build_commit": "0c27a88",
-      "role": "遥控器恢复镜像",
-      "note": "含未映射键处理修复；K3 映射供历史日志复现"
+      "build_commit": "0c27a88"
     },
     "imu_calibration": {
       "role": "六轴校准维护镜像",
-      "file": "daily/Robin_24G_Car_maint_269a.bin",
+      "file": "auxiliary/Robin_24G_Car_maint_269a.bin",
       "bytes": 17716,
       "sha256": "F8E59BD29D35C2D8138F9CE60D5202C32907DFB50C7B469EFF60DF123B5C5C38",
+      "flash_address": "0x4000",
+      "device": "Robin_24G Car 主板",
       "build_flag": "-DC_MAINT_269A_EN=1",
-      "monitor": "default binary 0x269A",
-      "calibration_scripts": [
-        "tools/imu_axis_map.py",
-        "tools/accel_six_face_cal.py",
-        "tools/gyro_bias_cal.py"
-      ],
       "serial_protocol": "0x269A binary frames, ~100 Hz",
-      "flash_address": "0x4000"
+      "monitor": "default binary 0x269A"
     }
   },
+  "history": [
+    {
+      "role": "旧 K3 纯 P 候选（对照）",
+      "file": "history/k3_pure_p/Robin_24G_Car_baro64_k3_cand.bin",
+      "bytes": 32116,
+      "sha256": "601C78236174BB1D4541C1F58A6DCC7C1389F35F41B176CBAA1449B6BA589862",
+      "elf": "history/k3_pure_p/Robin_24G_Car_baro64_k3_cand.elf",
+      "elf_bytes": 159217,
+      "elf_sha256": "4A15BB29DC51644DE8B6712B4607D1CAA36C36F62FD961BEF182C6211A8FCA8C",
+      "map": "history/k3_pure_p/Robin_24G_Car_baro64_k3_cand.map",
+      "map_bytes": 294756,
+      "map_sha256": "763E47108EFE5EA66481B5BDCDFAC926D6F6D3C08A254AFE7666B99D82C393FC",
+      "doc": "history/k3_pure_p/BARO64_K3_CAND.md",
+      "source_commit": "a1d923cdad13d0dd00444932ef0ba1291ce81b80",
+      "source_note": "本轮源码对应 pure-P 构建；该 BIN 是整理前保留的原镜像，未逐字节重建。"
+    },
+    {
+      "role": "旧 AutoAlt 姿态定高",
+      "file": "history/alt_hold_auto/Robin_24G_Car_alt_hold_auto_c3a6001.bin",
+      "bytes": 35044,
+      "sha256": "62002E3573D71AD6125CB3D42845F6758DE21B1CB6EE8C261C75F7A4C5673B5B",
+      "source_note": "恢复：git show faebca0:firmware_delivery/diagnostics/Robin_24G_Car_alt_hold_auto_c3a6001.bin"
+    },
+    {
+      "role": "退役 4 Hz 原始气压串口诊断",
+      "file": "history/baro_raw_uart/Robin_24G_Car_baro_raw_uart_4hz_osr8.bin",
+      "bytes": 17508,
+      "sha256": "C95498D3E4BE229588B66D13FD3D57D7CB1F92310170F483EEA1D688F20E178A",
+      "doc": "history/baro_raw_uart/BARO_RAW_UART.md",
+      "source_note": "恢复：git show faebca0:firmware_delivery/diagnostics/Robin_24G_Car_baro_raw_uart_4hz_osr8.bin"
+    }
+  ],
   "archive": [
     {
       "role": "拆分前 200 Hz 飞控回退",
@@ -168,6 +298,5 @@
       "flight_baseline",
       "bootloader"
     ]
-  },
-  "historical_commit": "5634942"
+  }
 }

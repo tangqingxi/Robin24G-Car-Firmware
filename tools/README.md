@@ -62,7 +62,7 @@ python tools\gyro_bias_cal.py --port COM12 --axis-map data\imu_axis_map_frd.json
 六轴维护固件：
 
 ```text
-firmware_delivery\daily\Robin_24G_Car_maint_269a.bin
+firmware_deliveryuxiliary\Robin_24G_Car_maint_269a.bin
 烧录地址 0x4000
 ```
 
@@ -109,5 +109,5 @@ data\archive\     归档原始数据
 ```text
 tools\README_DETAIL.md
 tools\regression\DATA_MIGRATION.md
-firmware_delivery\README_DETAIL.md
+firmware_delivery\history\README_DETAIL.md
 ```

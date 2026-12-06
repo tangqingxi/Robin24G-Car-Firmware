@@ -3,7 +3,7 @@
 ## 镜像
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_baro_raw_uart_4hz_osr8.bin
+firmware_delivery\history\baro_raw_uart\Robin_24G_Car_baro_raw_uart_4hz_osr8.bin
 17508 字节
 SHA256 C95498D3E4BE229588B66D13FD3D57D7CB1F92310170F483EEA1D688F20E178A
 应用烧录地址 0x4000

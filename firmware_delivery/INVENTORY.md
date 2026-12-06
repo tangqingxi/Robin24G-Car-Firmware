@@ -1,118 +1,110 @@
-# BIN 清单
+# 固件清单
 
-## 唯一日常飞行镜像
+本清单是人工阅读版；机器可读的路径、字节数和 SHA256 以
+[manifest.json](manifest.json) 为准。四项入口见 [README.md](README.md)。
 
-| 文件 | 用途 | 字节 | SHA256 | 烧录地址 |
-|---|---|---:|---|---|
-| `firmware_delivery/Robin_24G_Car_flight_control_baseline.bin` | 唯一现行飞行基线 | 24516 | `C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2` | 0x4000 |
+## 日常飞行基线
 
-源码基准：
+| 项目 | 值 |
+|---|---|
+| 文件 | `Robin_24G_Car_flight_control_baseline.bin` |
+| 源码 | `29215e9988de9ed1ca9b13e34805a31c864c54e1`（29215e9） |
+| 构建开关 | `-DC_FLIGHT_CONTROL_EN=1`，气压关闭 |
+| 字节数 | 24516 |
+| SHA256 | `C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2` |
+| 烧录地址 | `0x4000` |
+| 主机回归 / TC32 | 历史记录通过；本轮未重建 |
+| 板测 | 归档 fb28cc3 镜像有实飞记录；本镜像未在本轮烧录 |
 
-```text
-29215e9988de9ed1ca9b13e34805a31c864c54e1
-29215e9 更新定点诊断回归期望值
-```
-
-原路径：
-
-```text
-firmware_delivery/candidates/Robin_24G_Car_flight_control_baseline.bin
-```
-
-## 日常辅助固件
-
-| 文件 | 用途 | 字节 | SHA256 | 地址 |
-|---|---|---:|---|---|
-| `firmware_delivery/candidates/Robin_24G_Bootloader_no_ota.bin` | 无 OTA bootloader | 6844 | `4BA1B269A24779D664360B1F405374975241E86E7D90291CB904EBB41D014096` | 0x0 |
-| `firmware_delivery/candidates/Robin_24G_Remote_logkey.bin` | 遥控器恢复镜像 | 19880 | `C11CD83F5D19AFE5289DE60561A4D338B5290BB64974B407EA9C57596DE96F09` | 0x0 |
-| `firmware_delivery/daily/Robin_24G_Car_maint_269a.bin` | 六轴校准维护 | 17716 | `F8E59BD29D35C2D8138F9CE60D5202C32907DFB50C7B469EFF60DF123B5C5C38` | 0x4000 |
-
-## 当前纯气压验证版
-
-| 文件 | 用途 | 字节 | SHA256 |
-|---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_baro64_est_diag.bin` | 64 Hz 纯气压高度/垂速验证 | 33188 | `A78F3ABFBB4C4FE55D376B98BE1C7DE5E35B3473BAE17E3C4129500FB2958022` |
-
-配套 ELF/map 同目录；旧的 VF/AZHB、α–β 台架、MotorDiag、AZ 来源、
-Z 轴和 4/8/16/32/64 Hz 纯测速镜像已移到
-`firmware_delivery/archive/height_diag_20261205/`，哈希见
-`ARCHIVE_MANIFEST.txt`。
-
-## 历史浮点诊断
-
-| 文件 | 用途 | 字节 | SHA256 |
-|---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_float_probe_acceptance.bin` | FloatProbe 无桨验收（历史） | 30356 | `C8DD8F34A28F6042985817870C95F8DEE2C7282763EE8E6AAA055EC29E9E4395` |
-
-## 历史镜像恢复
-
-清理前提交：
+## 本轮候选：K3 悬停 166（待板测）
 
 ```text
-5634942b366e1da32463a170254177044ca95875
-5634942 补充FloatProbe板端固定向量与RAM计时
+versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin
+versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.elf
+versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.map
+versions/hover166/BARO64_K3_CASCADE_HOVER166.md
 ```
 
-恢复命令模板：
+| 项目 | 值 |
+|---|---|
+| 源码 | `a1d923cdad13d0dd00444932ef0ba1291ce81b80`（a1d923c） |
+| 构建开关 | `-DC_BARO64_K3_CASCADE_HOVER166=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1` |
+| 字节数 | BIN 33396 / ELF 161196 / map 310521 |
+| SHA256 | BIN `6DC8A1B0C704618D1D7999BFBEACBCB2BC19A2FD4C93E952EE82D40EA53912CB` |
+| 烧录地址 | `0x4000`（结束 `0xC274`，应用区剩余 11660 字节） |
+| 关键参数 | 高度 τ=3000 ms，垂速 τ=2000 ms；高度 P=0.15 s⁻¹；垂速 P=3、I=0.10 s⁻²；上升/下降目标 100/50 mm/s；悬停 PWM=166，切入过渡 4 单位/拍；修正限幅 40、每拍 1 单位 |
+| 主机回归 | 通过：`k3_hover166`、`baro64_k3_hover166_flow`、完整 `run_key_regression.ps1` |
+| TC32 构建 | 通过；从 a1d923c 独立重建 BIN 逐字节一致 |
+| 板测 | 未烧录/待板测 |
 
-```powershell
-cmd /c "git show 5634942:firmware_delivery/<旧路径> > firmware_delivery/archive/<文件名>"
-Get-FileHash firmware_delivery\archive\<文件名> -Algorithm SHA256
-```
-
-| 历史文件 | 原路径 | 字节 | SHA256 | 用途 |
-|---|---|---:|---|---|
-| `Robin_24G_Car_flight_control_imu_split_candidate.bin` | `candidates/...` | 24628 | `2ED56FC5A0FD258F3028FF881D96890B7DA4AC73569D7D2CC0F864B67714D847` | 已验收 IMU 拆分候选 |
-| `Robin_24G_Car_flight_control_attitude_split_candidate.bin` | `candidates/...` | 24644 | `658680321C9573710167E24D4EB08C6B7F41187353BFD590004D2DBDD2FBEA6A` | 姿态估计拆分候选 |
-| `Robin_24G_Car_flight_control_alignfix.bin` | `candidates/...` | 24900 | `008FB301A43782E1F74046C755FC8D942229C6468D68F18057C5E73AF8449087` | 旧飞行回退候选 |
-| `Robin_24G_Car_flight_arm_debug_alignfix.bin` | `candidates/...` | 30452 | `1FA9323EF35333E201C87A32E4AE6B00F87508C0CC725FFE93BDA10817A1E189` | 解锁诊断 |
-| `Robin_24G_Car_ground_baro_bdt.bin` | `candidates/...` | 26804 | `6BF6D562B93E8EFBB40C141BBE633C153CD78AF2C9180D0DD592CCF8BF600929` | 气压基础诊断 |
-| `Robin_24G_Car_ground_baro_drift_bdt.bin` | `candidates/...` | 26804 | `1A470B06E3A6A46A6D4CE651F9716ED548F83B408DDF8AE815E01ACEFD8ED898` | 气压漂移诊断 |
-| `Robin_24G_Car_ground_baro_temp_bdt.bin` | `candidates/...` | 27172 | `D7F430B27BFF7470B5AB670A23F4A8A8151559F90A6E95E7E666B1C8D72DDDE8` | 气压温度诊断 |
-| `Robin_24G_Car_ground_uart_diag.bin` | `candidates/...` | 26164 | `4A8B851CF902EFDBEEDA12EEF46BE3494B2D6BF0200BA4EBF773CD2F6192C3D2` | 地面 UART 对照 |
-| `Robin_24G_Car_ground_uart_yaw_sym.bin` | `candidates/...` | 26292 | `A8C7D563416D8EE45288C79442780A1F83180A6F817D27F5D669BE9B128C776F` | 偏航对称对照 |
-| `Robin_24G_Car_flight_control.bin` | `daily/...` | 28500 | `AA3D53590D2C366EE203B9840207ABCA4E434E5281C77A72FB9F4C59AFEEAB60` | 旧 200 Hz 飞行 |
-| `Robin_24G_Car_flight_arm_debug.bin` | `arm_debug/...` | 33876 | `DFDBE4E4C6888388EAC037DF88333A55E796A7C054A80C2C045A2705458A3955` | 旧解锁诊断 |
-| `Robin_24G_Car_timing_before_a76d5b6.bin` | `diagnostics/...` | 24660 | `8863645DCC86ACB3B8CEE8AC06426215C8D95ED348E5AC02B0DB78C948F3EE1E` | 拆分前计时 |
-| `Robin_24G_Car_timing_after_e6905f0.bin` | `diagnostics/...` | 24804 | `A124973E3C89CF6153818D88E5D3F8AF9E4A94DC0908E20BEAB85E8D8945274B` | 拆分后计时 |
-| `Robin_24G_Car_float_probe_softfloat3.bin` | `diagnostics/...` | 29668 | `B9614B760C9878D2818D155056D244F9250AF6F505CDE2CB935CB59D43BA124F` | 旧 FloatProbe |
-
-恢复前请保留现有文件；历史镜像只用于对照，不参与日常校验。
-
-## 原始出厂镜像
-
-仍保留在：
+## 回退：K3 锁存油门 P–PI
 
 ```text
-firmware_baseline/Robin_24G_Car_Flash/Robin_24G_Car_Flash.bin
-firmware_baseline/Robin_24G_Bootloader_Flash/Robin_24G_Bootloader_Flash.bin
-firmware_baseline/Robin_24G_Remote_Flash/Robin_24G_Remote_Flash.bin
+versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin
+versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.elf
+versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.map
+versions/cascade_pi/BARO64_K3_CASCADE_PI.md
 ```
+
+| 项目 | 值 |
+|---|---|
+| 源码 | 原 BIN 构建于悬停 166 改动前的未提交工作区；最近源码提交为 a1d923c |
+| 构建开关 | `-DC_BARO64_K3_CASCADE=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1` |
+| 字节数 | BIN 33220 / ELF 160911 / map 303159 |
+| SHA256 | BIN `7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2` |
+| 烧录地址 | `0x4000` |
+| 关键参数 | 高度 τ=3000 ms，垂速 τ=2000 ms；高度 P=0.15 s⁻¹；垂速 P=3、I=0.10 s⁻²；上升/下降目标 100/50 mm/s；修正限幅 40、每拍 1 单位 |
+| 主机回归 | 通过：`k3_cascade`、`baro64_k3_cascade_flow`、完整回归 |
+| TC32 构建 | 原镜像保留；从 a1d923c 独立重建 BIN 为 `90FA0528718CB6820FAA6B490EC8C794380630937E3A1F9DE69ADF70895826E2`（同 33220 字节），行为回归通过。差异来自共享 K3 源码的 K6 `base_pwm`/悬停分支，保留原镜像。 |
+| 板测 | 未烧录/待板测 |
+
+## 诊断：64 Hz 纯气压高度/垂速
+
+```text
+versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin
+versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.elf
+versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.map
+versions/baro64_est_diag/BARO64_EST_DIAG.md
+```
+
+| 项目 | 值 |
+|---|---|
+| 源码 | a1d923c |
+| 构建开关 | `-DC_BARO_RATE_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1` |
+| 字节数 | BIN 33300 / ELF 162062 / map 276468 |
+| SHA256 | BIN `3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207` |
+| 烧录地址 | `0x4000` |
+| 关键参数 | 压力 64 Hz/OSR8，温度 1 Hz/OSR1，零点 8000 ms/至少 32 样本，高度 τ=500 ms，垂速 τ=2000 ms |
+| 主机回归 | 通过：`baro64_est`、`baro64_q16`、`baro64_b6_overflow`、`baro64_ui`、完整回归 |
+| TC32 构建 | 通过；从 a1d923c 独立重建 BIN 一致 |
+| 板测 | 已有 2026-12-05 64 Hz 抬放记录（见 `../docs/EXPERIMENTS.md`）；本镜像待板测 |
+
+## 辅助固件
+
+| 用途 | 文件 | 适用设备 | 烧录地址 | 字节 | SHA256 |
+|---|---|---|---|---:|---|
+| 无 OTA bootloader | `auxiliary/Robin_24G_Bootloader_no_ota.bin` | Robin_24G Car 主板 | `0x0` | 6844 | `4BA1B269A24779D664360B1F405374975241E86E7D90291CB904EBB41D014096` |
+| 遥控器恢复 | `auxiliary/Robin_24G_Remote_logkey.bin` | Robin_24G 遥控器 | `0x0` | 19880 | `C11CD83F5D19AFE5289DE60561A4D338B5290BB64974B407EA9C57596DE96F09` |
+| 六轴校准维护 | `auxiliary/Robin_24G_Car_maint_269a.bin` | Robin_24G Car 主板 | `0x4000` | 17716 | `F8E59BD29D35C2D8138F9CE60D5202C32907DFB50C7B469EFF60DF123B5C5C38` |
+
+六轴维护镜像使用 `-DC_MAINT_269A_EN=1`，默认输出 `0x269A` 二进制六轴帧，
+约 100 Hz；校准脚本见 `manifest.json` 和 `tools/README.md`。
+
+## 历史与归档
+
+- [history/INDEX.md](history/INDEX.md)：旧 K3 纯 P、旧 AutoAlt、退役 4 Hz
+  原始气压诊断和 `README_DETAIL.md` 的现存路径与 Git 恢复方法。
+- [archive/](archive/)：更早的飞行、400 Hz、姿态、地面气压诊断镜像；
+  逐项字节数和 SHA256 见 `manifest.json` 的 `archive` 数组。
+- `../firmware_baseline/`：出厂原始镜像，保持原路径。
 
 ## 校验
 
-日常只校验唯一飞行镜像、辅助固件、当前诊断和原始基线：
-
 ```powershell
 python firmware_delivery\verify_hashes.py
+python firmware_delivery\test_verify_hashes.py
 ```
 
-历史恢复文件的哈希必须单独核对；不要放入 `candidates` 作为日常飞行镜像。
-
-## 浮点试验历史
-
-浮点试验镜像不保留在当前交付目录，统一通过 Git 历史查看：
-
-```text
-a5a86ad
-全浮点无桨诊断：整拍最大 18.520 ms，累计新增漏拍 4221，最小余量 0
-```
-
-历史镜像只用于对照，不参与日常校验。
-
-## az / hb 同步诊断
-
-| 文件 | 用途 | 字节 | SHA256 |
-|---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_azhb_diag.bin` | 定点 az/hb 同步观测 | 30628 | `97A727E8301F1B28B2A9D3C4517B3294CD55A309DAFF55953AB1DCD79B01E76F` |
-| `firmware_delivery/diagnostics/Robin_24G_Car_vf_diag.bin` | VerticalFilter 固定向量/耗时诊断 | 33668 | `0CEEFDDA8516FF8E3B1F4A125DA5C68BFCE2B13283C8931605D352982A8F5806` |
+校验覆盖当前候选、回退、诊断的 BIN/ELF/map，以及辅助固件、历史镜像、
+归档镜像、原始基线和本机烧录目录副本。历史恢复件如不在当前树，先按
+`history/INDEX.md` 或 `manifest.json` 的 `source_note` 恢复，再核对。

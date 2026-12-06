@@ -3,7 +3,7 @@
 ## 镜像
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_height_estimation_azsrc_diag.bin
+firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_height_estimation_azsrc_diag.bin
 ```
 
 这是独立的无桨诊断镜像，不替换：
@@ -118,8 +118,8 @@ SHA256：A52B1E25CF1D611A87B3B38CCA3A56BF8E96E6868C275E0E5AE3853847CDFB05
 静态 RAM：
 retention 348 + data 12 + bss 2358 = 2718 字节（不含栈）
 
-ELF：firmware_delivery\diagnostics\Robin_24G_Car_height_estimation_azsrc_diag.elf
-MAP：firmware_delivery\diagnostics\Robin_24G_Car_height_estimation_azsrc_diag.map
+ELF：firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_height_estimation_azsrc_diag.elf
+MAP：firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_height_estimation_azsrc_diag.map
 ```
 
 构建命令：

@@ -1,68 +1,71 @@
-# 当前固件交付
+# 固件交付入口
 
-## 唯一日常飞行镜像
+## 先看这四项
 
-| 文件 | 用途 | 烧录地址 |
-|---|---|---|
-| [Robin_24G_Car_flight_control_baseline.bin](Robin_24G_Car_flight_control_baseline.bin) | 唯一现行飞行基线 | `0x4000` |
+| 用途 | 版本 | BIN | 说明 |
+|---|---|---|---|
+| 日常飞行 | 现行 baseline（源码 29215e9） | [Robin_24G_Car_flight_control_baseline.bin](Robin_24G_Car_flight_control_baseline.bin) | [INVENTORY.md](INVENTORY.md) |
+| 本轮待板测 | K3 固定悬停 PWM 166 的 P–PI | [Robin_24G_Car_baro64_k3_cascade_hover166.bin](versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin) | [BARO64_K3_CASCADE_HOVER166.md](versions/hover166/BARO64_K3_CASCADE_HOVER166.md) |
+| 回退 | K3 锁存油门 P–PI | [Robin_24G_Car_baro64_k3_cascade_pi.bin](versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin) | [BARO64_K3_CASCADE_PI.md](versions/cascade_pi/BARO64_K3_CASCADE_PI.md) |
+| 诊断 | 64 Hz 纯气压高度/垂速验证 | [Robin_24G_Car_baro64_est_diag.bin](versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin) | [BARO64_EST_DIAG.md](versions/baro64_est_diag/BARO64_EST_DIAG.md) |
+
+四个 BIN 的关键信息：
 
 ```text
-源码基准：29215e9
-构建开关：-DC_FLIGHT_CONTROL_EN=1
-气压：C_FLIGHT_BARO_EN=0
-字节数：24516
-SHA256：C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2
-烧录地址：0x4000
+baseline      24516 字节  SHA256 C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2  0x4000
+hover166      33396 字节  SHA256 6DC8A1B0C704618D1D7999BFBEACBCB2BC19A2FD4C93E952EE82D40EA53912CB  0x4000
+cascade_pi    33220 字节  SHA256 7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2  0x4000
+baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207  0x4000
 ```
+
+版本包内均含同次构建的 BIN、ELF、map 和说明。校验命令见文末。
+
+## 常用源码位置
+
+| 内容 | 路径 |
+|---|---|
+| 飞控调参（K3/P–PI/悬停 166、滤波时间常数） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightTuning.h` |
+| 构建开关和互斥检查 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightConfig.h` |
+| 正常飞控入口（200 Hz、RcInput、混控、FlightSafety） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightLoop.c` |
+| K3 定高控制（纯 P/P–PI/悬停 166） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/control/K3Hold.c` |
+| 64 Hz 纯气压估计和 B6 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/diagnostics/Baro64Est.c` |
+| COM14 实时界面入口 | `tools/uart_sensor_monitor.py --baro-comp --port COM14` |
+| TC32 构建脚本 | `tools/build_tc32_flight.py` |
+| 完整关键回归入口 | `tools/regression/run_key_regression.ps1` |
 
 ## 辅助固件
 
-| 文件 | 用途 | 烧录地址 |
-|---|---|---|
-| [Robin_24G_Bootloader_no_ota.bin](candidates/Robin_24G_Bootloader_no_ota.bin) | 无 OTA bootloader | `0x0` |
-| [Robin_24G_Remote_logkey.bin](candidates/Robin_24G_Remote_logkey.bin) | 遥控器恢复 | `0x0` |
-| [Robin_24G_Car_maint_269a.bin](daily/Robin_24G_Car_maint_269a.bin) | 六轴校准维护 | `0x4000` |
+| 用途 | 文件 | 适用设备 | 烧录地址 |
+|---|---|---|---|
+| 无 OTA bootloader | [Robin_24G_Bootloader_no_ota.bin](auxiliary/Robin_24G_Bootloader_no_ota.bin) | Robin_24G Car 主板 | `0x0` |
+| 遥控器恢复 | [Robin_24G_Remote_logkey.bin](auxiliary/Robin_24G_Remote_logkey.bin) | Robin_24G 遥控器 | `0x0` |
+| 六轴校准维护 | [Robin_24G_Car_maint_269a.bin](auxiliary/Robin_24G_Car_maint_269a.bin) | Robin_24G Car 主板 | `0x4000` |
+
+辅助固件详细字段（字节数、SHA256、串口协议）见
+[INVENTORY.md](INVENTORY.md) 和 [manifest.json](manifest.json)。
+
+## 版本包
+
+```text
+versions/hover166/       悬停 166 候选：BIN/ELF/map/BARO64_K3_CASCADE_HOVER166.md
+versions/cascade_pi/     锁存油门 P–PI 回退：BIN/ELF/map/BARO64_K3_CASCADE_PI.md
+versions/baro64_est_diag/ 64 Hz 纯气压诊断：BIN/ELF/map/BARO64_EST_DIAG.md
+```
+
+## 历史与归档
+
+- [history/INDEX.md](history/INDEX.md)：旧纯 P、旧 AutoAlt、退役气压诊断
+  的现存路径和 Git 恢复方法。
+- [archive/](archive/)：更早的历史镜像和
+  `archive/height_diag_20261205/` 归档。
+- `firmware_baseline/`：出厂原始镜像，保持原路径，不随日常构建覆盖。
 
 ## 校验
 
 ```powershell
 python firmware_delivery\verify_hashes.py
+python firmware_delivery\test_verify_hashes.py
 ```
 
-日常只检查唯一飞行镜像、辅助固件和原始基线。历史镜像按 `INVENTORY.md` 的 Git 命令恢复并单独核对。
-
-## 浮点试验历史
-
-浮点试验镜像已移出当前交付目录，源码和镜像通过 Git 查看：
-
-```text
-历史提交：a5a86ad
-全浮点无桨诊断：整拍最大 18.520 ms，累计新增漏拍 4221，最小余量 0
-结论：整拍未达到 5 ms，当前 TC122x 全浮点迁移路线停止
-```
-
-## 说明
-
-- 本轮恢复定点主链；
-- 1 Hz 气压测量和定点温补保留，默认关闭；
-- 唯一 Telink 工程仍为 `telink_b85m_platform_src1015\project\tlsr_tc32\tc122x`；
-- 本轮未烧录、未操作实机。
-
-## 当前纯气压高度/垂速验证版
-
-```text
-firmware_delivery\diagnostics\Robin_24G_Car_baro64_est_diag.bin
-33188 字节
-SHA256 A78F3ABFBB4C4FE55D376B98BE1C7DE5E35B3473BAE17E3C4129500FB2958022
-烧录地址 0x4000
-```
-
-说明见 `diagnostics/BARO64_EST_DIAG.md`。旧的 VF/AZHB、α–β 台架、
-MotorDiag、AZ 来源、Z 轴和 4/8/16/32/64 Hz 纯测速镜像及配套 ELF/map
-已移到 `archive/height_diag_20261205/`，清单和哈希见该目录
-`ARCHIVE_MANIFEST.txt`。
-## 油门映射说明
-
-日常交付只引用 `Robin_24G_Car_flight_control_baseline.bin`。历史油门映射候选只保留在 Git 记录中，不作为日常推荐镜像。
-
-后续标定要求见 [tools/regression/THROTTLE_CALIBRATION.md](../tools/regression/THROTTLE_CALIBRATION.md)。当前固件仍使用 `29215e9` 原映射。
+`verify_hashes.py` 按 [manifest.json](manifest.json) 校验 BIN 以及配套
+ELF/map；`test_verify_hashes.py` 是校验脚本的退出码自测。

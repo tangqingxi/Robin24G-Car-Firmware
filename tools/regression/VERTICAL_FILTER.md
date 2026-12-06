@@ -142,7 +142,7 @@ HB.tick >= last_tick：
 ## 无桨诊断镜像
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
+firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_vf_diag.bin
 33668 字节
 SHA256 0CEEFDDA8516FF8E3B1F4A125DA5C68BFCE2B13283C8931605D352982A8F5806
 烧录地址 0x4000
@@ -384,7 +384,7 @@ BARO_ALT_ZERO_SAMPLES=64
 镜像：
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
+firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_vf_diag.bin
 33668 字节
 SHA256 0CEEFDDA8516FF8E3B1F4A125DA5C68BFCE2B13283C8931605D352982A8F5806
 0x4000

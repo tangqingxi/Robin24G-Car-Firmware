@@ -3,7 +3,7 @@
 ## 镜像
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_height_estimation_z_diag.bin
+firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_height_estimation_z_diag.bin
 ```
 
 这是独立于 AZ 来源诊断版的 Z 轴版本。它保留正常手动飞控入口、A 组 α–β 参数、

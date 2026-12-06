@@ -5,7 +5,7 @@
 这是独立于停转台架镜像的候选，文件名：
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_height_estimation_motor_diag.bin
+firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_height_estimation_motor_diag.bin
 ```
 
 它不在 `C_HEIGHT_EST_UART_DIAG` 的独立入口里运行，而是打开正常手动飞控入口
@@ -129,8 +129,8 @@ SHA256：F3F3C2DAB5609272BCA4CDF87899D048E4EFA9B16EDC506FC05AF87F22AE24A6
 静态 RAM：
 retention 348 + data 12 + bss 2298 = 2658 字节（不含栈）
 
-ELF：firmware_delivery\diagnostics\Robin_24G_Car_height_estimation_motor_diag.elf
-MAP：firmware_delivery\diagnostics\Robin_24G_Car_height_estimation_motor_diag.map
+ELF：firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_height_estimation_motor_diag.elf
+MAP：firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_height_estimation_motor_diag.map
 ```
 
 原有停转 A 组镜像未改动：

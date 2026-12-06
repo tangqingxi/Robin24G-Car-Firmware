@@ -14,7 +14,7 @@
 
 ## 已确认的板测和主机证据
 
-- 原始板测 CSV 为 [baro_comp_20261205_230831.csv](../data/logs/baro_comp_20261205_230831.csv)。约 172 s，有 1,679 条 B6 和 171 条 BR，初始化后 1,621 条 B6 全部有效。171 个 BR 窗口共 10,640 个压力样本，合计 171.424 s，实际约 **62.07 Hz**。最大气压间隔 **29 ms**，最长控制拍 **4.447 ms**，最小余量 **206 µs**，`over5=0`、`missed=0`。
+- 原始板测 CSV 为 [baro_comp_20261205_230831.csv](../data/experiments/20261205_baro64_lift/raw/baro_comp_20261205_230831.csv)。约 172 s，有 1,679 条 B6 和 171 条 BR，初始化后 1,621 条 B6 全部有效。171 个 BR 窗口共 10,640 个压力样本，合计 171.424 s，实际约 **62.07 Hz**。最大气压间隔 **29 ms**，最长控制拍 **4.447 ms**，最小余量 **206 µs**，`over5=0`、`missed=0`。
 - 从实际 PWM 的非零区间识别出两次电机转动，约 111.5–123.3 s 和 134.8–145.0 s。两次启动未出现方向一致的气压高度跳变。约 50 s 有一次估计升高约 87 cm，若对应 73.5 cm 桌面则差约 13.5 cm。动作时刻是从数据推断，最终物理位置和实际动作段不能仅凭曲线确定。
 - 27–35 s 期间滤波高度首尾仅差约 2 cm，垂速中位数却为 **−64 mm/s**。用 GCC 编译实际 `Baro64Est.c` 并喂入定压阶跃可复现。由零点 `1000000` 切到 `999900`（压力单位 `0.1 Pa`），保持 12 s 后 HB 为 `850 mm`、h 为 `816 mm`。恢复原压力后 h 回到零，vz 在连续两个 12 s 窗口结束时仍为 **−134 mm/s**。当前逐拍有符号右移对正负舍入不对称，整单位状态也会吞掉小修正。
 - BC 实测回读为 `0x00/0x02/0x00`。配置写入和采样都走气压计的 `s2`，诊断却从 `s1` 读取。编译配置明确是压力 64 Hz / OSR8、温度 1 Hz / OSR1。过采样是否实际写入需要用正确设备的回读确认。主机测试此前跳过了这段回读。
@@ -28,8 +28,8 @@
 ## 复现入口
 
 - 飞控源码根目录为 `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/`，参数集中在 `FlightTuning.h`，功能开关在 `FlightConfig.h`。
-- 当前诊断 BIN 为 [Robin_24G_Car_baro64_est_diag.bin](../firmware_delivery/diagnostics/Robin_24G_Car_baro64_est_diag.bin)，烧录地址 `0x4000`。交接时旧版 32,756 字节，SHA256 `C65CD5B2C46060088B2AFF51E924C1585F410C7CFC5AF2CD93605D549CE50061`。之前按现工作区重建，BIN 与 ELF 均逐字节一致。
-- 构建命令为 `python tools/build_tc32_flight.py --define=-DC_BARO_RATE_DIAG=1 --define=-DC_BARO64_EST_DIAG=1 --define=-DC_FLIGHT_BARO_EN=1 --define=-DC_BARO_SAMPLE_HZ=64 --define=-DFLIGHT_TUNING_GROUP=1`。详见 [BARO64_EST_DIAG.md](../firmware_delivery/diagnostics/BARO64_EST_DIAG.md)。
+- 当前诊断 BIN 为 [Robin_24G_Car_baro64_est_diag.bin](../firmware_delivery/versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin)，烧录地址 `0x4000`。交接时旧版 32,756 字节，SHA256 `C65CD5B2C46060088B2AFF51E924C1585F410C7CFC5AF2CD93605D549CE50061`。之前按现工作区重建，BIN 与 ELF 均逐字节一致。
+- 构建命令为 `python tools/build_tc32_flight.py --define=-DC_BARO_RATE_DIAG=1 --define=-DC_BARO64_EST_DIAG=1 --define=-DC_FLIGHT_BARO_EN=1 --define=-DC_BARO_SAMPLE_HZ=64 --define=-DFLIGHT_TUNING_GROUP=1`。详见 [BARO64_EST_DIAG.md](../firmware_delivery/versions/baro64_est_diag/BARO64_EST_DIAG.md)。
 - 主机入口为 `tools/regression/test_baro64_est.c`、`test_baro64_ui.py` 及 `run_key_regression.ps1`。界面入口为 `tools/uart_sensor_monitor.py`，B6 联合采集实现位于 `tools/baro_comp_monitor.py`。
 
 ## 用户的工作习惯
@@ -39,4 +39,4 @@
 - 参数集中管理，调参看 `FlightTuning.h`。改一个验证量时保持其他配置一致。纯气压版内部按 SI 尺度定点计算，串口维持既有单位和协议。
 - 先用现有日志和实际 C 代码缩小问题，能在电脑上查到的寄存器路径、方向和回零问题先在烧录前验证。明确区分主机结果、TC32 构建结果和板测。台架数据没有外部真值时注明动作窗口和高差的依据。
 - 用户自己烧录和操作飞机。用现有 COM14 实时界面，命令为 `python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --baro-comp --port COM14`。打开即采集，按自己的节奏做地面与约 73.5 cm 桌面之间的抬放，做完关窗保存。采用实际 PWM 边沿识别电机启停。用户无需精确计时、重复同一失败实验或另开命令行记录工具。
-- `firmware_delivery` 根目录放日常 baseline 和项目既有辅助件，当前试验件放 `firmware_delivery/diagnostics/`。同一试验留一个当前可用镜像，历史从 Git 或现有归档追溯。保护 baseline、遥控器和独立的 166 油门候选，以及原始日志。
+- `firmware_delivery` 根目录只放日常 baseline；当前试验件按用途放 `firmware_delivery/versions/`，辅助件放 `auxiliary/`，历史件放 `history/` 或 `archive/`。同一试验留一个当前可用镜像，历史从 Git 或现有归档追溯。保护 baseline、遥控器和独立的 166 油门候选，以及原始日志。

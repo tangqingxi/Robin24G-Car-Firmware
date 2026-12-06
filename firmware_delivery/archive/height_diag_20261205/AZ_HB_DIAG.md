@@ -3,7 +3,7 @@
 ## 镜像
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_azhb_diag.bin
+firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_azhb_diag.bin
 ```
 
 ```text
@@ -146,7 +146,7 @@ python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --azhb --port COM1
 ## 垂直滤波诊断镜像
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
+firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_vf_diag.bin
 33668 字节
 SHA256 0CEEFDDA8516FF8E3B1F4A125DA5C68BFCE2B13283C8931605D352982A8F5806
 0x4000

@@ -13,7 +13,7 @@ telink_b85m_platform_src1015\demo\vendor\Robin_24G_Car\flight\FlightTuning.h
 ## 当前镜像
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_height_estimation.bin
+firmware_delivery\archive\height_diag_20261205\Robin_24G_Car_height_estimation.bin
 
 30916 字节
 SHA256 431D99C83A593E6C915EE4AE2E4739B2A6B9BBD3833BE98FF56BAFEB3841F933
