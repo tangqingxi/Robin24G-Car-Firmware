@@ -5,7 +5,7 @@
 | 用途 | 版本 | BIN | 说明 |
 |---|---|---|---|
 | 日常飞行 | 现行 baseline（源码 29215e9） | [Robin_24G_Car_flight_control_baseline.bin](Robin_24G_Car_flight_control_baseline.bin) | [INVENTORY.md](INVENTORY.md) |
-| 本轮待测 | K3 固定悬停 PWM 166 的 P–PI | [Robin_24G_Car_baro64_k3_cascade_hover166.bin](versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin) | [BARO64_K3_CASCADE_HOVER166.md](versions/hover166/BARO64_K3_CASCADE_HOVER166.md) |
+| 本轮待测 | K3 悬停基准 PWM 175 的 P–PI（hover166 版本包） | [Robin_24G_Car_baro64_k3_cascade_hover166.bin](versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin) | [BARO64_K3_CASCADE_HOVER166.md](versions/hover166/BARO64_K3_CASCADE_HOVER166.md) |
 | 回退 | K3 锁存油门 P–PI | [Robin_24G_Car_baro64_k3_cascade_pi.bin](versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin) | [BARO64_K3_CASCADE_PI.md](versions/cascade_pi/BARO64_K3_CASCADE_PI.md) |
 | 诊断 | 64 Hz 纯气压高度/垂速验证 | [Robin_24G_Car_baro64_est_diag.bin](versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin) | [BARO64_EST_DIAG.md](versions/baro64_est_diag/BARO64_EST_DIAG.md) |
 
@@ -13,7 +13,7 @@
 
 ```text
 baseline      24516 字节  SHA256 C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2  0x4000
-hover166      33428 字节  SHA256 47A95F87E0B0178B7B140FAADFC43D711744050C3171FFC63A0B9B9A0726BB03  0x4000
+hover166      33428 字节  SHA256 E1FF3C17DF02FFC33242209F4F2707B4D6F347A31BEBBB0FBC564CD92ACAD165  0x4000
 cascade_pi    33220 字节  SHA256 7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2  0x4000
 baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207  0x4000
 ```
@@ -24,10 +24,10 @@ baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA043397
 
 | 内容 | 路径 |
 |---|---|
-| 飞控调参（K3/P–PI/悬停 166、滤波时间常数） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightTuning.h` |
+| 飞控调参（K3/P–PI/悬停基准、滤波时间常数） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightTuning.h` |
 | 构建开关和互斥检查 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightConfig.h` |
 | 正常飞控入口（200 Hz、RcInput、混控、FlightSafety） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightLoop.c` |
-| K3 定高控制（纯 P/P–PI/悬停 166） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/control/K3Hold.c` |
+| K3 定高控制（纯 P/P–PI/悬停基准） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/control/K3Hold.c` |
 | 64 Hz 纯气压估计和 B6 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/diagnostics/Baro64Est.c` |
 | COM14 实时界面入口 | `tools/uart_sensor_monitor.py --baro-comp --port COM14` |
 | TC32 构建脚本 | `tools/build_tc32_flight.py` |
@@ -47,7 +47,7 @@ baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA043397
 ## 版本包
 
 ```text
-versions/hover166/       悬停 166 候选：BIN/ELF/map/BARO64_K3_CASCADE_HOVER166.md
+versions/hover166/       悬停 175 候选（hover166 版本包）：BIN/ELF/map/BARO64_K3_CASCADE_HOVER166.md
 versions/cascade_pi/     锁存油门 P–PI 回退：BIN/ELF/map/BARO64_K3_CASCADE_PI.md
 versions/baro64_est_diag/ 64 Hz 纯气压诊断：BIN/ELF/map/BARO64_EST_DIAG.md
 ```

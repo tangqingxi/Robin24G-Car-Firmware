@@ -1,4 +1,4 @@
-# 64 Hz 纯气压 K3 悬停 166 串级定高候选
+# 64 Hz 纯气压 K3 悬停基准 PWM 175 串级定高候选（hover166 版本包）
 
 ## 镜像
 
@@ -38,7 +38,7 @@ P–PI）和 `C_BARO64_K3_CAND`（纯 P）互斥，三选一。
 
 | 参数 | 默认值 | 说明 |
 |---|---:|---|
-| `C_K3_HOLD_HOVER_PWM` | 166 | 定高固定悬停基础 PWM |
+| `C_K3_HOLD_HOVER_PWM` | 175 | 定高固定悬停基础 PWM |
 | `C_K3_HOLD_ENTRY_RAMP_MS` | 500 | 切入基础油门线性过渡时间，ms |
 | `C_K3_HOLD_H_P_Q16` | 9830 | 高度 P = 0.15 s^-1 |
 | `C_K3_HOLD_VZ_P` | 3 | 垂速 P = 3.0 s^-1 |
@@ -60,9 +60,9 @@ P–PI）和 `C_BARO64_K3_CAND`（纯 P）互斥，三选一。
 PWM = 190 + clamp(杆量, ±307) × 140 / 307
 ```
 
-负数侧是向零截断，直接反算 166 会得到 -52，实际 PWM 为 167。控制器
-在初始化时用 `MotorMixer_Thrust` 往返核对，最终悬停杆量为 -53，零修正
-时基础 PWM 实际为 166。
+负数侧是向零截断，直接反算 175 会得到 -32，实际 PWM 为 176。控制器
+在初始化时用 `MotorMixer_Thrust` 往返核对，最终悬停杆量为 -33，零修正
+时基础 PWM 实际为 175。
 
 ## 切入与过渡
 
@@ -83,8 +83,8 @@ PWM = 190 + clamp(杆量, ±307) × 140 / 307
 | 时刻 | 控制拍 | 基础杆量 | 基础 PWM |
 |---|---:|---:|---:|
 | 0 s（切入首拍） | 0 | 0 | 190 |
-| 0.25 s | 50 | -27 | 178 |
-| 0.5 s | 100 | -53 | 166 |
+| 0.25 s | 50 | -17 | 183 |
+| 0.5 s | 100 | -33 | 175 |
 
 - 定高输出：
 
@@ -107,7 +107,7 @@ e_z        = z_ref_ned - z_ned
 vz_ref_ned = clamp(Kh * e_z, -0.10, +0.05) m/s
 vz_err_ned = vz_ref_ned - vz_ned
 a_cmd_ned  = Kv * vz_err_ned + I
-pwm_corr   = -166 * a_cmd_ned / (2g)
+pwm_corr   = -175 * a_cmd_ned / (2g)
 ```
 
 B6/K6 遥测继续向上为正。
@@ -133,7 +133,7 @@ K6,tick_hex,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
 ```
 
 - `base_thr` / `base_pwm`：当前基础油门和对应实际 PWM，已叠加过渡偏置；
-- `hover_pwm`：固定悬停基准 166；
+- `hover_pwm`：固定悬停基准 175；
 - `offset`：当前过渡偏置，杆量单位；
 - `req_thr`：请求油门（基础 + PI 修正）；
 - `limit_flags`：bit0 上升限幅，bit1 下降限幅，bit2 修正限幅，
@@ -149,23 +149,23 @@ K6,tick_hex,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
 实际 `K3Hold.c` 运行结果：
 
 ```text
-悬停杆量反算：-53，MotorMixer_Thrust(-53) = 166
+悬停杆量反算：-33，MotorMixer_Thrust(-33) = 175
 
 190 PWM 切入（杆量 0）：
   0 s（0 拍）基础杆量 0 / PWM 190；
-  0.25 s（50 拍）基础杆量 -27 / PWM 178；
-  0.5 s（100 拍）基础杆量 -53 / PWM 166。
+  0.25 s（50 拍）基础杆量 -17 / PWM 183；
+  0.5 s（100 拍）基础杆量 -33 / PWM 175。
 
-手动杆量 -100（约 145 PWM）、-53（166 PWM）、100（约 235 PWM）：
+手动杆量 -100（约 145 PWM）、-33（175 PWM）、100（约 235 PWM）：
   首拍输出都等于各自手动值，无跳变；
-  零高度/垂速误差过渡结束后，基础都到 -53，PWM 都为 166。
+  零高度/垂速误差过渡结束后，基础都到 -33，PWM 都为 175。
 
 固定悬停基准下的方向：
   低于目标：trim=+1，输出增加推力；
   高于目标：trim=-1，输出减小推力；
   实际下降 0.2 m/s：trim=+12，加推力刹车。
 
-过渡途中第二次按键：0.25 s 时 out=-27、mode=RETURN，之后平滑回到手动。
+过渡途中第二次按键：0.25 s 时 out=-17、mode=RETURN，之后平滑回到手动。
 过渡途中气压失效/上锁：分别进入 RETURN(BARO_INVALID) 和
   OFF(DISARMED)，积分清零。
 
@@ -174,22 +174,22 @@ K6,tick_hex,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
   基础离开 60 后 I=+960，允许正常累积；
   误差反向后 I 从 960 退回 305，未继续冻结。
 
-K6 首拍：base_thr=100，base_pwm=235，hover_pwm=166，
-  offset=153，req_thr=100；
-  K6 半程（0.25 s）：base_thr=23，offset=76。
+K6 首拍：base_thr=100，base_pwm=235，hover_pwm=175，
+  offset=133，req_thr=100；
+  K6 半程（0.25 s）：base_thr=33，offset=66。
 ```
 
-完整 `run_key_regression.ps1` 通过，包括锁存油门 P–PI、纯 P、悬停 166
-的入口/过渡中退出/气压过期/失联/急停回归。2 秒版在 Git 历史
-`a9f2f36:firmware_delivery/versions/hover166/`（源码 `a22e651`）；
-更早的 4 杆量/拍快过渡版在 `3dd0c49`。当前交付目录只保留本 0.5 秒
-线性过渡版。
+完整 `run_key_regression.ps1` 通过，包括锁存油门 P–PI、纯 P、悬停基准
+的入口/过渡中退出/气压过期/失联/急停回归。166 基准的 0.5 秒版在
+`d20fdd8:firmware_delivery/versions/hover166/`（源码 `1339488`）；2 秒版在
+`a9f2f36`（源码 `a22e651`）；更早的 4 杆量/拍快过渡版在 `3dd0c49`。
+当前交付目录只保留本 175 基准、0.5 秒线性过渡版。
 
 ## 构建结果
 
 ```text
 BIN：33428 字节
-SHA256：47A95F87E0B0178B7B140FAADFC43D711744050C3171FFC63A0B9B9A0726BB03
+SHA256：E1FF3C17DF02FFC33242209F4F2707B4D6F347A31BEBBB0FBC564CD92ACAD165
 烧录地址：0x4000
 结束地址：0x4000 + 33428 = 0xC294
 应用区上限 0xF000，剩余 11628 字节
@@ -207,13 +207,13 @@ K6 帧约 110 字节，`UART_DATA_LEN` 为 128。
 ## 板测建议
 
 第一轮先拆桨，基本从中位 190 PWM 按 K3，重点检查接管、首拍无跳变、
-过渡中第二次按键退出和基础 PWM 从 190 到 166 的 0.5 秒变化。
+过渡中第二次按键退出和基础 PWM 从 190 到 175 的 0.5 秒变化。
 
 1. 上电静置至少 8 s，确认 B6/K6 气压有效；
 2. 分别在低油门、接近悬停和较高油门下短按 K3，确认首拍四路 PWM 与
    切入前一致；
 3. 保持零高度/垂速误差，确认 K6 `offset` 逐步归零、`base_thr` 到
-   悬停杆量、`base_pwm` 到 166、`req_thr` 接近 166；
+   悬停杆量、`base_pwm` 到 175、`req_thr` 接近 175；
 4. 抬放机身确认上下修正方向和 `trim`；下降较快时确认加推力；
 5. 切入低油门时确认基础 PWM 贴 60 期间 `limit_flags` bit5 置位、积分
    不增长；
