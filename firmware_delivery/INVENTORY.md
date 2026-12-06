@@ -16,7 +16,7 @@
 | 主机回归 / TC32 | 历史记录通过；本轮未重建 |
 | 板测 | 归档 fb28cc3 镜像有实飞记录；本镜像未在本轮烧录 |
 
-## 本轮候选：K3 悬停 175（hover166 版本包，待板测）
+## 本轮候选：K3 悬停 176（去 ±40 修正限幅，hover166 版本包，待板测）
 
 ```text
 versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin
@@ -27,15 +27,16 @@ versions/hover166/BARO64_K3_CASCADE_HOVER166.md
 
 | 项目 | 值 |
 |---|---|
-| 源码 | `daeccdb`（悬停基准 175） |
-| 构建开关 | `-DC_BARO64_K3_CASCADE_HOVER166=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1` |
-| 字节数 | BIN 33428 / ELF 161274 / map 293938 |
-| SHA256 | BIN `E1FF3C17DF02FFC33242209F4F2707B4D6F347A31BEBBB0FBC564CD92ACAD165` |
-| 烧录地址 | `0x4000`（结束 `0xC294`，应用区剩余 11628 字节） |
-| 关键参数 | 高度 τ=3000 ms，垂速 τ=2000 ms；高度 P=0.15 s⁻¹；垂速 P=3、I=0.10 s⁻²；上升/下降目标 100/50 mm/s；悬停 PWM=175，切入基础油门 0.5 s 线性过渡（200 Hz 下 100 拍）；修正限幅 40、每拍 1 单位 |
-| 主机回归 | 通过：`k3_hover166`（190 PWM 切入后 0/0.25/0.5 s 基础 PWM 190/183/175、低于基准、过渡中退出、气压失效、上锁）、`baro64_k3_hover166_flow`、完整 `run_key_regression.ps1` |
+| 源码 | `851c03d`（悬停修正去掉 ±40 杆量限幅） |
+| 构建开关 | `-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_K3_CASCADE_HOVER166=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1` |
+| 字节数 | BIN 33380 / ELF 161226 / map 299530 |
+| SHA256 | BIN `01D354C0D8E1ED24AEC4176BA20323924116CFD5FAB410148D91F41777B14905` |
+| 烧录地址 | `0x4000`（结束 `0xC264`，应用区剩余 11676 字节） |
+| 关键参数 | 高度 τ=3000 ms，垂速 τ=2000 ms；高度 P=0.15 s⁻¹；垂速 P=3、I=0.10 s⁻²；上升/下降目标 100/50 mm/s；悬停 PWM=176，切入基础油门 0.5 s 线性过渡（200 Hz 下 100 拍）；悬停修正上限改用输出限幅 1000，锁存油门版和纯 P 仍为 40；每拍 1 单位 |
+| 主机回归 | 通过：`k3_hover166`（190 PWM 切入后 0/0.25/0.5 s 基础 PWM 190/183/176；加推力 trim=321、减推力 trim=-311，均超过原 ±40；PWM 60 边界 bit5 积分冻结，反向 I 963→309；过渡中退出、气压失效、上锁）、`baro64_k3_hover166_flow`、完整 `run_key_regression.ps1` |
 | TC32 构建 | 通过；BIN/ELF/map 由同次 TC32 构建覆盖 |
-| 板测 | 待测；中位 190 PWM 按 K3，第一轮拆桨检查接管和退出 |
+| 板测 | 待测；第一轮拆桨，中位 190 PWM 按 K3，检查接管、trim 可超过 40、PWM 60 边界 bit5 冻结和反向恢复 |
+| 175 基准版 | `git show dbaccc0:firmware_delivery/versions/hover166/`（源码 `daeccdb`） |
 | 166 基准 0.5 秒版 | `git show d20fdd8:firmware_delivery/versions/hover166/`（源码 `1339488`） |
 | 166 基准 2 秒版 | `git show a9f2f36:firmware_delivery/versions/hover166/`（源码 `a22e651`） |
 | 旧快过渡版 | `git show 3dd0c49:firmware_delivery/versions/hover166/`（4 单位/拍） |

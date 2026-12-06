@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "generated_at": "2026-12-06",
-  "source_commit_latest": "daeccdbb6ada53841f3054bcb7d1d70c4a1601e4",
+  "source_commit_latest": "851c03d2a1f57b8e4529c443f8ad616aa863abd7",
   "current": {
     "flight_baseline": {
       "role": "当前实飞基线（唯一日常）",
@@ -22,21 +22,21 @@
       "board_test": "归档 fb28cc3 镜像有实飞记录；本镜像未在本轮烧录。"
     },
     "k3_hover166": {
-      "role": "K3 悬停基准 PWM 175 的 P–PI 候选（hover166 版本包，本轮待测）",
+      "role": "K3 悬停基准 PWM 176 的 P–PI 候选（去 ±40 修正限幅，hover166 版本包，本轮待测）",
       "file": "versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin",
-      "bytes": 33428,
-      "sha256": "E1FF3C17DF02FFC33242209F4F2707B4D6F347A31BEBBB0FBC564CD92ACAD165",
+      "bytes": 33380,
+      "sha256": "01D354C0D8E1ED24AEC4176BA20323924116CFD5FAB410148D91F41777B14905",
       "elf": "versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.elf",
-      "elf_bytes": 161274,
-      "elf_sha256": "FDEDAF357A284400764802BB334ACA2CB47A326AC6B1B9F48CED361111F717F4",
+      "elf_bytes": 161226,
+      "elf_sha256": "C8E5C0012CFCE5510623E0E0CD14CBE953CA65AFDA37CF62F10DAEC8E76E62A0",
       "map": "versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.map",
-      "map_bytes": 293938,
-      "map_sha256": "F469F31C2BF677C187FA89924D2955EE93B5E0C9F3D4EF3096804A9165512E2A",
+      "map_bytes": 299530,
+      "map_sha256": "B78A8B628B23DD1ECF10E5D39CB1A518413522BD4D9B813E6DC90A2827B17ABB",
       "doc": "versions/hover166/BARO64_K3_CASCADE_HOVER166.md",
       "flash_address": "0x4000",
       "build_flag": "-DC_BARO64_K3_CASCADE_HOVER166=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1",
-      "source_commit": "daeccdbb6ada53841f3054bcb7d1d70c4a1601e4",
-      "source_note": "从 daeccdb 构建；C_K3_HOLD_HOVER_PWM=175、C_K3_HOLD_ENTRY_RAMP_MS=500，基础油门用切入偏置和 100 个控制拍从 190 线性过渡到 175。166 基准 0.5 秒版在 Git 历史 d20fdd8（源码 1339488），2 秒版在 a9f2f36（源码 a22e651），旧 4 杆量/拍版在 3dd0c49。",
+      "source_commit": "851c03d2a1f57b8e4529c443f8ad616aa863abd7",
+      "source_note": "从 851c03d 构建；C_K3_HOLD_HOVER_PWM=176、C_K3_HOLD_ENTRY_RAMP_MS=500。悬停路径去掉 ±40 杆量限幅，Q8 换算、整数输出和限幅标志改用 C_K3_HOLD_OUT_LIMIT=1000；抗积分饱和只看实际 PWM 60/330 边界。锁存油门 P–PI 和纯 P 仍用 C_K3_HOLD_TRIM_LIMIT=40。175 基准版在 dbaccc0（源码 daeccdb）。",
       "key_params": {
         "height_tau_ms": 3000,
         "vz_tau_ms": 2000,
@@ -46,17 +46,20 @@
         "vz_i_div": "10*FLIGHT_LOOP_HZ",
         "vz_up_mm_s": 100,
         "vz_down_mm_s": 50,
-        "hover_pwm": 175,
+        "hover_pwm": 176,
         "trim_limit": 40,
         "trim_step": 1,
-        "entry_ramp_ms": 500
+        "entry_ramp_ms": 500,
+        "trim_limit_hover": 1000,
+        "trim_limit_other": 40
       },
-      "host_regression": "通过：k3_hover166（190 PWM 切入后 0/0.25/0.5 s 基础 PWM 190/183/175，低于基准、过渡中退出、气压失效、上锁）、baro64_k3_hover166_flow、完整 run_key_regression.ps1。",
+      "host_regression": "通过：k3_hover166（190 PWM 切入后 0/0.25/0.5 s 基础 PWM 190/183/176；加推力 trim=321、减推力 trim=-311，均超过原 ±40；PWM 60 边界 bit5 积分冻结，反向 I 963→309；过渡中退出、气压失效、上锁）、baro64_k3_hover166_flow、完整 run_key_regression.ps1。",
       "tc32_build": "通过；BIN/ELF/map 由同次 TC32 构建覆盖。",
-      "board_test": "待测；中位 190 PWM 按 K3，第一轮拆桨检查接管和退出。",
+      "board_test": "待测；第一轮拆桨，中位 190 PWM 按 K3，检查 trim 可超过 40、PWM 60 边界 bit5 冻结和反向恢复。",
       "previous_version_git_ref": "d20fdd8:firmware_delivery/versions/hover166/",
       "old_fast_ramp_git_ref": "3dd0c49:firmware_delivery/versions/hover166/",
-      "older_2s_git_ref": "a9f2f36:firmware_delivery/versions/hover166/"
+      "older_2s_git_ref": "a9f2f36:firmware_delivery/versions/hover166/",
+      "previous_175_git_ref": "dbaccc0:firmware_delivery/versions/hover166/"
     },
     "k3_cascade_pi": {
       "role": "K3 锁存油门 P–PI 回退候选",
