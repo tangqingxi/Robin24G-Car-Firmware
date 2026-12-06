@@ -1,9 +1,11 @@
 /*
  * K3 悬停 166 串级候选控制回归（主机侧）。
  *
- * 覆盖：手动 PWM 低于/等于/高于 166 时切入首拍无跳变；零高度和垂速
- * 误差下过渡结束后基础 PWM 到 166；上下修正方向；过渡偏置期间的积分
- * 冻结与反向退回；重新切入清零；K6 区分固定基准、基础、请求和实际 PWM。
+ * 覆盖：手动 PWM 低于/等于/高于 166 时切入首拍无跳变；中位 190 PWM
+ * 切入后 0/0.25/0.5 秒基础 PWM 为 190/178/166；零高度和垂速误差下
+ * 过渡结束到基准；上下修正方向；过渡偏置期间的积分冻结与反向退回；
+ * 过渡中退出/气压失效/上锁；重新切入清零；K6 区分固定基准、基础、
+ * 请求和实际 PWM。
  * 所有代码注释使用中文。
  */
 #include <stdio.h>
@@ -111,16 +113,18 @@ static int check_ramp_190(s32 hov)
 		return fail("190 entry");
 	for (u32 i = 0; i < TEST_RAMP_TICKS / 2u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
-	printf("190 ramp 1s base=%d pwm=%d\n", out,
+	printf("190 ramp half (%u ms) base=%d pwm=%d\n",
+		   (unsigned)(C_K3_HOLD_ENTRY_RAMP_MS / 2u), out,
 		   MotorMixer_Thrust(out));
 	if (a.trim != 0 || MotorMixer_Thrust(out) != 178)
-		return fail("190 ramp 1s");
+		return fail("190 ramp half");
 	for (u32 i = 0; i < TEST_RAMP_TICKS - TEST_RAMP_TICKS / 2u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
-	printf("190 ramp 2s base=%d pwm=%d\n", out,
+	printf("190 ramp full (%u ms) base=%d pwm=%d\n",
+		   (unsigned)C_K3_HOLD_ENTRY_RAMP_MS, out,
 		   MotorMixer_Thrust(out));
 	if (out != hov || MotorMixer_Thrust(out) != C_K3_HOLD_HOVER_PWM)
-		return fail("190 ramp 2s");
+		return fail("190 ramp full");
 	return 0;
 }
 
@@ -281,12 +285,12 @@ int main(void)
 		if (num < 0) num -= half;
 		else num += half;
 		expect_base = 100 + num / (s32)TEST_RAMP_TICKS;
-		printf("K6 1s base=%d offset=%d expect=%d\n",
+		printf("K6 half ramp base=%d offset=%d expect=%d\n",
 			   k6_field(g_frame, 12), k6_field(g_frame, 17),
 			   expect_base);
 		if (!g_have_frame || k6_field(g_frame, 12) != expect_base
 			|| k6_field(g_frame, 17) != expect_base - hov)
-			return fail("K6 1s ramp");
+			return fail("K6 half ramp");
 	}
 	for (u32 i = TEST_RAMP_TICKS / 2u; i < TEST_RAMP_TICKS; i++)
 		(void)K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 100);
