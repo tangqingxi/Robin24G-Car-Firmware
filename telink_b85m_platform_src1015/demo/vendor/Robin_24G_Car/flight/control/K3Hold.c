@@ -410,12 +410,21 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 		s32 trim_num;
 		s32 trim_target_q8;
 		s32 trim_limit_q8;
+		s32 trim_limit;
 		s32 trim_step_q8;
 		s32 out;
 		u8 rate_limited = 0;
 
 		s_target_vz_ned_q16 = 0;
 		s_limit_flags = 0;
+#if C_BARO64_K3_CASCADE_HOVER166
+		// 悬停候选去掉高度环 ±40 杆量限幅，修正上限放宽到内部
+		// 输出限幅；实际可用行程仍由 MotorMixer 和 FlightSafety
+		// 约束。锁存油门版继续使用 ±40。
+		trim_limit = C_K3_HOLD_OUT_LIMIT;
+#else
+		trim_limit = C_K3_HOLD_TRIM_LIMIT;
+#endif
 
 		// Baro64Est 向上为正；控制器入口统一转换成 NED（向下为正）。
 		z_ned = -k3_clamp_s32(h_q16, K3_HEIGHT_SAFE_Q16);
@@ -494,18 +503,27 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 			u8 frozen = 0;
 
 			next_i = k3_clamp_s32(next_i, C_K3_HOLD_VZ_I_LIMIT_Q16);
-			// 抗饱和同时考虑修正量限幅和实际可实现的基础 PWM 边界。
-			// cur_out 已叠加悬停候选的过渡偏置；到上限还要求加推力，
-			// 或到下限还要求减推力时，冻结积分及余数；误差反向时
-			// 条件不成立，允许积分退回。
-			if (add_thrust && (a->trim >= C_K3_HOLD_TRIM_LIMIT
+			// 抗饱和按实际可实现的 PWM 行程判断。cur_out 已叠加
+			// 悬停候选的过渡偏置；到上限还要求加推力，或到下限
+			// 还要求减推力时冻结积分及余数，误差反向时允许退回。
+#if C_BARO64_K3_CASCADE_HOVER166
+			// 悬停候选不再用 ±40 杆量本身冻结，只看实际 PWM 边界。
+			if (add_thrust && cur_pwm >= pwm_max) {
+				frozen = 1;
+			} else if (reduce_thrust && cur_pwm <= pwm_min) {
+				frozen = 1;
+			}
+#else
+			// 锁存油门版继续把 ±40 杆量限幅作为抗饱和条件。
+			if (add_thrust && (a->trim >= trim_limit
 							   || cur_pwm >= pwm_max)) {
 				frozen = 1;
 			} else if (reduce_thrust
-					   && (a->trim <= -C_K3_HOLD_TRIM_LIMIT
+					   && (a->trim <= -trim_limit
 						   || cur_pwm <= pwm_min)) {
 				frozen = 1;
 			}
+#endif
 			if (!frozen) {
 				s_vz_i_q16 = next_i;
 				s_vz_i_rem = pending % C_K3_HOLD_VZ_I_DIV;
@@ -528,8 +546,12 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 		pwm_corr_q8 = pwm_num / K3_PWM_SCALE_Q8;
 		s_pwm_rem = pwm_num % K3_PWM_SCALE_Q8;
 
-		// 先限制到修正限幅对应的 PWM 范围，避免后续乘杆量时溢出。
-		trim_limit_q8 = C_K3_HOLD_TRIM_LIMIT * K3_TRIM_Q8_PER_UNIT;
+		// 先限制到当前修正上限对应的 PWM 范围，避免后续乘杆量时
+		// 溢出。悬停候选的上限是输出限幅，锁存油门版仍是 ±40。
+		// 上限 1000 杆量时 pwm_q8_limit 约 117000；2g、330 PWM
+		// 对应的 pwm_corr_q8 约 84500，后续 trim_num < 36M，
+		// 中间值仍在 s32 范围内。
+		trim_limit_q8 = trim_limit * K3_TRIM_Q8_PER_UNIT;
 		pwm_q8_limit = (trim_limit_q8 * MOTOR_THR_SPAN
 						+ MOTOR_STICK_MAX - 1) / MOTOR_STICK_MAX
 					   + K3_TRIM_Q8_PER_UNIT;
@@ -571,14 +593,14 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 			a->trim = trim_sum / K3_TRIM_Q8_PER_UNIT;
 			s_trim_out_rem = trim_sum % K3_TRIM_Q8_PER_UNIT;
 		}
-		if (a->trim > C_K3_HOLD_TRIM_LIMIT) {
-			a->trim = C_K3_HOLD_TRIM_LIMIT;
-		} else if (a->trim < -C_K3_HOLD_TRIM_LIMIT) {
-			a->trim = -C_K3_HOLD_TRIM_LIMIT;
+		// 整数输出同样按当前修正上限限幅；悬停候选可超过 40。
+		if (a->trim > trim_limit) {
+			a->trim = trim_limit;
+		} else if (a->trim < -trim_limit) {
+			a->trim = -trim_limit;
 		}
 		if (rate_limited) s_limit_flags |= 0x08u;
-		if (a->trim >= C_K3_HOLD_TRIM_LIMIT
-			|| a->trim <= -C_K3_HOLD_TRIM_LIMIT) {
+		if (a->trim >= trim_limit || a->trim <= -trim_limit) {
 			s_limit_flags |= 0x04u;
 		}
 

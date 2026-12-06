@@ -78,6 +78,7 @@ s32 K3Hold_GetVzIntegralQ16(const K3Hold *a);
 
 /* 串级候选的限幅状态：bit0 上升限幅，bit1 下降限幅，bit2 修正限幅，
  * bit3 变化率限制，bit4 输出限幅，bit5 积分抗饱和冻结；
+ * 悬停候选的 bit2 对应内部输出限幅，锁存油门版仍为 ±40；
  * 纯 P 候选始终返回 0。 */
 u8 K3Hold_GetLimitFlags(const K3Hold *a);
 

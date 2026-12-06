@@ -2,10 +2,10 @@
  * K3 悬停 166 串级候选控制回归（主机侧）。
  *
  * 覆盖：手动 PWM 低于/等于/高于基准时切入首拍无跳变；中位 190 PWM
- * 切入后 0/0.25/0.5 秒基础 PWM 为 190/183/175（基准 175）；零高度和垂速误差下
+ * 切入后 0/0.25/0.5 秒基础 PWM 为 190/183/176（基准 176）；零高度和垂速误差下
  * 过渡结束到基准；上下修正方向；过渡偏置期间的积分冻结与反向退回；
- * 过渡中退出/气压失效/上锁；重新切入清零；K6 区分固定基准、基础、
- * 请求和实际 PWM。
+ * 过渡中退出/气压失效/上锁；重新切入清零；悬停修正可超过原 ±40；
+ * 输出边界积分冻结与反向恢复；K6 区分固定基准、基础、请求和实际 PWM。
  * 所有代码注释使用中文。
  */
 #include <stdio.h>
@@ -101,7 +101,7 @@ static int check_entry_and_settle(s32 manual)
 	return 0;
 }
 
-/* 190 PWM 切入（杆量 0）：基准 175 时 0/0.25/0.5 秒应约为 190/183/175。 */
+/* 190 PWM 切入（杆量 0）：基准 176 时 0/0.25/0.5 秒应约为 190/183/176。 */
 static int check_ramp_190(s32 hov)
 {
 	K3Hold a;
@@ -132,6 +132,44 @@ static int check_ramp_190(s32 hov)
 		   MotorMixer_Thrust(out));
 	if (out != hov || MotorMixer_Thrust(out) != C_K3_HOLD_HOVER_PWM)
 		return fail("190 ramp full");
+	return 0;
+}
+
+/* 悬停候选去掉 ±40 限幅：用大高度误差和反向垂速把修正推过原上限。
+ * add_thrust=1 验证加推力，0 验证减推力；减推力方向还会到达 PWM 下限。 */
+static int check_trim_beyond_40(int add_thrust)
+{
+	K3Hold a;
+	s32 h = add_thrust ? -65536 : 65536;
+	s32 vz = add_thrust ? -5 * 65536 : 5 * 65536;
+	s32 out = 0;
+	u8 flags;
+
+	K3Hold_Init(&a);
+	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
+	for (u32 i = 0; i < 600u; i++)
+		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, h, vz, 0);
+	flags = K3Hold_GetLimitFlags(&a);
+	printf("%s trim=%d out=%d pwm=%d I=%d flags=0x%02X\n",
+		   add_thrust ? "add" : "reduce", a.trim, out,
+		   MotorMixer_Thrust(a.base_throttle + a.trim),
+		   K3Hold_GetVzIntegralQ16(&a), flags);
+	if (add_thrust) {
+		if (a.trim <= C_K3_HOLD_TRIM_LIMIT)
+			return fail("add trim does not exceed +40");
+		if (a.trim <= 0 || K3Hold_GetVzIntegralQ16(&a) >= 0)
+			return fail("add trim direction");
+	} else {
+		if (a.trim >= -C_K3_HOLD_TRIM_LIMIT)
+			return fail("reduce trim does not exceed -40");
+		if (a.trim >= 0 || K3Hold_GetVzIntegralQ16(&a) <= 0)
+			return fail("reduce trim direction");
+		// 减推力方向应到达 PWM 下限，并置积分冻结标志。
+		if (MotorMixer_Thrust(a.base_throttle + a.trim) != 60)
+			return fail("reduce trim not at pwm min");
+		if (!(flags & 0x20u))
+			return fail("reduce trim integral not frozen");
+	}
 	return 0;
 }
 
@@ -206,6 +244,10 @@ int main(void)
 			return fail("descending fast adds thrust");
 	}
 
+	/* 悬停候选去掉 ±40 杆量限幅：加减推力两个方向都应超过 40。 */
+	if (check_trim_beyond_40(1)) return 1;
+	if (check_trim_beyond_40(0)) return 1;
+
 	/* 切入手动 PWM 低于基准：过渡期间基础 PWM 仍贴 60，
 	 * 要求减推力时积分应冻结；过渡结束后允许累积。 */
 	K3Hold_Init(&a);
@@ -214,16 +256,22 @@ int main(void)
 		(void)K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 6554, -307);
 	{
 		s32 iv = K3Hold_GetVzIntegralQ16(&a);
-		printf("entry-low freeze I=%d base=%d\n", iv, a.base_throttle);
+		u8 flags = K3Hold_GetLimitFlags(&a);
+		printf("entry-low freeze I=%d base=%d flags=0x%02X\n",
+			   iv, a.base_throttle, flags);
 		if (iv < -1 || iv > 1) return fail("entry-low integral freeze");
+		if (!(flags & 0x20u)) return fail("entry-low no freeze flag");
 	}
 	s32 iv_settled = 0;
 	for (int i = 0; i < 300; i++)
 		(void)K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 6554, -307);
 	{
 		s32 iv = K3Hold_GetVzIntegralQ16(&a);
-		printf("entry-low settled I=%d base=%d\n", iv, a.base_throttle);
+		u8 flags = K3Hold_GetLimitFlags(&a);
+		printf("entry-low settled I=%d base=%d flags=0x%02X\n",
+			   iv, a.base_throttle, flags);
 		if (iv <= 0) return fail("entry-low integral did not resume");
+		if (flags & 0x20u) return fail("entry-low freeze did not clear");
 		iv_settled = iv;
 	}
 
