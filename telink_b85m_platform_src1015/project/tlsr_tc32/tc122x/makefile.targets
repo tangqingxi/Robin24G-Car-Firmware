@@ -1,0 +1,11 @@
+# IDE 增量构建补充规则。
+# 该文件位于配置目录之外，Clean 后由 IDE 重新生成的 Makefile 仍会通过
+# “-include ../makefile.targets” 引入本文件。
+#
+# FlightTuning.h / FlightConfig.h 变化时，让所有对象重新编译，避免
+# 只改调参宏却沿用旧对象。路径相对 Robin_24G_Car_Flash 构建目录。
+K3_TUNING_HEADERS := \
+	../../../../demo/vendor/Robin_24G_Car/flight/FlightTuning.h \
+	../../../../demo/vendor/Robin_24G_Car/flight/FlightConfig.h
+
+$(OBJS): $(K3_TUNING_HEADERS)
