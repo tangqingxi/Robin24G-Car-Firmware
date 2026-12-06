@@ -1,6 +1,6 @@
 # 固件交付入口
 
-## 先看这四项
+## 先看这几项
 
 | 用途 | 版本 | BIN | 说明 |
 |---|---|---|---|
@@ -8,14 +8,16 @@
 | 本轮待测 | K3 悬停基准 PWM 176 的 P–PI（去 ±40 修正限幅，hover166 版本包） | [Robin_24G_Car_baro64_k3_cascade_hover166.bin](versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin) | [BARO64_K3_CASCADE_HOVER166.md](versions/hover166/BARO64_K3_CASCADE_HOVER166.md) |
 | 回退 | K3 锁存油门 P–PI | [Robin_24G_Car_baro64_k3_cascade_pi.bin](versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin) | [BARO64_K3_CASCADE_PI.md](versions/cascade_pi/BARO64_K3_CASCADE_PI.md) |
 | 诊断 | 64 Hz 纯气压高度/垂速验证 | [Robin_24G_Car_baro64_est_diag.bin](versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin) | [BARO64_EST_DIAG.md](versions/baro64_est_diag/BARO64_EST_DIAG.md) |
+| 电机诊断 | 64 Hz 气压计电机诊断（PM/MK） | [Robin_24G_Car_baro64_motor_diag.bin](versions/baro64_motor_diag/Robin_24G_Car_baro64_motor_diag.bin) | [BARO64_MOTOR_DIAG.md](versions/baro64_motor_diag/BARO64_MOTOR_DIAG.md) |
 
-四个 BIN 的关键信息：
+关键 BIN 的关键信息：
 
 ```text
 baseline      24516 字节  SHA256 C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2  0x4000
 hover166      33380 字节  SHA256 01D354C0D8E1ED24AEC4176BA20323924116CFD5FAB410148D91F41777B14905  0x4000
 cascade_pi    33220 字节  SHA256 7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2  0x4000
 baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207  0x4000
+motor_diag    34388 字节  SHA256 570FC0E71843F383BB34887E6DFA751F302FC0BE034167F9C6579DE03A519252  0x4000
 ```
 
 版本包内均含同次构建的 BIN、ELF、map 和说明。校验命令见文末。
@@ -50,12 +52,15 @@ baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA043397
 versions/hover166/       悬停 176 候选（去 ±40 修正限幅，hover166 版本包）：BIN/ELF/map/BARO64_K3_CASCADE_HOVER166.md
 versions/cascade_pi/     锁存油门 P–PI 回退：BIN/ELF/map/BARO64_K3_CASCADE_PI.md
 versions/baro64_est_diag/ 64 Hz 纯气压诊断：BIN/ELF/map/BARO64_EST_DIAG.md
+versions/baro64_motor_diag/ 64 Hz 气压计电机诊断：BIN/ELF/map/BARO64_MOTOR_DIAG.md
 ```
 
 ## 实验记录
 
 - [实验索引](../docs/EXPERIMENTS.md)：64 Hz 抬放、十分钟静置、桌面振动、
   CUAV/PX4 对照的原始数据、图、哈希和结论。
+- [电机诊断台架采集](versions/baro64_motor_diag/BARO64_MOTOR_DIAG_BENCH.md)：
+  固定机身、停桨/分档/恢复、可选无桨对照和按实际 PWM 分析。
 
 ## 历史与归档
 

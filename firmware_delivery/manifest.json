@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "generated_at": "2026-12-06",
-  "source_commit_latest": "851c03d2a1f57b8e4529c443f8ad616aa863abd7",
+  "source_commit_latest": "048e769ceb31f972ec3c0c9b3e348d70aecac485",
   "current": {
     "flight_baseline": {
       "role": "当前实飞基线（唯一日常）",
@@ -163,6 +163,42 @@
       "build_flag": "-DC_MAINT_269A_EN=1",
       "serial_protocol": "0x269A binary frames, ~100 Hz",
       "monitor": "default binary 0x269A"
+    },
+    "baro64_motor_diag": {
+      "role": "64 Hz 气压计电机诊断（PM/MK，B6 3 s/2 s，手动油门）",
+      "file": "versions/baro64_motor_diag/Robin_24G_Car_baro64_motor_diag.bin",
+      "bytes": 34388,
+      "sha256": "570FC0E71843F383BB34887E6DFA751F302FC0BE034167F9C6579DE03A519252",
+      "elf": "versions/baro64_motor_diag/Robin_24G_Car_baro64_motor_diag.elf",
+      "elf_bytes": 164042,
+      "elf_sha256": "9C95333A0B816E4D46507347BC1766E8FCFBD2014BF2A47F6105A8B782533451",
+      "map": "versions/baro64_motor_diag/Robin_24G_Car_baro64_motor_diag.map",
+      "map_bytes": 313038,
+      "map_sha256": "272FAF1628C007EECA4396E53910A3761FA148A69CA60558473C791C865E6B0F",
+      "doc": "versions/baro64_motor_diag/BARO64_MOTOR_DIAG.md",
+      "bench_doc": "versions/baro64_motor_diag/BARO64_MOTOR_DIAG_BENCH.md",
+      "flash_address": "0x4000",
+      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_MOTOR_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_BARO_RATE_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1",
+      "source_commit": "048e769ceb31f972ec3c0c9b3e348d70aecac485",
+      "source_note": "从 048e769 构建；PM 每压力样本一帧，MK 为 K3 短按时间标记；B6 在电机诊断构建使用 3000/2000 ms 滤波；UART 96 字节，PM 帧典型 67 字节。独立重建 BIN/ELF 与交付件一致。",
+      "key_params": {
+        "baro_hz": 64,
+        "osr": 8,
+        "temp_hz": 1,
+        "temp_osr": 1,
+        "zero_ms": 8000,
+        "height_tau_ms": 3000,
+        "vz_tau_ms": 2000,
+        "pm_frame_typical": 67,
+        "uart_baud": 115200,
+        "uart_len": 96,
+        "replay_pwm": 176,
+        "replay_ramp_ms": 500,
+        "replay_vz_p": 4
+      },
+      "host_regression": "通过：baro_motor_diag（PM 字段/0.1 Pa/PWM 对齐/重试/丢帧/MK）、baro64_est、baro64_q16、baro64_b6_overflow、k3 系列、baro64_ui、baro motor diag monitor、replay k3 motor、完整 run_key_regression.ps1。",
+      "tc32_build": "通过；从 048e769 独立重建 BIN/ELF 逐字节一致；map 因构建目录绝对路径不同而 SHA 不同。",
+      "board_test": "待测；第一轮拆桨，固定机身；按 BENCH 做停桨、分档转速、停桨恢复和可选无桨对照。"
     }
   },
   "history": [

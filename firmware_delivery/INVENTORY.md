@@ -1,7 +1,7 @@
 # 固件清单
 
 本清单是人工阅读版；机器可读的路径、字节数和 SHA256 以
-[manifest.json](manifest.json) 为准。四项入口见 [README.md](README.md)。
+[manifest.json](manifest.json) 为准。入口见 [README.md](README.md)。
 
 ## 日常飞行基线
 
@@ -86,6 +86,30 @@ versions/baro64_est_diag/BARO64_EST_DIAG.md
 | 主机回归 | 通过：`baro64_est`、`baro64_q16`、`baro64_b6_overflow`、`baro64_ui`、完整回归 |
 | TC32 构建 | 通过；从 a1d923c 独立重建 BIN 一致 |
 | 板测 | 已有 2026-12-05 64 Hz 抬放记录（见 `../docs/EXPERIMENTS.md`）；本镜像待板测 |
+
+## 诊断：64 Hz 气压计电机诊断（PM/MK）
+
+```text
+versions/baro64_motor_diag/Robin_24G_Car_baro64_motor_diag.bin
+versions/baro64_motor_diag/Robin_24G_Car_baro64_motor_diag.elf
+versions/baro64_motor_diag/Robin_24G_Car_baro64_motor_diag.map
+versions/baro64_motor_diag/BARO64_MOTOR_DIAG.md
+versions/baro64_motor_diag/BARO64_MOTOR_DIAG_BENCH.md
+```
+
+| 项目 | 值 |
+|---|---|
+| 源码 | `048e769` |
+| 构建开关 | `-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_MOTOR_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_BARO_RATE_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1` |
+| 字节数 | BIN 34388 / ELF 164042 / map 313038 |
+| SHA256 | BIN `570FC0E71843F383BB34887E6DFA751F302FC0BE034167F9C6579DE03A519252` |
+| 烧录地址 | `0x4000`（结束 `0xC654`，应用区剩余 10668 字节） |
+| 关键参数 | 压力 64 Hz/OSR8，温度 1 Hz/OSR1，零点 8000 ms；B6 高度 τ=3000 ms、垂速 τ=2000 ms；每个新压力样本发 PM（tick/序号/0.1 Pa/控制拍/四路安全后 PWM/HB/h/vz/age/drop/flags）；K3 短按只发 MK；手动油门，K3 不参与混控；PM 帧典型 67 字节，UART 96 字节 |
+| 主机回归 | 通过：`baro_motor_diag`、`baro64_est`、`baro64_q16`、`baro64_b6_overflow`、K3 系列、`baro64_ui`、`test_baro_motor_diag_monitor.py`、`test_replay_k3_motor.py`、完整 `run_key_regression.ps1` |
+| TC32 构建 | 通过；从 `048e769` 独立重建 BIN/ELF 逐字节一致，map 因路径 SHA 不同 |
+| RAM | `.bss` 2342 字节（0x841470–0x841D96）；链接上限 0x841DA8，余量 18 字节 |
+| 板测 | 待测；第一轮拆桨，固定机身，按 [台架说明](versions/baro64_motor_diag/BARO64_MOTOR_DIAG_BENCH.md) 做停桨/分档/恢复和可选无桨对照 |
+| 离线回放 | `python tools/replay_k3_motor.py --csv <CSV>`；固定 176/500 ms/P=4，old 旧 ±40 与 new 去限幅对比，台架 PWM 与请求 PWM 分列 |
 
 ## 辅助固件
 
