@@ -312,10 +312,10 @@
 /* 悬停基准候选（C_BARO64_K3_CASCADE_HOVER166）：
  * 定高期间基础油门固定为能经 MotorMixer_Thrust 得到该 PWM 的杆量。
  * 默认 166；控制器会用 MotorMixer_Thrust 往返核对整数舍入。
- * 切入时的手动油门只生成过渡偏置，偏置每拍最多走 ENTRY_STEP 个杆量
- * 单位并逐步归零，与 PI 的 I 项分开。 */
+ * 切入时锁存手动油门作为起始偏置，基础油门按 ENTRY_RAMP_MS 线性
+ * 过渡到悬停基准；PI 修正从零开始，与过渡偏置分开。 */
 #define C_K3_HOLD_HOVER_PWM             166
-#define C_K3_HOLD_ENTRY_STEP            4
+#define C_K3_HOLD_ENTRY_RAMP_MS         2000
 
 /* 纯 P 回退候选（C_BARO64_K3_CAND）：
  * 高度误差 Q16 米除以 P_DIV 得到推力修正；P_DIV=819 对应历史 K3 台架

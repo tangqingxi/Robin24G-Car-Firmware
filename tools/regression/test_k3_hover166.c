@@ -17,6 +17,9 @@
 #error "本回归必须用 -DC_BARO64_K3_CASCADE_HOVER166=1 构建"
 #endif
 
+#define TEST_RAMP_TICKS \
+	(((u32)C_K3_HOLD_ENTRY_RAMP_MS * FLIGHT_LOOP_HZ) / 1000u)
+
 volatile unsigned char uart_send_end = 1;
 static char g_frame[256];
 static int g_have_frame;
@@ -81,7 +84,7 @@ static int check_entry_and_settle(s32 manual)
 			   manual, out, a.mode, a.trim);
 		return fail("first frame jump");
 	}
-	for (int i = 0; i < 200; i++)
+	for (u32 i = 0; i < TEST_RAMP_TICKS + 50u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, manual);
 	if (a.trim != 0 || a.base_throttle != hov || out != hov) {
 		printf("settle manual=%d base=%d hov=%d trim=%d out=%d\n",
@@ -93,6 +96,31 @@ static int check_entry_and_settle(s32 manual)
 			   C_K3_HOLD_HOVER_PWM);
 		return fail("hover pwm rounding");
 	}
+	return 0;
+}
+
+/* 190 PWM 切入（杆量 0）：0/1/2 秒基础 PWM 应约为 190/178/166。 */
+static int check_ramp_190(s32 hov)
+{
+	K3Hold a;
+	s32 out;
+
+	K3Hold_Init(&a);
+	out = K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
+	if (out != 0 || MotorMixer_Thrust(out) != 190)
+		return fail("190 entry");
+	for (u32 i = 0; i < TEST_RAMP_TICKS / 2u; i++)
+		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
+	printf("190 ramp 1s base=%d pwm=%d\n", out,
+		   MotorMixer_Thrust(out));
+	if (a.trim != 0 || MotorMixer_Thrust(out) != 178)
+		return fail("190 ramp 1s");
+	for (u32 i = 0; i < TEST_RAMP_TICKS - TEST_RAMP_TICKS / 2u; i++)
+		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
+	printf("190 ramp 2s base=%d pwm=%d\n", out,
+		   MotorMixer_Thrust(out));
+	if (out != hov || MotorMixer_Thrust(out) != C_K3_HOLD_HOVER_PWM)
+		return fail("190 ramp 2s");
 	return 0;
 }
 
@@ -108,6 +136,7 @@ int main(void)
 		return fail("hover lever rounding");
 	printf("hover lever=%d pwm=%d\n", hov,
 		   MotorMixer_Thrust(hov));
+	if (check_ramp_190(hov)) return 1;
 
 	/* 手动 PWM 分别低于、等于、高于 166：首拍都无跳变，
 	 * 过渡结束后基础 PWM 都到 166。 */
@@ -118,14 +147,14 @@ int main(void)
 	/* 固定悬停基准下的上下修正方向。 */
 	K3Hold_Init(&a);
 	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
-	for (int i = 0; i < 200; i++)
+	for (u32 i = 0; i < TEST_RAMP_TICKS + 200u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, -6554, 0, 0);
 	printf("below trim=%d out=%d\n", a.trim, out);
 	if (a.trim <= 0 || out <= hov) return fail("below target adds thrust");
 
 	K3Hold_Init(&a);
 	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
-	for (int i = 0; i < 200; i++)
+	for (u32 i = 0; i < TEST_RAMP_TICKS + 200u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 6554, 0, 0);
 	printf("above trim=%d out=%d\n", a.trim, out);
 	if (a.trim >= 0 || out >= hov) return fail("above target reduces thrust");
@@ -133,7 +162,7 @@ int main(void)
 	/* 实际下降过快：加推力刹车。 */
 	K3Hold_Init(&a);
 	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
-	for (int i = 0; i < 200; i++)
+	for (u32 i = 0; i < TEST_RAMP_TICKS + 200u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, -13107, 0);
 	printf("descending trim=%d out=%d\n", a.trim, out);
 	if (a.trim <= 0) return fail("descending fast adds thrust");
@@ -168,7 +197,51 @@ int main(void)
 		if (iv >= iv_settled) return fail("entry-low integral did not unwind");
 	}
 
-	/* 重新切入清零。 */
+	/* 过渡途中第二次按 K3：从当时输出平滑交回手动。 */
+	K3Hold_Init(&a);
+	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
+	for (u32 i = 0; i < TEST_RAMP_TICKS / 2u; i++)
+		(void)K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
+	out = K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
+	printf("mid-ramp exit out=%d mode=%u\n", out, a.mode);
+	if (a.mode != K3_HOLD_RETURN
+		|| a.exit_reason != K3_HOLD_EXIT_SECOND_KEY || a.trim != 0)
+		return fail("mid-ramp second key");
+	for (u32 i = 0; i < 200u && a.mode == K3_HOLD_RETURN; i++)
+		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
+	if (a.mode != K3_HOLD_OFF || out != 0)
+		return fail("mid-ramp return to manual");
+
+	/* 过渡途中气压失效：停止修正、交回并清零积分。 */
+	K3Hold_Init(&a);
+	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
+	for (u32 i = 0; i < TEST_RAMP_TICKS / 2u; i++)
+		(void)K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
+	out = K3Hold_Update(&a, 0, 1, 1, 1, 0, 0, 0, 0);
+	if (a.mode != K3_HOLD_RETURN
+		|| a.exit_reason != K3_HOLD_EXIT_BARO_INVALID || a.trim != 0
+		|| K3Hold_GetVzIntegralQ16(&a) != 0)
+		return fail("mid-ramp baro invalid");
+	(void)out;
+
+	/* 过渡途中上锁：直接退出。 */
+	K3Hold_Init(&a);
+	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
+	for (u32 i = 0; i < TEST_RAMP_TICKS / 2u; i++)
+		(void)K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
+	out = K3Hold_Update(&a, 0, 0, 1, 1, 1, 0, 0, 0);
+	if (a.mode != K3_HOLD_OFF || a.exit_reason != K3_HOLD_EXIT_DISARMED
+		|| K3Hold_GetVzIntegralQ16(&a) != 0)
+		return fail("mid-ramp disarm");
+	(void)out;
+
+	/* 重新切入清零：先累积积分，第二次按键交回，再切入检查归零。 */
+	K3Hold_Init(&a);
+	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, -307);
+	for (int i = 0; i < 50; i++)
+		(void)K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, -6554, -307);
+	if (K3Hold_GetVzIntegralQ16(&a) == 0)
+		return fail("re-entry setup integral");
 	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, -6554, -307);
 	if (K3Hold_GetVzIntegralQ16(&a) != 0)
 		return fail("integral not cleared on second key");
@@ -196,11 +269,29 @@ int main(void)
 		|| k6_field(g_frame, 14) != 100)
 		return fail("K6 entry base/request");
 
-	/* 过渡结束后 K6 基础应等于悬停杆量，偏置为 0。 */
-	for (int i = 0; i < 200; i++)
+	/* 1 秒时 K6 基础在过渡中点；2 秒后到悬停杆量、偏置归零。 */
+	for (u32 i = 0; i < TEST_RAMP_TICKS / 2u; i++)
 		(void)K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 100);
 	g_have_frame = 0;
 	K3Hold_Service(&a, 15000000u, pwm);
+	{
+		s32 half = (s32)(TEST_RAMP_TICKS / 2u);
+		s32 num = (hov - 100) * half;
+		s32 expect_base;
+		if (num < 0) num -= half;
+		else num += half;
+		expect_base = 100 + num / (s32)TEST_RAMP_TICKS;
+		printf("K6 1s base=%d offset=%d expect=%d\n",
+			   k6_field(g_frame, 12), k6_field(g_frame, 17),
+			   expect_base);
+		if (!g_have_frame || k6_field(g_frame, 12) != expect_base
+			|| k6_field(g_frame, 17) != expect_base - hov)
+			return fail("K6 1s ramp");
+	}
+	for (u32 i = TEST_RAMP_TICKS / 2u; i < TEST_RAMP_TICKS; i++)
+		(void)K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 100);
+	g_have_frame = 0;
+	K3Hold_Service(&a, 20000000u, pwm);
 	if (!g_have_frame || k6_field(g_frame, 12) != hov
 		|| k6_field(g_frame, 13) != C_K3_HOLD_HOVER_PWM
 		|| k6_field(g_frame, 17) != 0)

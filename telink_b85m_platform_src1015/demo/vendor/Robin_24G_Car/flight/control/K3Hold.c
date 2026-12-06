@@ -36,9 +36,10 @@ static s32 s_vz_i_q16;
 static s32 s_vz_i_rem;
 
 #if C_BARO64_K3_CASCADE_HOVER166
-/* 悬停 166 候选：固定悬停杆量和切入过渡偏置（杆量单位）。 */
+/* 悬停 166 候选：固定悬停杆量、切入偏置和已走过的控制拍。 */
 static s32 s_hover_lever;
 static s32 s_entry_offset;
+static u32 s_entry_ticks;
 #endif
 
 #define K3_TRIM_Q8_PER_UNIT  256
@@ -123,6 +124,7 @@ static void k3_cascade_reset(void)
 	s_vz_i_rem = 0;
 #if C_BARO64_K3_CASCADE_HOVER166
 	s_entry_offset = 0;
+	s_entry_ticks = 0;
 #endif
 }
 
@@ -234,7 +236,8 @@ static u8 k3_send(K3Hold *a, u32 now)
 	// “固定基准 / 当前基础 / 请求输出 / 四路实际 PWM”。
 	p = k3_put_s32(p, C_K3_HOLD_HOVER_PWM);
 	*p++ = ',';
-	p = k3_put_s32(p, s_entry_offset);
+	// offset 记录当前仍保留的过渡偏置，随线性过渡逐步归零。
+	p = k3_put_s32(p, a->base_throttle - s_hover_lever);
 	*p++ = ',';
 #endif
 	for (u8 i = 0; i < 4; i++) {
@@ -334,6 +337,7 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 			// 只生成过渡偏置，首拍仍输出当时的的手动油门。
 			s_base_pwm = C_K3_HOLD_HOVER_PWM;
 			s_entry_offset = manual_throttle - s_hover_lever;
+			s_entry_ticks = 0;
 #else
 			// 锁存油门候选：修正换算基准为切入时手动油门对应的 PWM。
 			s_base_pwm = MotorMixer_Thrust(manual_throttle);
@@ -419,16 +423,23 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 		e_z = s_z_ref_ned - z_ned;
 
 #if C_BARO64_K3_CASCADE_HOVER166
-		// 过渡偏置逐拍归零，与 PI 的 I 项分开；基础油门随偏置平滑
-		// 从切入手动油门过渡到固定悬停基准。
-		if (s_entry_offset > C_K3_HOLD_ENTRY_STEP) {
-			s_entry_offset -= C_K3_HOLD_ENTRY_STEP;
-		} else if (s_entry_offset < -C_K3_HOLD_ENTRY_STEP) {
-			s_entry_offset += C_K3_HOLD_ENTRY_STEP;
-		} else {
-			s_entry_offset = 0;
+		{
+			// 按实际控制拍把切入偏置线性过渡到悬停杆量。用已走拍数
+			// 直接计算，而不是逐拍递减偏置，避免小偏置被取整卡住。
+			u32 ramp_ticks = ((u32)C_K3_HOLD_ENTRY_RAMP_MS
+							  * FLIGHT_LOOP_HZ) / 1000u;
+			s32 entry_lever = s_hover_lever + s_entry_offset;
+			s32 delta;
+			s32 num;
+
+			if (!ramp_ticks) ramp_ticks = 1u;
+			if (s_entry_ticks < ramp_ticks) s_entry_ticks++;
+			delta = s_hover_lever - entry_lever;
+			num = delta * (s32)s_entry_ticks;
+			if (num < 0) num -= (s32)(ramp_ticks / 2u);
+			else num += (s32)(ramp_ticks / 2u);
+			a->base_throttle = entry_lever + num / (s32)ramp_ticks;
 		}
-		a->base_throttle = s_hover_lever + s_entry_offset;
 #endif
 
 		// 速度上限对应的高度误差，向上取整后用于饱和判断。
