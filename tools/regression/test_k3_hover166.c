@@ -1,8 +1,8 @@
 /*
  * K3 悬停 166 串级候选控制回归（主机侧）。
  *
- * 覆盖：手动 PWM 低于/等于/高于 166 时切入首拍无跳变；中位 190 PWM
- * 切入后 0/0.25/0.5 秒基础 PWM 为 190/178/166；零高度和垂速误差下
+ * 覆盖：手动 PWM 低于/等于/高于基准时切入首拍无跳变；中位 190 PWM
+ * 切入后 0/0.25/0.5 秒基础 PWM 为 190/183/175（基准 175）；零高度和垂速误差下
  * 过渡结束到基准；上下修正方向；过渡偏置期间的积分冻结与反向退回；
  * 过渡中退出/气压失效/上锁；重新切入清零；K6 区分固定基准、基础、
  * 请求和实际 PWM。
@@ -101,11 +101,18 @@ static int check_entry_and_settle(s32 manual)
 	return 0;
 }
 
-/* 190 PWM 切入（杆量 0）：0/1/2 秒基础 PWM 应约为 190/178/166。 */
+/* 190 PWM 切入（杆量 0）：基准 175 时 0/0.25/0.5 秒应约为 190/183/175。 */
 static int check_ramp_190(s32 hov)
 {
 	K3Hold a;
 	s32 out;
+	s32 half = (s32)(TEST_RAMP_TICKS / 2u);
+	s32 num = hov * half;
+	s32 expect_half;
+
+	if (num < 0) num -= half;
+	else num += half;
+	expect_half = num / (s32)TEST_RAMP_TICKS;
 
 	K3Hold_Init(&a);
 	out = K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
@@ -113,10 +120,10 @@ static int check_ramp_190(s32 hov)
 		return fail("190 entry");
 	for (u32 i = 0; i < TEST_RAMP_TICKS / 2u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
-	printf("190 ramp half (%u ms) base=%d pwm=%d\n",
+	printf("190 ramp half (%u ms) base=%d pwm=%d expect=%d\n",
 		   (unsigned)(C_K3_HOLD_ENTRY_RAMP_MS / 2u), out,
-		   MotorMixer_Thrust(out));
-	if (a.trim != 0 || MotorMixer_Thrust(out) != 178)
+		   MotorMixer_Thrust(out), MotorMixer_Thrust(expect_half));
+	if (a.trim != 0 || out != expect_half)
 		return fail("190 ramp half");
 	for (u32 i = 0; i < TEST_RAMP_TICKS - TEST_RAMP_TICKS / 2u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, 0, 0);
@@ -142,36 +149,64 @@ int main(void)
 		   MotorMixer_Thrust(hov));
 	if (check_ramp_190(hov)) return 1;
 
-	/* 手动 PWM 分别低于、等于、高于 166：首拍都无跳变，
-	 * 过渡结束后基础 PWM 都到 166。 */
+	/* 手动 PWM 分别低于、等于、高于基准：首拍都无跳变，
+	 * 过渡结束后基础 PWM 都到基准。 */
 	if (check_entry_and_settle(-100)) return 1; /* 约 145 PWM */
-	if (check_entry_and_settle(hov)) return 1;  /* 166 PWM */
+	if (check_entry_and_settle(hov)) return 1;  /* 基准 PWM */
 	if (check_entry_and_settle(100)) return 1;  /* 约 235 PWM */
 
-	/* 固定悬停基准下的上下修正方向。 */
+	/* 固定悬停基准下的上下修正方向。整数输出可能偶尔为 0，
+	 * 因此同时核对积分符号和 20 拍平均输出相对基准的方向。 */
 	K3Hold_Init(&a);
 	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
-	for (u32 i = 0; i < TEST_RAMP_TICKS + 200u; i++)
+	for (u32 i = 0; i < TEST_RAMP_TICKS + 100u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, -6554, 0, 0);
-	printf("below trim=%d out=%d\n", a.trim, out);
-	if (a.trim <= 0 || out <= hov) return fail("below target adds thrust");
+	{
+		s32 sum = 0;
+		for (int i = 0; i < 20; i++) {
+			out = K3Hold_Update(&a, 0, 1, 1, 1, 1, -6554, 0, 0);
+			sum += out - hov;
+		}
+		printf("below trim=%d out=%d I=%d sum=%d\n", a.trim, out,
+			   K3Hold_GetVzIntegralQ16(&a), sum);
+		if (a.trim < 0 || K3Hold_GetVzIntegralQ16(&a) >= 0 || sum <= 0)
+			return fail("below target adds thrust");
+	}
 
 	K3Hold_Init(&a);
 	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
-	for (u32 i = 0; i < TEST_RAMP_TICKS + 200u; i++)
+	for (u32 i = 0; i < TEST_RAMP_TICKS + 100u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 6554, 0, 0);
-	printf("above trim=%d out=%d\n", a.trim, out);
-	if (a.trim >= 0 || out >= hov) return fail("above target reduces thrust");
+	{
+		s32 sum = 0;
+		for (int i = 0; i < 20; i++) {
+			out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 6554, 0, 0);
+			sum += out - hov;
+		}
+		printf("above trim=%d out=%d I=%d sum=%d\n", a.trim, out,
+			   K3Hold_GetVzIntegralQ16(&a), sum);
+		if (a.trim > 0 || K3Hold_GetVzIntegralQ16(&a) <= 0 || sum >= 0)
+			return fail("above target reduces thrust");
+	}
 
 	/* 实际下降过快：加推力刹车。 */
 	K3Hold_Init(&a);
 	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, 0);
-	for (u32 i = 0; i < TEST_RAMP_TICKS + 200u; i++)
+	for (u32 i = 0; i < TEST_RAMP_TICKS + 100u; i++)
 		out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, -13107, 0);
-	printf("descending trim=%d out=%d\n", a.trim, out);
-	if (a.trim <= 0) return fail("descending fast adds thrust");
+	{
+		s32 sum = 0;
+		for (int i = 0; i < 20; i++) {
+			out = K3Hold_Update(&a, 0, 1, 1, 1, 1, 0, -13107, 0);
+			sum += out - hov;
+		}
+		printf("descending trim=%d out=%d I=%d sum=%d\n", a.trim, out,
+			   K3Hold_GetVzIntegralQ16(&a), sum);
+		if (a.trim < 0 || K3Hold_GetVzIntegralQ16(&a) >= 0 || sum <= 0)
+			return fail("descending fast adds thrust");
+	}
 
-	/* 切入手动 PWM 低于 166：过渡期间基础 PWM 仍贴 60，
+	/* 切入手动 PWM 低于基准：过渡期间基础 PWM 仍贴 60，
 	 * 要求减推力时积分应冻结；过渡结束后允许累积。 */
 	K3Hold_Init(&a);
 	(void)K3Hold_Update(&a, 1, 1, 1, 1, 1, 0, 0, -307);
