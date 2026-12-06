@@ -115,6 +115,14 @@
 #define C_BARO64_EST_DIAG 0
 #endif
 
+// 64 Hz 气压计电机诊断：在纯气压 B6 验证入口上，每个新的有效压力样本
+// 追加一条 PM 帧，记录温补压力、样本 tick/序号和 FlightSafety 处理后的
+// 四路实际 PWM。手动油门和姿态控制参与混控，K3 定高不参与。
+// 独立构建时与 C_BARO64_EST_DIAG、C_BARO_RATE_DIAG 同时开启。
+#ifndef C_BARO64_MOTOR_DIAG
+#define C_BARO64_MOTOR_DIAG 0
+#endif
+
 // 64 Hz 纯气压 K3 定高候选：正常飞控入口，复用 K3 按键上升沿和同一套
 // 温补压力估计，高度低通 3000 ms、垂速 2000 ms；定高输出进入混控后
 // 仍由 FlightSafety 处理。默认关闭，独立构建时用 -DC_BARO64_K3_CAND=1。
@@ -172,6 +180,17 @@
 	&& (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN || !C_BARO_RATE_DIAG \
 		|| C_BARO_SAMPLE_HZ != 64 || C_BARO_OSR != 8)
 #error "C_BARO64_EST_DIAG 只允许 64 Hz/OSR8 正常飞控气压诊断"
+#endif
+#if C_BARO64_MOTOR_DIAG \
+	&& (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN || !C_BARO_RATE_DIAG \
+		|| !C_BARO64_EST_DIAG || C_BARO_SAMPLE_HZ != 64 || C_BARO_OSR != 8)
+#error "C_BARO64_MOTOR_DIAG 只允许 64 Hz/OSR8 的 B6 + BR/BC 正常飞控诊断"
+#endif
+#if C_BARO64_MOTOR_DIAG \
+	&& (C_BARO64_K3_ANY || C_AUTO_ALT || C_TWO_STAGE_K3 \
+		|| C_HEIGHT_EST_MOTOR_DIAG \
+		|| (defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG))
+#error "电机气压诊断必须使用手动油门，不能与 K3/AutoAlt/其他电机诊断同开"
 #endif
 
 // K3 候选只走正常飞控入口和 64 Hz 温补气压；与旧 K3、AutoAlt、VF 诊断

@@ -46,6 +46,12 @@ static u32 s_entry_ticks;
 /* Q8 PWM 换算分母：1285816/256 取整，约 2g 的 Q16 表示的 1/256。 */
 #define K3_PWM_SCALE_Q8      (C_K3_HOLD_PWM_SCALE / 256)
 
+/* 仅离线回放对比用：=1 时悬停路径恢复旧 ±40 杆量限幅，并按修正量
+ * 参与积分冻结；生产构建保持 0，使用当前去限幅逻辑。 */
+#ifndef C_K3_HOLD_HOVER_LEGACY_LIMIT
+#define C_K3_HOLD_HOVER_LEGACY_LIMIT 0
+#endif
+
 /* 速度上限按 mm/s 配置，这里换成 Q16 m/s，四舍五入。 */
 #define K3_VZ_UP_Q16 \
 	((s32)(((s32)C_K3_HOLD_VZ_UP_MM_S * 65536 + 500) / 1000))
@@ -418,10 +424,15 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 		s_target_vz_ned_q16 = 0;
 		s_limit_flags = 0;
 #if C_BARO64_K3_CASCADE_HOVER166
+#if C_K3_HOLD_HOVER_LEGACY_LIMIT
+		// 离线回放旧版：悬停路径仍按 ±40 杆量限幅。
+		trim_limit = C_K3_HOLD_TRIM_LIMIT;
+#else
 		// 悬停候选去掉高度环 ±40 杆量限幅，修正上限放宽到内部
 		// 输出限幅；实际可用行程仍由 MotorMixer 和 FlightSafety
 		// 约束。锁存油门版继续使用 ±40。
 		trim_limit = C_K3_HOLD_OUT_LIMIT;
+#endif
 #else
 		trim_limit = C_K3_HOLD_TRIM_LIMIT;
 #endif
@@ -506,15 +517,15 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 			// 抗饱和按实际可实现的 PWM 行程判断。cur_out 已叠加
 			// 悬停候选的过渡偏置；到上限还要求加推力，或到下限
 			// 还要求减推力时冻结积分及余数，误差反向时允许退回。
-#if C_BARO64_K3_CASCADE_HOVER166
-			// 悬停候选不再用 ±40 杆量本身冻结，只看实际 PWM 边界。
+#if C_BARO64_K3_CASCADE_HOVER166 && !C_K3_HOLD_HOVER_LEGACY_LIMIT
+			// 生产悬停候选不再用 ±40 杆量本身冻结，只看实际 PWM 边界。
 			if (add_thrust && cur_pwm >= pwm_max) {
 				frozen = 1;
 			} else if (reduce_thrust && cur_pwm <= pwm_min) {
 				frozen = 1;
 			}
 #else
-			// 锁存油门版继续把 ±40 杆量限幅作为抗饱和条件。
+			// 锁存油门版和旧限幅回放继续把 ±40 杆量作为抗饱和条件。
 			if (add_thrust && (a->trim >= trim_limit
 							   || cur_pwm >= pwm_max)) {
 				frozen = 1;

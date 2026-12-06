@@ -193,6 +193,15 @@ try {
         '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
         '-DCLOCK_SYS_CLOCK_HZ=24000000')
 
+    Invoke-Case 'baro_motor_diag' @(
+        (Join-Path $Here 'test_baro_motor_diag.c'),
+        (Join-Path $Diagnostics 'BaroMotorDiag.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
+        '-DC_BARO_RATE_DIAG=1', '-DC_BARO64_EST_DIAG=1',
+        '-DC_BARO64_MOTOR_DIAG=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
+
     Invoke-Case 'baro_rate_4hz' @(
         (Join-Path $Here 'test_baro_rate.c'),
         (Join-Path $Measurement 'BaroMeasure.c')
@@ -410,7 +419,9 @@ try {
     foreach ($test in @('test_baro_export.py', 'test_baro_fixed_v4_export.py',
             'test_package_bin.py', 'test_baro_raw_monitor.py',
             'test_baro_comp_monitor.py', 'test_baro_rate_monitor.py',
-            'test_baro64_ui.py', 'test_height_est_monitor.py')) {
+            'test_baro64_ui.py', 'test_height_est_monitor.py',
+            'test_baro_motor_diag_monitor.py',
+            'test_replay_k3_motor.py')) {
         python (Join-Path $Here $test)
         if ($LASTEXITCODE -ne 0) { throw ($test + ' failed') }
     }

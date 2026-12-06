@@ -6,6 +6,9 @@
 #if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 #include "Baro64Est.h"
 #endif
+#if C_BARO64_MOTOR_DIAG
+#include "BaroMotorDiag.h"
+#endif
 #if C_BARO64_K3_ANY
 #include "K3Hold.h"
 // K3 候选的控制状态与按键沿锁存；与旧 VF 定高路径互斥。
@@ -765,6 +768,22 @@ static void flight_baro_step(void)
 #if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 			Baro64Est_OnSample(clock_time(), &sample);
 #endif
+#if C_BARO64_MOTOR_DIAG
+			{
+				s32 hb_q16;
+				s32 h_q16;
+				s32 vz_q16;
+
+				// 在 B6 估计器更新后取同一拍值，保证 PM 帧和 B6 同源。
+				Baro64Est_GetQ16(&hb_q16, &h_q16, &vz_q16);
+				BaroMotorDiag_OnSample(
+					sample.tick, sample.sequence, sample.pressure_01pa,
+					Baro64Est_Q16ToMM(hb_q16),
+					Baro64Est_Q16ToMM(h_q16),
+					Baro64Est_Q16ToMM(vz_q16),
+					Baro64Est_GetFlags());
+			}
+#endif
 #if C_HEIGHT_EST_MOTOR_DIAG
 			// 同一个温补压力样本直接送诊断估计器，避免再读一次 LPC2623。
 			MotorDiag_OnBaro(clock_time(), sample.tick, sample.sequence,
@@ -945,6 +964,9 @@ void FlightLoop_Init(void)
 	// 64 Hz 纯气压估计只消费 BaroMeasure 的新序号。
 	Baro64Est_Init(clock_time());
 #endif
+#if C_BARO64_MOTOR_DIAG
+	BaroMotorDiag_Init();
+#endif
 #if C_BARO64_K3_ANY
 	K3Hold_Init(&s_k3_hold);
 	s_k3_key_press = 0;
@@ -1016,6 +1038,11 @@ void FlightLoop_OnRcPacket(unsigned short thr, unsigned short rot,
 	if (FlightSafety_TakeDemoKey(&s_fl.safety)) {
 		// 每个短按沿只置一次，重复遥控包不会再次触发。
 		s_alt_hold_key_press = 1;
+	}
+#elif C_BARO64_MOTOR_DIAG
+	if (FlightSafety_TakeDemoKey(&s_fl.safety)) {
+		// 电机诊断只把 K3 短按作为 UART 时间标记，不改变手动油门。
+		BaroMotorDiag_OnKey(now);
 	}
 #endif
 	if (ev.packet_valid) {
@@ -1558,6 +1585,15 @@ void FlightLoop_Process(void)
 		FlightSafety_GetPwm(&s_fl.safety, pwm);
 		MotorDiag_Service(clock_time(), s_motor_entry, s_fl.missed_ticks,
 						  pwm, s_fl.safety.armed);
+	}
+#endif
+#if C_BARO64_MOTOR_DIAG
+	{
+		u16 pwm[4];
+
+		// PM 每样本一帧，优先于低频 B6；PWM 取安全层处理后的实际值。
+		FlightSafety_GetPwm(&s_fl.safety, pwm);
+		BaroMotorDiag_Service(clock_time(), pwm, s_fl.safety.armed);
 	}
 #endif
 #if C_BARO64_EST_DIAG || C_BARO64_K3_ANY

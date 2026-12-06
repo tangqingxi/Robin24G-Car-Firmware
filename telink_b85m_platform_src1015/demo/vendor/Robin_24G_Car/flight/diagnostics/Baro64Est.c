@@ -16,8 +16,9 @@ extern unsigned int clock_time(void);
 #define B64_TELEM_TICKS \
 	((u32)C_BARO64_TELEM_MS * FLIGHT_TICKS_PER_MS)
 
-/* 两个 K3 候选都使用 3000 ms 高度低通；纯诊断镜像继续使用 500 ms。 */
-#if C_BARO64_K3_ANY
+/* 两个 K3 候选和电机诊断使用 3000 ms 高度低通，与实飞 K3 一致；
+ * 纯 64 Hz 诊断镜像继续使用 500 ms。垂速低通两组都是 2000 ms。 */
+#if C_BARO64_K3_ANY || C_BARO64_MOTOR_DIAG
 #define B64_HEIGHT_TAU_MS C_BARO64_K3_HEIGHT_TAU_MS
 #else
 #define B64_HEIGHT_TAU_MS C_BARO64_HEIGHT_TAU_MS
@@ -61,7 +62,7 @@ static u32 s_emit_tick;
 static u32 s_emit_seq;
 static u8  s_pending;
 static u16 s_pwm[4];
-static char s_frame[96];
+static char s_frame[88];
 
 static char *b64_put_str(char *p, const char *s)
 {
@@ -222,6 +223,22 @@ static u8 b64_send(void)
 	*p = 0;
 	return UartTrySend((unsigned char *)s_frame,
 					   (unsigned char)(p - s_frame));
+}
+
+s32 Baro64Est_Q16ToMM(s32 q16)
+{
+	return q16_m_to_mm(q16);
+}
+
+u8 Baro64Est_GetFlags(void)
+{
+	u8 flags = 0;
+
+	if (s_zero_ready) flags |= B64_FLAG_ZERO;
+	if (s_valid) flags |= B64_FLAG_VALID;
+	if (s_expired) flags |= B64_FLAG_EXPIRED;
+	if (s_recovered) flags |= B64_FLAG_RECOVER;
+	return flags;
 }
 
 void Baro64Est_GetQ16(s32 *hb_q16, s32 *h_q16, s32 *vz_q16)

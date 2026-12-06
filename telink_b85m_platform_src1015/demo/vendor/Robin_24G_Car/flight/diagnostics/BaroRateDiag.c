@@ -10,7 +10,13 @@ extern unsigned int clock_time(void);
 #include "driver.h"
 #endif
 
+/* 电机诊断固定 64 Hz，8 个 4 ms 桶足够覆盖 16 ms 中位间隔并省 RAM；
+ * 其他诊断保留 64 桶，兼容 8/4 Hz 的长间隔。 */
+#if C_BARO64_MOTOR_DIAG
+#define BRD_HIST_BINS      8u
+#else
 #define BRD_HIST_BINS      64u
+#endif
 #define BRD_HIST_MS        4u
 #define BRD_FLAG_SAMPLES   0x01u
 #define BRD_FLAG_CONT      0x02u

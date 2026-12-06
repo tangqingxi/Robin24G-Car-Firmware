@@ -16,6 +16,12 @@ void Baro64Est_OnSample(u32 now, const BaroMeasureSample *sample);
 void Baro64Est_Service(u32 now, const u16 pwm[4]);
 void Baro64Est_GetQ16(s32 *hb_q16, s32 *h_q16, s32 *vz_q16);
 
+/* B6 相同的 Q16→整 mm/mm/s 对称舍入，供电机诊断帧复用。 */
+s32 Baro64Est_Q16ToMM(s32 q16);
+
+/* B6 状态位：bit0 零点已建立，bit1 有效，bit2 过期，bit3 恢复。 */
+u8 Baro64Est_GetFlags(void);
+
 /*
  * 控制入口用当前控制拍 tick 取估计值：
  *   h_q16、vz_q16 为当前滤波高度/垂速（向上为正）；

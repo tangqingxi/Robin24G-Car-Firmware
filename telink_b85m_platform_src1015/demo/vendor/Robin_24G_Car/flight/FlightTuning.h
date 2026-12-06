@@ -314,8 +314,12 @@
  * 默认 176；控制器会用 MotorMixer_Thrust 往返核对整数舍入。
  * 切入时锁存手动油门作为起始偏置，基础油门按 ENTRY_RAMP_MS 线性
  * 过渡到悬停基准；PI 修正从零开始，与过渡偏置分开。 */
+#ifndef C_K3_HOLD_HOVER_PWM
 #define C_K3_HOLD_HOVER_PWM             176
+#endif
+#ifndef C_K3_HOLD_ENTRY_RAMP_MS
 #define C_K3_HOLD_ENTRY_RAMP_MS         500
+#endif
 
 /* 纯 P 回退候选（C_BARO64_K3_CAND）：
  * 高度误差 Q16 米除以 P_DIV 得到推力修正；P_DIV=819 对应历史 K3 台架
@@ -330,13 +334,15 @@
  * 高度外环 P = 0.15 s^-1，目标垂速在 NED 下夹到
  *   [-上升幅值, +下降幅值]，即上升为负、下降为正。
  * 下面两个速度上限都填正数幅值，由控制器按 NED 符号应用。
- * 垂速内环 P = 3.0 s^-1，I = 0.10 s^-2；I 按 NUM/(10×控制频率) 每拍折算，
+ * 垂速内环 P = 4.0 s^-1，I = 0.10 s^-2；I 按 NUM/(10×控制频率) 每拍折算，
  * 1 秒累积约为误差的 0.1 倍。
  * 推力修正按锁存基础 PWM 线性化：ΔPWM ≈ -base_pwm × a_cmd_ned / (2g)。 */
 #define C_K3_HOLD_H_P_Q16               9830    /* 高度 P = 0.15 s^-1 */
 #define C_K3_HOLD_VZ_UP_MM_S            100     /* 上升幅值，正数，mm/s */
 #define C_K3_HOLD_VZ_DOWN_MM_S          50      /* 下降幅值，正数，mm/s */
-#define C_K3_HOLD_VZ_P                  3       /* 垂速 P，s^-1 */
+#ifndef C_K3_HOLD_VZ_P
+#define C_K3_HOLD_VZ_P                  4       /* 垂速 P，s^-1 */
+#endif
 #define C_K3_HOLD_VZ_I_NUM              1       /* 垂速 I 分子 */
 #define C_K3_HOLD_VZ_I_DIV              (10 * FLIGHT_LOOP_HZ)
 /* 垂速积分状态上限，Q16 m/s²；约 1 m/s²，防止非零 I 时长期饱和。 */

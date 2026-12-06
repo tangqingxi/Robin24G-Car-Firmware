@@ -87,6 +87,7 @@ from baro_comp_monitor import (BARO_COMP_CSV_FIELDS, BARO_RAW_CSV_FIELDS,
                                parse_baro_att_line,
                                parse_baro_bh_line, parse_baro_bi_line,
                                parse_baro_comp_line, parse_baro_motor_line,
+                               parse_baro_pm_line, parse_baro_mk_line,
                                parse_baro_azsrc_line, parse_baro_pressure_line,
                                parse_baro_status_line, parse_baro_timing_line,
                                parse_baro_vz_line, parse_baro_z_line)
