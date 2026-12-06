@@ -9,14 +9,44 @@ from pathlib import Path
 import sys
 
 MODULES = [
-    "FlightLoop", "AttitudeEstimate", "FlightSafety", "MotorMixer", "BaroBdt", "BaroTempBdt", "BaroFixedBdt", "BaroFixed", "ImuMeasure", "PressSen_Lpc2623_Ready",
-    "RcInput", "AttitudeControl", "RateControl", "BaroMeasure", "UserEuler",
+    # 应用/遥控
+    "RcInput",
+    # 板级驱动
+    "PressSen_Lpc2623_Ready",
+    # 飞控入口
+    "FlightLoop", "FlightSafety",
+    # 控制
+    "AutoAlt", "AltHold", "AttitudeControl", "RateControl", "MotorMixer",
+    # 估计
+    "AlphaBetaAlt", "AttitudeEstimate", "UserEuler", "TwoStage", "K3Baro",
+    "BaroAltitude", "VerticalAccel", "VerticalFilter",
+    # 测量
+    "BaroFixed", "BaroMeasure", "ImuMeasure",
+    # 诊断/维护/历史对照
+    "HeightEstUart", "BaroRawUart", "BaroCompUart", "AltCurveLog", "AzDiag",
+    "AzHbLog", "AzSample", "K3Diag", "StateStats", "VfLogFormat",
+    "BaroBdt", "BaroFixedBdt", "BaroTempBdt", "GroundDiag",
 ]
 FLIGHT_PATHS = {
-    "FlightLoop": "flight", "FlightSafety": "flight", "RcInput": "flight",
-    "AttitudeEstimate": "flight/estimation", "UserEuler": "flight/estimation",
-    "AttitudeControl": "flight/control", "RateControl": "flight/control", "MotorMixer": "flight/control",
-    "ImuMeasure": "flight/measurement", "BaroMeasure": "flight/measurement", "BaroFixed": "flight/measurement",
+    "RcInput": "app",
+    "PressSen_Lpc2623_Ready": "board",
+    "FlightLoop": "flight", "FlightSafety": "flight",
+    "AutoAlt": "flight/control", "AltHold": "flight/control",
+    "AttitudeControl": "flight/control", "RateControl": "flight/control",
+    "MotorMixer": "flight/control",
+    "AlphaBetaAlt": "flight/estimation", "AttitudeEstimate": "flight/estimation",
+    "UserEuler": "flight/estimation", "TwoStage": "flight/estimation",
+    "K3Baro": "flight/estimation", "BaroAltitude": "flight/estimation",
+    "VerticalAccel": "flight/estimation", "VerticalFilter": "flight/estimation",
+    "BaroFixed": "flight/measurement", "BaroMeasure": "flight/measurement",
+    "ImuMeasure": "flight/measurement",
+    "HeightEstUart": "flight/diagnostics", "BaroRawUart": "flight/diagnostics",
+    "BaroCompUart": "flight/diagnostics", "AltCurveLog": "flight/diagnostics",
+    "AzDiag": "flight/diagnostics", "AzHbLog": "flight/diagnostics",
+    "AzSample": "flight/diagnostics", "K3Diag": "flight/diagnostics",
+    "StateStats": "flight/diagnostics", "VfLogFormat": "flight/diagnostics",
+    "BaroBdt": "flight/diagnostics", "BaroFixedBdt": "flight/diagnostics",
+    "BaroTempBdt": "flight/diagnostics", "GroundDiag": "flight/diagnostics",
 }
 SOURCE_PREFIX = "../../../../demo/vendor/Robin_24G_Car/"
 
@@ -29,7 +59,7 @@ def main() -> int:
     s = p.read_text(encoding="utf-8-sig")
     generated_sources = "\n".join(
         subdir.read_text(encoding="utf-8-sig")
-        for subdir in p.parent.glob("flight/**/subdir.mk")
+        for subdir in p.parent.glob("**/subdir.mk")
     )
 
     # 更新仍保留平铺源文件列表的旧生成规则。

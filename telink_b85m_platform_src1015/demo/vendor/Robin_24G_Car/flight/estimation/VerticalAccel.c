@@ -5,9 +5,9 @@
 // r21 = 2(q2q3 + q0q1)
 // r22 = 1 - 2(q1^2 + q2^2)
 // 先分别右移 15 位，避免 Q15 乘积在中间值溢出。
-static s32 matrix_row_z(const euler_q_t *q, s32 *r20, s32 *r21, s32 *r22)
+static s32 matrix_row_z(const s32 q[4], s32 *r20, s32 *r21, s32 *r22)
 {
-	s32 q0 = q->q[0], q1 = q->q[1], q2 = q->q[2], q3 = q->q[3];
+	s32 q0 = q[0], q1 = q[1], q2 = q[2], q3 = q[3];
 
 	*r20 = 2 * ((q1 * q3) >> 15) - 2 * ((q0 * q2) >> 15);
 	*r21 = 2 * ((q2 * q3) >> 15) + 2 * ((q0 * q1) >> 15);
@@ -24,9 +24,9 @@ void VerticalAccel_Init(VerticalAccel *a)
 	a->valid = 0;
 }
 
-u8 VerticalAccel_Update(VerticalAccel *a, const euler_q_t *q,
-						const s32 acc_mg[3], u32 imu_tick,
-						u32 imu_sequence, u8 att_ready, u8 imu_valid)
+u8 VerticalAccel_UpdateQ(VerticalAccel *a, const s32 q[4],
+						 const s32 acc_mg[3], u32 imu_tick,
+						 u32 imu_sequence, u8 att_ready, u8 imu_valid)
 {
 	s32 r20, r21, r22;
 	s32 proj_q15;
@@ -53,4 +53,12 @@ u8 VerticalAccel_Update(VerticalAccel *a, const euler_q_t *q,
 	a->az_mm_s2 = (num >= 0) ? (num + 500) / 1000 : (num - 500) / 1000;
 	a->valid = 1;
 	return 1;
+}
+
+u8 VerticalAccel_Update(VerticalAccel *a, const euler_q_t *q,
+						const s32 acc_mg[3], u32 imu_tick,
+						u32 imu_sequence, u8 att_ready, u8 imu_valid)
+{
+	return VerticalAccel_UpdateQ(a, q->q, acc_mg, imu_tick,
+								 imu_sequence, att_ready, imu_valid);
 }

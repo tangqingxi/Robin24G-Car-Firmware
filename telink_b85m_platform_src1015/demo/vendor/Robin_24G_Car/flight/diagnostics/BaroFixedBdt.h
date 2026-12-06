@@ -28,7 +28,6 @@ unsigned short BaroFixedBdt_GetFixedCount(void);
 #ifdef BARO_BDT_HOST_TEST
 void BaroFixedBdt_TestReset(void);
 u32 BaroFixedBdt_TestClock(void);
-void BaroFixedBdt_TestCal(BaroFixedCal_t *cal);
 void BaroFixedBdt_TestFlashErase(unsigned long addr);
 void BaroFixedBdt_TestFlashWrite(unsigned long addr, unsigned long len, u8 *data);
 void BaroFixedBdt_TestFlashRead(unsigned long addr, unsigned long len, u8 *data);

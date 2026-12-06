@@ -12,20 +12,25 @@ static u8 id_failure = 1;
 #else
 static u8 id_failure;
 #endif
-static u8 configured, continuous, ready, pressure_failure;
+static u8 configured, temp_configured, continuous, ready, pressure_failure;
 static unsigned int transactions;
 
 u8 LPC2623_CheckId(void) { return id_failure; }
 void LPC2623_rateset(u8 sensor, u8 rate, u8 oversampling)
 {
-	if (sensor == PRESSURE_SENSOR && rate == 1 && oversampling == 8) {
+	if (sensor == PRESSURE_SENSOR
+		&& rate == C_BARO_SAMPLE_HZ && oversampling == C_BARO_OSR) {
 		configured = 1;
+	}
+	if (sensor == TEMPERATURE_SENSOR
+		&& rate == C_BARO_TEMP_SAMPLE_HZ && oversampling == C_BARO_TEMP_OSR) {
+		temp_configured = 1;
 	}
 }
 void LPC2623_start_continuous(u8 mode) { continuous = mode == CONTINUOUS_P_AND_T; }
 u8 LPC2623_ReadCalibration(u8 block[LPC2623_CALIB_BYTES], u8 *cfg)
 {
-	assert(configured && continuous);
+	assert(configured && temp_configured && continuous);
 	memset(block, 0, LPC2623_CALIB_BYTES);
 	// 仅设 C00=100000 Pa，便于独立核对单位与样本发布。
 	block[6] = 0x18;

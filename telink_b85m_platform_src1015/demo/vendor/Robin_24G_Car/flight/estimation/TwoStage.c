@@ -1,4 +1,5 @@
 #include "FlightConfig.h"
+// 两级互补滤波只服务于需要旧 TwoStage 对照的构建；高度台架已撤掉该对照。
 #if C_TWO_STAGE_DIAG
 #include "TwoStage.h"
 #include "K3Baro.h"
@@ -16,8 +17,9 @@ static u8 s_have_az;
 static u8 s_have_hb;
 static u8 s_have_seq;
 
-#define TWO_STAGE_AZ_GAP_TICKS (100u * 24000u)
-#define TWO_STAGE_VZ_LIMIT_Q16 26214
+#define TWO_STAGE_AZ_GAP_TICKS \
+	((u32)C_TWO_STAGE_AZ_GAP_MS * (CLOCK_SYS_CLOCK_HZ / 1000u))
+#define TWO_STAGE_VZ_LIMIT_Q16 C_TWO_STAGE_VZ_LIMIT_Q16
 
 static long long mul_s32_s64(s32 a, s32 b)
 {
@@ -163,8 +165,10 @@ void TwoStage_Hb(s32 hb_q16, u32 seq, u32 tick)
 		s32 vz = g_two_stage.vz_q16;
 		g_two_stage.h_pred_q16 = h;
 		g_two_stage.vz_pred_q16 = vz;
-		g_two_stage.h_q16 = h / 20 + (hb_q16 - hb_q16 / 20);
-		if (ok) g_two_stage.vz_q16 = vz / 20 + (bv - bv / 20);
+		g_two_stage.h_q16 = h / C_TWO_STAGE_H_WEIGHT_DIV
+			+ (hb_q16 - hb_q16 / C_TWO_STAGE_H_WEIGHT_DIV);
+		if (ok) g_two_stage.vz_q16 = vz / C_TWO_STAGE_H_WEIGHT_DIV
+			+ (bv - bv / C_TWO_STAGE_H_WEIGHT_DIV);
 		g_two_stage.hb_count++;
 	}
 	s_last_hb_tick = tick;

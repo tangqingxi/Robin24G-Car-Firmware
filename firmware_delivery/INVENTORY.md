@@ -27,11 +27,22 @@ firmware_delivery/candidates/Robin_24G_Car_flight_control_baseline.bin
 | `firmware_delivery/candidates/Robin_24G_Remote_logkey.bin` | 遥控器恢复镜像 | 19880 | `C11CD83F5D19AFE5289DE60561A4D338B5290BB64974B407EA9C57596DE96F09` | 0x0 |
 | `firmware_delivery/daily/Robin_24G_Car_maint_269a.bin` | 六轴校准维护 | 17716 | `F8E59BD29D35C2D8138F9CE60D5202C32907DFB50C7B469EFF60DF123B5C5C38` | 0x4000 |
 
-## 当前浮点诊断
+## 当前纯气压验证版
 
 | 文件 | 用途 | 字节 | SHA256 |
 |---|---|---:|---|
-| `firmware_delivery/diagnostics/Robin_24G_Car_float_probe_acceptance.bin` | FloatProbe 无桨验收 | 30356 | `C8DD8F34A28F6042985817870C95F8DEE2C7282763EE8E6AAA055EC29E9E4395` |
+| `firmware_delivery/diagnostics/Robin_24G_Car_baro64_est_diag.bin` | 64 Hz 纯气压高度/垂速验证 | 33188 | `A78F3ABFBB4C4FE55D376B98BE1C7DE5E35B3473BAE17E3C4129500FB2958022` |
+
+配套 ELF/map 同目录；旧的 VF/AZHB、α–β 台架、MotorDiag、AZ 来源、
+Z 轴和 4/8/16/32/64 Hz 纯测速镜像已移到
+`firmware_delivery/archive/height_diag_20261205/`，哈希见
+`ARCHIVE_MANIFEST.txt`。
+
+## 历史浮点诊断
+
+| 文件 | 用途 | 字节 | SHA256 |
+|---|---|---:|---|
+| `firmware_delivery/diagnostics/Robin_24G_Car_float_probe_acceptance.bin` | FloatProbe 无桨验收（历史） | 30356 | `C8DD8F34A28F6042985817870C95F8DEE2C7282763EE8E6AAA055EC29E9E4395` |
 
 ## 历史镜像恢复
 

@@ -14,9 +14,6 @@ static s32 s_vz_integral_q16;
 static s32 s_vz_integral_remainder;
 
 #define AUTO_FB_HOVER ((AUTO_ALT_HOVER_PWM - MOTOR_THR_MID) * MOTOR_STICK_MAX / MOTOR_THR_SPAN)
-#define AUTO_ALT_STICK_VZ_MAX_Q16 6554
-#define AUTO_ALT_VZ_I_DIV (10 * FLIGHT_LOOP_HZ)
-#define AUTO_ALT_VZ_I_NUM 3
 
 static s32 clamp(s32 v, s32 lo, s32 hi)
 {
@@ -83,8 +80,10 @@ void AutoAlt_Update(u8 armed, u8 alt_valid, s32 h_q16, s32 vz_q16,
 
 	if (s_state == 4) {
 		// 估计失效：从当前自动输出逐步交回手动油门。
-		if (s_return_out > manual_throttle + 4) s_return_out -= 4;
-		else if (s_return_out < manual_throttle - 4) s_return_out += 4;
+		if (s_return_out > manual_throttle + AUTO_ALT_RETURN_STEP)
+			s_return_out -= AUTO_ALT_RETURN_STEP;
+		else if (s_return_out < manual_throttle - AUTO_ALT_RETURN_STEP)
+			s_return_out += AUTO_ALT_RETURN_STEP;
 		else {
 			s_return_out = manual_throttle;
 			s_state = 0;
@@ -107,12 +106,16 @@ void AutoAlt_Update(u8 armed, u8 alt_valid, s32 h_q16, s32 vz_q16,
 	if (s_state == 1) {
 		// 杆控垂速：死区边缘为 0，满杆为 ±0.1 m/s。
 		if (manual_throttle > AUTO_ALT_DEADZONE) {
-			s32 st = clamp(manual_throttle, 0, 307) - AUTO_ALT_DEADZONE;
-			s_target_vz = -(st * AUTO_ALT_STICK_VZ_MAX_Q16) / (307 - AUTO_ALT_DEADZONE);
+			s32 st = clamp(manual_throttle, 0, FLIGHT_STICK_MAX)
+					 - AUTO_ALT_DEADZONE;
+			s_target_vz = -(st * AUTO_ALT_STICK_VZ_MAX_Q16)
+						  / (FLIGHT_STICK_MAX - AUTO_ALT_DEADZONE);
 			s_target_h = 0;
 		} else if (manual_throttle < -AUTO_ALT_DEADZONE) {
-			s32 st = -clamp(manual_throttle, -307, 0) - AUTO_ALT_DEADZONE;
-			s_target_vz = (st * AUTO_ALT_STICK_VZ_MAX_Q16) / (307 - AUTO_ALT_DEADZONE);
+			s32 st = -clamp(manual_throttle, -FLIGHT_STICK_MAX, 0)
+					 - AUTO_ALT_DEADZONE;
+			s_target_vz = (st * AUTO_ALT_STICK_VZ_MAX_Q16)
+						  / (FLIGHT_STICK_MAX - AUTO_ALT_DEADZONE);
 			s_target_h = 0;
 		} else {
 			s_state = 2; // 回中：开始限加速度刹车
@@ -142,9 +145,9 @@ void AutoAlt_Update(u8 armed, u8 alt_valid, s32 h_q16, s32 vz_q16,
 			s_target_h = 0;
 			s_target_vz = 0;
 		} else {
-			// 高度比例增益为 0.15 s^-1，先按垂速上限裁剪高度误差。
-			const s32 height_p_num = 3;
-			const s32 height_p_den = 20;
+			// 高度比例增益由 FlightTuning.h 给出，先按垂速上限裁剪高度误差。
+			const s32 height_p_num = AUTO_ALT_HEIGHT_P_NUM;
+			const s32 height_p_den = AUTO_ALT_HEIGHT_P_DEN;
 			const s32 max_height_error_q16 =
 				(AUTO_ALT_VZ_MAX_Q16 * height_p_den + height_p_num - 1) / height_p_num;
 			s32 height_error_q16 = clamp(s_target_h - h_q16,
@@ -155,11 +158,11 @@ void AutoAlt_Update(u8 armed, u8 alt_valid, s32 h_q16, s32 vz_q16,
 
 	if (s_state == 1 || s_state == 2 || s_state == 3) {
 		s32 error = s_target_vz - vz_q16;
-		// 积分增益为 0.3 s^-2，按控制拍积分并保留定点余数。
+		// 按控制拍积分并保留定点余数，分子为 0 时关闭积分。
 		s32 pending = s_vz_integral_remainder + error * AUTO_ALT_VZ_I_NUM;
 		s32 next_integral = s_vz_integral_q16 + pending / AUTO_ALT_VZ_I_DIV;
-		s32 acc = error * 4 + next_integral;
-		s32 pwm_corr = -(AUTO_ALT_HOVER_PWM * acc) / 1285816;
+		s32 acc = error * AUTO_ALT_VZ_P_GAIN + next_integral;
+		s32 pwm_corr = -(AUTO_ALT_HOVER_PWM * acc) / AUTO_ALT_PWM_SCALE;
 		s32 out = AUTO_FB_HOVER + (pwm_corr * MOTOR_STICK_MAX) / MOTOR_THR_SPAN;
 		const s32 min_running_fb =
 			-((MOTOR_THR_MID - MOTOR_THR_MIN) * MOTOR_STICK_MAX + MOTOR_THR_SPAN - 1) / MOTOR_THR_SPAN;
@@ -170,7 +173,7 @@ void AutoAlt_Update(u8 armed, u8 alt_valid, s32 h_q16, s32 vz_q16,
 			s_vz_integral_q16 = next_integral;
 			s_vz_integral_remainder = pending % AUTO_ALT_VZ_I_DIV;
 		}
-		s_out = clamp(out, -1000, 1000);
+		s_out = clamp(out, -AUTO_ALT_OUT_LIMIT, AUTO_ALT_OUT_LIMIT);
 	}
 
 done:

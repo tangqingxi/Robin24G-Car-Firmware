@@ -1,0 +1,1031 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""高度/气压联合采集：B6、BR/BE/BC/BF、BH/BI、BP/BS/BT 与旧 BC1。
+
+窗口关闭时保存完整 CSV；不预设动作时间。B6 已是向上为正，只做单位换算。
+"""
+import csv
+import datetime
+import os
+import queue
+import threading
+import time
+
+from baro_rate_monitor import (parse_control_line, parse_error_line,
+                               parse_est_line, parse_phase_line,
+                               parse_rate_line)
+
+HEIGHT_CSV_FIELDS = [
+    "recv_s", "recv_epoch", "rel_s", "kind", "tick", "seq",
+    "raw_pressure", "temp_raw", "temp_tick", "comp_01pa",
+    "fixed_h_mm", "rt_h_mm",
+    "qw", "qx", "qy", "qz", "ax", "ay", "az", "az_pred_q16",
+    "h_mm", "vz_mm_s",
+    "hb_tick", "hb_mm", "h_fused_mm", "h_out_mm", "v_baro_mm_s",
+    "b_online_q16", "residual_mm", "dt_baro_ms", "ab_flags",
+    "pwm0", "pwm1", "pwm2", "pwm3",
+    "az_raw_q16", "az_used_q16", "motor_flags",
+    "az_live_q16", "az_ref_q16", "acc_ax_mg", "acc_ay_mg", "acc_az_mg",
+    "roll_cdeg", "pitch_cdeg", "ref_n", "az_src_flags",
+    "z_raw_mean", "z_pre_mean", "z_post_mean",
+    "z_raw_min", "z_raw_max", "z_n", "z_flags",
+    "p_01pa", "pressure_tick", "dt_ms", "est_flags",
+    "rate_cfg_hz", "rate_elapsed_ms", "rate_samples", "rate_hb",
+    "rate_x100", "rate_median_ms", "rate_max_ms", "rate_dups",
+    "prs_cfg", "tmp_cfg", "meas_cfg",
+    "notready", "readfail", "defer", "retry", "retry_exhaust",
+    "temp_updates", "remain_min_us", "late_max_us",
+    "ready_us", "press_us", "comp_us",
+    "valid", "zero_n", "zero_ready", "imu_ready", "bias_ready", "cal_valid",
+    "imu_max_us", "baro_max_us", "fusion_max_us", "uart_max_us", "full_max_us",
+    "over5ms", "missed", "tx_drop", "az_n", "hb_n", "gap",
+]
+
+GAP_S = 0.35
+CSV_KEYS = [k for k in HEIGHT_CSV_FIELDS
+            if k not in ("recv_s", "recv_epoch", "rel_s", "kind", "tick",
+                         "seq", "gap")]
+
+
+def _opt_int(text, base=10):
+    return None if text == "" else int(text, base)
+
+
+def parse_baro_pressure_line(line):
+    p = line.strip().split(",")
+    if len(p) != 10 or p[0] != "BP":
+        return None
+    try:
+        tick = int(p[1], 16)
+        seq = int(p[2])
+        raw = int(p[3])
+        temp = _opt_int(p[4])
+        temp_tick = _opt_int(p[5], 16)
+        comp = _opt_int(p[6])
+        fixed = _opt_int(p[7])
+        rt = _opt_int(p[8])
+        valid = int(p[9])
+    except ValueError:
+        return None
+    if (not (0 <= tick <= 0xFFFFFFFF) or seq < 0
+            or not (0 <= valid <= 255)
+            or ((fixed is None or rt is None) and valid != 0)):
+        return None
+    return {"kind": "BP", "tick": tick, "seq": seq, "raw_pressure": raw,
+            "temp_raw": temp, "temp_tick": temp_tick, "comp_01pa": comp,
+            "fixed_h_mm": fixed, "rt_h_mm": rt, "valid": valid}
+
+
+def parse_baro_att_line(line):
+    p = line.strip().split(",")
+    if len(p) != 11 or p[0] != "BA":
+        return None
+    try:
+        tick = int(p[1])
+        seq = int(p[2])
+        vals = [int(v) for v in p[3:11]]
+    except ValueError:
+        return None
+    if not (0 <= tick <= 0xFFFFFFFF) or seq < 0:
+        return None
+    return {"kind": "BA", "tick": tick, "seq": seq,
+            "qw": vals[0], "qx": vals[1], "qy": vals[2], "qz": vals[3],
+            "ax": vals[4], "ay": vals[5], "az": vals[6],
+            "valid": vals[7]}
+
+
+def parse_baro_vz_line(line):
+    p = line.strip().split(",")
+    if len(p) != 7 or p[0] != "BV":
+        return None
+    try:
+        tick = int(p[1])
+        seq = int(p[2])
+        az_pred = int(p[3])
+        h = int(p[4])
+        vz = int(p[5])
+        valid = int(p[6])
+    except ValueError:
+        return None
+    return {"kind": "BV", "tick": tick, "seq": seq, "az_pred_q16": az_pred,
+            "h_mm": h, "vz_mm_s": vz, "valid": valid}
+
+
+def parse_baro_bh_line(line):
+    p = line.strip().split(",")
+    if len(p) != 8 or p[0] != "BH":
+        return None
+    try:
+        tick = int(p[1], 16)
+        seq = int(p[2])
+        vals = [int(v) for v in p[3:8]]
+    except ValueError:
+        return None
+    if not (0 <= tick <= 0xFFFFFFFF) or seq < 0:
+        return None
+    hb, hf, ho, vz, flags = vals
+    return {"kind": "BH", "tick": tick, "seq": seq, "hb_mm": hb,
+            "h_fused_mm": hf, "h_out_mm": ho, "vz_mm_s": vz,
+            "valid": flags}
+
+
+def parse_baro_bi_line(line):
+    p = line.strip().split(",")
+    if len(p) != 9 or p[0] != "BI":
+        return None
+    try:
+        tick = int(p[1], 16)
+        seq = int(p[2])
+        hb_tick = int(p[3], 16)
+        vbaro = int(p[4])
+        b = int(p[5])
+        residual = int(p[6])
+        dt = int(p[7])
+        flags = int(p[8])
+    except ValueError:
+        return None
+    if not (0 <= tick <= 0xFFFFFFFF) or seq < 0:
+        return None
+    return {"kind": "BI", "tick": tick, "seq": seq, "hb_tick": hb_tick,
+            "v_baro_mm_s": vbaro, "b_online_q16": b,
+            "residual_mm": residual, "dt_baro_ms": dt, "valid": flags}
+
+
+def parse_baro_motor_line(line):
+    p = line.strip().split(",")
+    if len(p) != 11 or p[0] != "BM":
+        return None
+    try:
+        tick = int(p[1], 16)
+        seq = int(p[2])
+        vals = [int(v) for v in p[3:11]]
+    except ValueError:
+        return None
+    pwm, raw, used, n, flags = vals[:4], vals[4], vals[5], vals[6], vals[7]
+    return {"kind": "BM", "tick": tick, "seq": seq,
+            "pwm0": pwm[0], "pwm1": pwm[1], "pwm2": pwm[2], "pwm3": pwm[3],
+            "az_raw_q16": raw, "az_used_q16": used, "az_n": n,
+            "motor_flags": flags, "valid": flags}
+
+
+def parse_baro_azsrc_line(line):
+    p = line.strip().split(",")
+    if len(p) != 13 or p[0] != "BZ":
+        return None
+    try:
+        tick = int(p[1], 16)
+        seq = int(p[2])
+        vals = [int(v) for v in p[3:13]]
+    except ValueError:
+        return None
+    return {"kind": "BZ", "tick": tick, "seq": seq,
+            "az_live_q16": vals[0], "az_ref_q16": vals[1],
+            "acc_ax_mg": vals[2], "acc_ay_mg": vals[3], "acc_az_mg": vals[4],
+            "roll_cdeg": vals[5], "pitch_cdeg": vals[6],
+            "az_n": vals[7], "ref_n": vals[8], "az_src_flags": vals[9],
+            "valid": vals[9]}
+
+
+def parse_baro_z_line(line):
+    p = line.strip().split(",")
+    if len(p) != 14 or p[0] != "B3":
+        return None
+    try:
+        tick = int(p[1], 16)
+        seq = int(p[2])
+        vals = [int(v) for v in p[3:14]]
+    except ValueError:
+        return None
+    pwm = vals[:4]
+    return {"kind": "B3", "tick": tick, "seq": seq,
+            "pwm0": pwm[0], "pwm1": pwm[1], "pwm2": pwm[2], "pwm3": pwm[3],
+            "z_raw_mean": vals[4], "z_pre_mean": vals[5],
+            "z_post_mean": vals[6], "z_raw_min": vals[7],
+            "z_raw_max": vals[8], "z_n": vals[9], "z_flags": vals[10],
+            "valid": vals[10]}
+
+
+def parse_baro_status_line(line):
+    p = line.strip().split(",")
+    if len(p) != 13 or p[0] != "BS":
+        return None
+    try:
+        vals = [int(v) for v in p[1:13]]
+    except ValueError:
+        return None
+    return {"kind": "BS", "tick": vals[0], "seq": vals[1],
+            "zero_n": vals[2], "zero_ready": vals[3], "imu_ready": vals[4],
+            "bias_ready": vals[5], "cal_valid": vals[6], "az_n": vals[7],
+            "hb_n": vals[8], "over5ms": vals[9], "missed": vals[10],
+            "tx_drop": vals[11]}
+
+
+def parse_baro_timing_line(line):
+    p = line.strip().split(",")
+    if len(p) != 8 or p[0] != "BT":
+        return None
+    try:
+        vals = [int(v) for v in p[1:8]]
+    except ValueError:
+        return None
+    return {"kind": "BT", "tick": vals[0], "seq": vals[1],
+            "imu_max_us": vals[2], "baro_max_us": vals[3],
+            "fusion_max_us": vals[4], "uart_max_us": vals[5],
+            "full_max_us": vals[6]}
+
+
+def parse_baro_comp_line(line):
+    p = line.strip().split(",")
+    if len(p) != 8 or p[0] != "BC1":
+        return None
+    try:
+        tick = int(p[1])
+        seq = int(p[2])
+        raw = int(p[3])
+        temp = _opt_int(p[4])
+        temp_tick = _opt_int(p[5])
+        comp = _opt_int(p[6])
+        valid = int(p[7])
+    except ValueError:
+        return None
+    if (not (0 <= tick <= 0xFFFFFFFF) or seq < 0
+            or valid not in (0, 1)
+            or (valid and comp is None) or (not valid and comp is not None)
+            or (temp is not None and temp_tick is None)):
+        return None
+    return {"tick": tick, "seq": seq,
+            "raw_pressure": raw, "temp_raw": temp, "temp_tick": temp_tick,
+            "comp_01pa": comp, "valid": valid}
+
+
+def parse_line(line):
+    if line.startswith("BC1,"):
+        rec = parse_baro_comp_line(line)
+        if rec:
+            rec["kind"] = "BC1"
+        return rec
+    if line.startswith("BP,"):
+        return parse_baro_pressure_line(line)
+    if line.startswith("BA,"):
+        return parse_baro_att_line(line)
+    if line.startswith("BV,"):
+        return parse_baro_vz_line(line)
+    if line.startswith("BH,"):
+        return parse_baro_bh_line(line)
+    if line.startswith("BI,"):
+        return parse_baro_bi_line(line)
+    if line.startswith("BM,"):
+        return parse_baro_motor_line(line)
+    if line.startswith("BZ,"):
+        return parse_baro_azsrc_line(line)
+    if line.startswith("B3,"):
+        return parse_baro_z_line(line)
+    if line.startswith("B6,"):
+        return parse_est_line(line)
+    if line.startswith("BR,"):
+        return parse_rate_line(line)
+    if line.startswith("BE,"):
+        return parse_error_line(line)
+    if line.startswith("BC,"):
+        return parse_control_line(line)
+    if line.startswith("BF,"):
+        return parse_phase_line(line)
+    if line.startswith("BS,"):
+        return parse_baro_status_line(line)
+    if line.startswith("BT,"):
+        return parse_baro_timing_line(line)
+    return None
+
+
+class HeightEstWorker(threading.Thread):
+    """高度/气压联合采集线程；一条串口写一张宽表 CSV。"""
+
+    def __init__(self, source, csv_path, sample_queue, duration=0, clock=None):
+        super().__init__(daemon=True)
+        self.source = source
+        self.csv_path = csv_path
+        self.queue = sample_queue
+        self.duration = duration
+        if clock is None:
+            from vf_monitor import TickClock
+            clock = TickClock()
+        self.clock = clock
+        self.stop_event = threading.Event()
+        self.records = 0
+        self.bad = 0
+        self.seq_gaps = 0
+        self.seq_lost = 0
+        self.counts = {}
+        self.last_seq = {}
+        self.last_rel = {}
+        self.last_ab = None
+        self.last_bi = None
+        self.last_b6 = None
+        self.last_br = None
+        self.last_be = None
+        self.last_bc = None
+        self.last_bf = None
+        self.error = ""
+        self.start_wall = time.time()
+        self._buf = b""
+
+    def stop(self):
+        self.stop_event.set()
+
+    def _accept(self, rec, writer):
+        now = time.time()
+        kind = rec["kind"]
+        rec["recv_s"] = round(now - self.start_wall, 6)
+        rec["recv_epoch"] = round(now, 3)
+        rec["rel_s"] = round(self.clock.add(rec["tick"]), 6)
+        prev_seq = self.last_seq.get(kind)
+        prev_rel = self.last_rel.get(kind)
+        if prev_seq is not None and rec["seq"] != prev_seq + 1:
+            self.seq_gaps += 1
+            if rec["seq"] > prev_seq + 1:
+                self.seq_lost += rec["seq"] - prev_seq - 1
+        rec["gap"] = 1 if prev_seq is not None and (
+            rec["seq"] != prev_seq + 1
+            or rec["rel_s"] - prev_rel > GAP_S) else 0
+        self.last_seq[kind] = rec["seq"]
+        self.last_rel[kind] = rec["rel_s"]
+        if kind == "BH":
+            rec["ab_flags"] = rec["valid"]
+            self.last_ab = rec
+        elif kind == "BI":
+            rec["ab_flags"] = rec["valid"]
+            self.last_bi = rec
+        elif kind == "B6":
+            self.last_b6 = rec
+        elif kind == "BR":
+            self.last_br = rec
+        elif kind == "BE":
+            self.last_be = rec
+        elif kind == "BC":
+            self.last_bc = rec
+        elif kind == "BF":
+            self.last_bf = rec
+        row = {k: "" for k in HEIGHT_CSV_FIELDS}
+        row.update({"recv_s": rec["recv_s"], "recv_epoch": rec["recv_epoch"],
+                    "rel_s": rec["rel_s"], "kind": kind,
+                    "tick": rec["tick"], "seq": rec["seq"],
+                    "gap": rec["gap"]})
+        for key in CSV_KEYS:
+            if key in rec and rec[key] is not None:
+                row[key] = rec[key]
+        writer.writerow(row)
+        self.records += 1
+        self.counts[kind] = self.counts.get(kind, 0) + 1
+
+    def run(self):
+        tmp = self.csv_path + ".tmp"
+        try:
+            with open(tmp, "w", newline="", encoding="utf-8-sig") as fp:
+                writer = csv.DictWriter(fp, fieldnames=HEIGHT_CSV_FIELDS)
+                writer.writeheader()
+                while not self.stop_event.is_set():
+                    chunk = self.source.read()
+                    if not chunk:
+                        if self.duration and time.time() - self.start_wall >= self.duration:
+                            break
+                        time.sleep(0.01)
+                        continue
+                    self._buf += chunk
+                    while b"\n" in self._buf:
+                        raw, self._buf = self._buf.split(b"\n", 1)
+                        line = raw.decode("ascii", errors="ignore").strip()
+                        if not line:
+                            continue
+                        rec = parse_line(line)
+                        if rec is None:
+                            self.bad += 1
+                            continue
+                        self._accept(rec, writer)
+                        try:
+                            self.queue.put_nowait(rec)
+                        except queue.Full:
+                            pass
+            os.replace(tmp, self.csv_path)
+        except Exception as exc:
+            self.error = str(exc)
+            try:
+                if os.path.exists(tmp):
+                    os.replace(tmp, self.csv_path)
+            except OSError:
+                pass
+        finally:
+            # 关窗或异常退出都必须释放串口。
+            try:
+                self.source.close()
+            except Exception:
+                pass
+
+
+class HeightEstPlot:
+    """B6 纯气压、BH/BI α–β、旧 BP/BV 和 BC1 的联合曲线。"""
+
+    PLOT_MS = 200
+
+    def __init__(self, worker, csv_path, window=10.0, duration=0):
+        self.worker = worker
+        self.csv_path = csv_path
+        self.window = max(float(window or 10.0), 2.0)
+        self.duration = duration
+        self.records = []
+        self.mode = None
+        self.fig = None
+        self.timer = None
+        self._closed = False
+
+    def build(self):
+        import matplotlib
+        if not os.environ.get("BARO_COMP_HEADLESS"):
+            matplotlib.use("TkAgg")
+        import matplotlib.pyplot as plt
+        self.plt = plt
+        plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei",
+                                           "Noto Sans CJK SC", "DejaVu Sans"]
+        plt.rcParams["axes.unicode_minus"] = False
+        self.fig, (self.ax_top, self.ax_bottom) = plt.subplots(
+            2, 1, sharex=True, figsize=(12.8, 8.2))
+        self.fig.canvas.manager.set_window_title(
+            "Robin_24G_Car 高度/气压监视器")
+        self.lines = [self.ax_top.plot([], [], color="#1f77b4", lw=1.0)[0],
+                      self.ax_top.plot([], [], color="#ff7f0e", lw=1.0)[0],
+                      self.ax_top.plot([], [], color="#d62728", lw=1.1)[0]]
+        self.l_vz = self.ax_bottom.plot([], [], color="#9467bd", lw=1.2)[0]
+        for ax_obj in (self.ax_top, self.ax_bottom):
+            ax_obj.grid(True, alpha=0.3)
+        self.status = self.fig.text(0.01, 0.008, "等待数据…", fontsize=9)
+        self.fig.subplots_adjust(left=0.09, right=0.98, top=0.88, bottom=0.12)
+        self.fig.canvas.mpl_connect("close_event", self._on_close)
+        self.timer = self.fig.canvas.new_timer(interval=self.PLOT_MS)
+        self.timer.add_callback(self._refresh)
+        self.timer.start()
+
+    def _drain(self):
+        while True:
+            try:
+                rec = self.worker.queue.get_nowait()
+            except queue.Empty:
+                return
+            self.records.append(rec)
+            if len(self.records) > 30000:
+                del self.records[:8000]
+
+    def _configure(self, mode):
+        self.mode = mode
+        if mode == "baro64":
+            self.ax_top.set_ylabel("相对高度 (m，向上为正)")
+            self.ax_bottom.set_ylabel("滤波垂速 vz (m/s，向上为正)")
+            self.ax_bottom.set_xlabel("板端相对时间 (s)")
+            self.ax_top.set_title(
+                "64 Hz 纯气压：HB / 滤波高度与滤波垂速"
+                "（无平滑；无效或缺帧处断线）")
+            self.ax_top.legend([self.lines[0], self.lines[1]],
+                               ["HB 气压高度", "h 滤波高度"],
+                               loc="lower center", bbox_to_anchor=(0.5, 1.005),
+                               ncol=2, frameon=False, fontsize=9)
+        elif mode == "ab":
+            self.ax_top.set_ylabel("相对高度 (m，向上为正)")
+            self.ax_bottom.set_ylabel("融合垂速 vz (m/s，向上为正)")
+            self.ax_bottom.set_xlabel("板端相对时间 (s)")
+            self.ax_top.set_title("α–β 高度：HB / h_fused / h_out 与 vz")
+            self.ax_top.legend(self.lines,
+                               ["HB", "h_fused", "h_out"],
+                               loc="lower center", bbox_to_anchor=(0.5, 1.005),
+                               ncol=3, frameon=False, fontsize=9)
+        elif mode == "height":
+            self.ax_top.set_ylabel("相对高度 (m，向上为正)")
+            self.ax_bottom.set_ylabel("融合垂速 (m/s，向上为正)")
+            self.ax_bottom.set_xlabel("板端相对时间 (s)")
+            self.ax_top.set_title("旧 BP/BV：三条高度与融合垂速")
+            self.ax_top.legend(self.lines,
+                               ["固定高度", "温补高度", "TwoStage"],
+                               loc="lower center", bbox_to_anchor=(0.5, 1.005),
+                               ncol=3, frameon=False, fontsize=9)
+        else:
+            self.ax_top.set_ylabel("原始压力计数")
+            self.ax_bottom.set_ylabel("温补压力 (Pa)")
+            self.ax_bottom.set_xlabel("板端相对时间 (s)")
+            self.ax_top.set_title("旧 BC1：原始压力 / 温补压力")
+            self.ax_top.legend([self.lines[0], self.l_vz],
+                               ["原始压力", "温补压力"],
+                               loc="lower center", bbox_to_anchor=(0.5, 1.005),
+                               ncol=2, frameon=False, fontsize=9)
+
+    def _b6_series(self, key):
+        xs, ys, prev = [], [], None
+        for rec in self.records:
+            if rec["kind"] != "B6":
+                continue
+            x = rec["rel_s"]
+            if prev is not None and (rec["seq"] != prev["seq"] + 1
+                                     or x - prev["rel_s"] > GAP_S):
+                xs.append(x)
+                ys.append(float("nan"))
+            flags = rec.get("est_flags", 0)
+            ys.append(rec[key] / 1000.0
+                      if flags & 0x02 and rec.get(key) is not None
+                      else float("nan"))
+            xs.append(x)
+            prev = rec
+        return xs, ys
+
+    def _ab_series(self, key, bit):
+        xs, ys, prev = [], [], None
+        for rec in self.records:
+            if rec["kind"] != "BH":
+                continue
+            x = rec["rel_s"]
+            if prev is not None and (rec["seq"] != prev["seq"] + 1
+                                     or x - prev["rel_s"] > GAP_S):
+                xs.append(x)
+                ys.append(float("nan"))
+            flags = rec.get("valid", 0)
+            ys.append(-rec[key] / 1000.0
+                      if flags & bit and rec.get(key) is not None
+                      else float("nan"))
+            xs.append(x)
+            prev = rec
+        return xs, ys
+
+    def _height_series(self, kind, key, bit):
+        xs, ys, prev = [], [], None
+        for rec in self.records:
+            if rec["kind"] != kind:
+                continue
+            x = rec["rel_s"]
+            if prev is not None and (rec["seq"] != prev["seq"] + 1
+                                     or x - prev["rel_s"] > GAP_S):
+                xs.append(x)
+                ys.append(float("nan"))
+            flags = rec.get("valid", 0)
+            ys.append(-rec[key] / 1000.0
+                      if flags & bit and rec.get(key) is not None
+                      else float("nan"))
+            xs.append(x)
+            prev = rec
+        return xs, ys
+
+    def _vz_series(self):
+        return self._height_series("BV", "vz_mm_s", 0x01)
+
+    def _refresh(self):
+        self._drain()
+        if not self.records:
+            return
+        kinds = {r["kind"] for r in self.records}
+        if kinds & {"B6", "BR", "BE", "BC", "BF"}:
+            mode = "baro64"
+        elif kinds & {"BH", "BI"}:
+            mode = "ab"
+        elif kinds & {"BP", "BA", "BV", "BS", "BT", "BM", "BZ", "B3"}:
+            mode = "height"
+        else:
+            mode = "old"
+        if self.mode != mode:
+            self._configure(mode)
+        now = self.records[-1]["rel_s"]
+        if mode == "baro64":
+            for line, key in zip(self.lines, ("hb_mm", "h_mm")):
+                line.set_data(*self._b6_series(key))
+            self.lines[2].set_data([], [])
+            self.l_vz.set_data(*self._b6_series("vz_mm_s"))
+            b6 = self.worker.last_b6
+            br = self.worker.last_br
+            bc = self.worker.last_bc
+            if b6:
+                fl = b6.get("est_flags", 0)
+                hz = f"{br['rate_x100'] / 100:.2f} Hz" if br else "等待 BR"
+                over = bc["over5"] if bc else "?"
+                missed = bc["missed"] if bc else "?"
+                msg = (f"B6 ready={int((fl & 3) == 3)} "
+                       f"zero={int(bool(fl & 1))} "
+                       f"valid={int(bool(fl & 2))} "
+                       f"expired={int(bool(fl & 4))}  实际 {hz} "
+                       f"over5={over} missed={missed}")
+            elif br or bc:
+                hz = f"{br['rate_x100'] / 100:.2f} Hz" if br else "等待 BR"
+                over = bc["over5"] if bc else "?"
+                missed = bc["missed"] if bc else "?"
+                msg = f"统计帧已到，等待 B6… 实际 {hz} over5={over} missed={missed}"
+            else:
+                msg = "等待 B6 / BR / BC…"
+        elif mode == "ab":
+            for line, (key, bit) in zip(
+                    self.lines, (("hb_mm", 0x08), ("h_fused_mm", 0x01),
+                                 ("h_out_mm", 0x01))):
+                line.set_data(*self._ab_series(key, bit))
+            self.l_vz.set_data(*self._ab_series("vz_mm_s", 0x01))
+            msg = f"BH {self.worker.counts.get('BH', 0)} 条"
+        elif mode == "height":
+            for line, args in zip(
+                    self.lines, (("BP", "fixed_h_mm", 0x01),
+                                 ("BP", "rt_h_mm", 0x02),
+                                 ("BV", "h_mm", 0x01))):
+                line.set_data(*self._height_series(*args))
+            self.l_vz.set_data(*self._vz_series())
+            msg = f"BP {self.worker.counts.get('BP', 0)}  BV {self.worker.counts.get('BV', 0)}"
+        else:
+            recs = [r for r in self.records if r["kind"] == "BC1"]
+            xs = [r["rel_s"] for r in recs]
+            self.lines[0].set_data(
+                xs, [r["raw_pressure"] / 1.0 for r in recs])
+            self.l_vz.set_data(
+                xs, [None if r["comp_01pa"] is None else r["comp_01pa"] / 10.0
+                     for r in recs])
+            for line in self.lines[1:]:
+                line.set_data([], [])
+            msg = f"BC1 {len(recs)} 条"
+        x0 = max(0.0, now - self.window)
+        for ax_obj in (self.ax_top, self.ax_bottom):
+            ax_obj.set_xlim(x0, max(x0 + self.window, now))
+            ax_obj.relim()
+            ax_obj.autoscale_view(scalex=False, scaley=True)
+        if self.worker.error:
+            msg += f"  串口错误：{self.worker.error}"
+        self.status.set_text(msg)
+        self.fig.canvas.draw_idle()
+
+    def _on_close(self, _event):
+        self._closed = True
+        try:
+            self.timer.stop()
+        except Exception:
+            pass
+        self.worker.stop()
+        self.worker.join(timeout=2.0)
+        print(f"高度/气压 CSV：{self.csv_path}")
+
+    def run(self):
+        self.build()
+        try:
+            self.plt.show()
+        finally:
+            if not self._closed:
+                try:
+                    self.timer.stop()
+                except Exception:
+                    pass
+                self.worker.stop()
+                self.worker.join(timeout=2.0)
+                print(f"高度/气压 CSV：{self.csv_path}")
+
+
+BARO_RAW_CSV_FIELDS = [
+    "recv_s", "recv_epoch", "rel_s", "tick", "seq",
+    "raw_pressure", "gap",
+]
+
+
+def parse_baro_raw_line(line):
+    p = line.strip().split(",")
+    if len(p) != 4 or p[0] != "BR1":
+        return None
+    try:
+        tick = int(p[1])
+        seq = int(p[2])
+        raw = int(p[3])
+    except ValueError:
+        return None
+    if not (0 <= tick <= 0xFFFFFFFF) or seq < 0:
+        return None
+    return {"tick": tick, "seq": seq, "raw_pressure": raw}
+
+
+def baro_is_gap(prev, rec):
+    return (rec["seq"] != prev["seq"] + 1
+            or rec["rel_s"] - prev["rel_s"] > GAP_S)
+
+
+def baro_raw_plot_series(records):
+    xs, ys = [], []
+    prev = None
+    for rec in records:
+        x = rec["rel_s"]
+        if prev is not None and baro_is_gap(prev, rec):
+            xs.append(x)
+            ys.append(float("nan"))
+        xs.append(x)
+        ys.append(rec["raw_pressure"])
+        prev = rec
+    return xs, ys
+
+
+class BaroRawWorker(threading.Thread):
+    """BR1 原始气压兼容采集线程。"""
+
+    def __init__(self, source, csv_path, sample_queue, duration=0, clock=None):
+        super().__init__(daemon=True)
+        self.source = source
+        self.csv_path = csv_path
+        self.queue = sample_queue
+        self.duration = duration
+        if clock is None:
+            from vf_monitor import TickClock
+            clock = TickClock()
+        self.clock = clock
+        self.stop_event = threading.Event()
+        self.records = 0
+        self.bad = 0
+        self.seq_gaps = 0
+        self.seq_lost = 0
+        self.error = ""
+        self.start_wall = time.time()
+        self._buf = b""
+
+    def stop(self):
+        self.stop_event.set()
+
+    def run(self):
+        tmp = self.csv_path + ".tmp"
+        prev = None
+        try:
+            with open(tmp, "w", newline="", encoding="utf-8-sig") as fp:
+                writer = csv.DictWriter(fp, fieldnames=BARO_RAW_CSV_FIELDS)
+                writer.writeheader()
+                while not self.stop_event.is_set():
+                    chunk = self.source.read()
+                    if not chunk:
+                        if self.duration and time.time() - self.start_wall >= self.duration:
+                            break
+                        time.sleep(0.01)
+                        continue
+                    self._buf += chunk
+                    while b"\n" in self._buf:
+                        raw, self._buf = self._buf.split(b"\n", 1)
+                        line = raw.decode("ascii", errors="ignore").strip()
+                        rec = parse_baro_raw_line(line)
+                        if rec is None:
+                            if line:
+                                self.bad += 1
+                            continue
+                        now = time.time()
+                        rel = self.clock.add(rec["tick"])
+                        gap = 0
+                        if prev is not None and baro_is_gap(
+                                {"rel_s": prev["rel_s"], "seq": prev["seq"]},
+                                {"rel_s": rel, "seq": rec["seq"]}):
+                            gap = 1
+                            self.seq_gaps += 1
+                            if rec["seq"] > prev["seq"] + 1:
+                                self.seq_lost += rec["seq"] - prev["seq"] - 1
+                        rec["rel_s"] = rel
+                        rec["gap"] = gap
+                        writer.writerow({
+                            "recv_s": round(now - self.start_wall, 6),
+                            "recv_epoch": round(now, 3),
+                            "rel_s": round(rel, 6),
+                            "tick": rec["tick"], "seq": rec["seq"],
+                            "raw_pressure": rec["raw_pressure"],
+                            "gap": gap})
+                        self.records += 1
+                        prev = rec
+                        try:
+                            self.queue.put_nowait(rec)
+                        except queue.Full:
+                            pass
+            os.replace(tmp, self.csv_path)
+        except Exception as exc:
+            self.error = str(exc)
+            if os.path.exists(tmp):
+                os.replace(tmp, self.csv_path)
+
+
+class BaroRawPlot:
+    """BR1 单曲线兼容类。"""
+
+    def __init__(self, worker, csv_path, window=10.0, duration=0):
+        self.worker = worker
+        self.csv_path = csv_path
+        self.window = window
+        self.duration = duration
+        self.records = []
+
+    def build(self):
+        import matplotlib
+        if not os.environ.get("BARO_RAW_HEADLESS"):
+            matplotlib.use("TkAgg")
+        import matplotlib.pyplot as plt
+        self.plt = plt
+        self.fig, self.ax = plt.subplots(1, 1)
+        self.line = self.ax.plot([], [])[0]
+        self.timer = self.fig.canvas.new_timer(interval=200)
+        self.timer.add_callback(self._refresh)
+        self.timer.start()
+
+    def _refresh(self):
+        while True:
+            try:
+                self.records.append(self.worker.queue.get_nowait())
+            except queue.Empty:
+                break
+        if not self.records:
+            return
+        xs, ys = baro_raw_plot_series(self.records)
+        self.line.set_data(xs, ys)
+        now = self.records[-1]["rel_s"]
+        x0 = max(0.0, now - self.window)
+        self.ax.set_xlim(x0, max(x0 + self.window, now))
+        self.fig.canvas.draw_idle()
+
+    def run(self):
+        self.build()
+        self.plt.show()
+
+
+BARO_COMP_CSV_FIELDS = [
+    "recv_s", "recv_epoch", "rel_s", "tick", "seq", "raw_pressure",
+    "temp_raw", "temp_tick", "comp_01pa", "valid", "gap",
+]
+
+
+class BaroCompWorker(threading.Thread):
+    """旧 BC1 兼容采集线程，保留原 CSV 字段和断线统计。"""
+
+    def __init__(self, source, csv_path, sample_queue, duration=0, clock=None):
+        super().__init__(daemon=True)
+        self.source = source
+        self.csv_path = csv_path
+        self.queue = sample_queue
+        self.duration = duration
+        if clock is None:
+            from vf_monitor import TickClock
+            clock = TickClock()
+        self.clock = clock
+        self.stop_event = threading.Event()
+        self.records = 0
+        self.bad = 0
+        self.valid_count = 0
+        self.invalid_count = 0
+        self.seq_gaps = 0
+        self.seq_lost = 0
+        self.error = ""
+        self.start_wall = time.time()
+        self._buf = b""
+
+    def stop(self):
+        self.stop_event.set()
+
+    def run(self):
+        tmp = self.csv_path + ".tmp"
+        prev_seq = None
+        prev_rel = None
+        try:
+            with open(tmp, "w", newline="", encoding="utf-8-sig") as fp:
+                writer = csv.DictWriter(fp, fieldnames=BARO_COMP_CSV_FIELDS)
+                writer.writeheader()
+                while not self.stop_event.is_set():
+                    chunk = self.source.read()
+                    if not chunk:
+                        if self.duration and time.time() - self.start_wall >= self.duration:
+                            break
+                        time.sleep(0.01)
+                        continue
+                    self._buf += chunk
+                    while b"\n" in self._buf:
+                        raw, self._buf = self._buf.split(b"\n", 1)
+                        line = raw.decode("ascii", errors="ignore").strip()
+                        rec = parse_baro_comp_line(line)
+                        if rec is None:
+                            if line:
+                                self.bad += 1
+                            continue
+                        now = time.time()
+                        rel = self.clock.add(rec["tick"])
+                        gap = 0
+                        if prev_seq is not None and (
+                                rec["seq"] != prev_seq + 1
+                                or rel - prev_rel > GAP_S):
+                            gap = 1
+                            self.seq_gaps += 1
+                            if rec["seq"] > prev_seq + 1:
+                                self.seq_lost += rec["seq"] - prev_seq - 1
+                        if rec["valid"]:
+                            self.valid_count += 1
+                        else:
+                            self.invalid_count += 1
+                        writer.writerow({
+                            "recv_s": round(now - self.start_wall, 6),
+                            "recv_epoch": round(now, 3),
+                            "rel_s": round(rel, 6),
+                            "tick": rec["tick"], "seq": rec["seq"],
+                            "raw_pressure": rec["raw_pressure"],
+                            "temp_raw": "" if rec["temp_raw"] is None else rec["temp_raw"],
+                            "temp_tick": "" if rec["temp_tick"] is None else rec["temp_tick"],
+                            "comp_01pa": "" if rec["comp_01pa"] is None else rec["comp_01pa"],
+                            "valid": rec["valid"], "gap": gap})
+                        self.records += 1
+                        rec["rel_s"] = rel
+                        rec["gap"] = gap
+                        try:
+                            self.queue.put_nowait(rec)
+                        except queue.Full:
+                            pass
+                        prev_seq, prev_rel = rec["seq"], rel
+            os.replace(tmp, self.csv_path)
+        except Exception as exc:
+            self.error = str(exc)
+            if os.path.exists(tmp):
+                os.replace(tmp, self.csv_path)
+
+
+def baro_comp_plot_series(records):
+    xs, raw_ys, comp_ys = [], [], []
+    prev = None
+    for rec in records:
+        x = rec["rel_s"]
+        if prev is not None and (rec["seq"] != prev["seq"] + 1
+                                 or x - prev["rel_s"] > GAP_S):
+            xs.append(x)
+            raw_ys.append(float("nan"))
+            comp_ys.append(float("nan"))
+        raw_ys.append(rec["raw_pressure"])
+        comp_ys.append(rec["comp_01pa"] / 10.0
+                       if rec["valid"] and rec["comp_01pa"] is not None
+                       else float("nan"))
+        xs.append(x)
+        prev = rec
+    return xs, raw_ys, comp_ys
+
+
+class BaroCompPlot:
+    """旧 BC1 双图兼容类。"""
+
+    def __init__(self, worker, csv_path, window=10.0, duration=0):
+        self.worker = worker
+        self.csv_path = csv_path
+        self.window = window
+        self.duration = duration
+        self.records = []
+        self._closed = False
+
+    def build(self):
+        import matplotlib
+        if not os.environ.get("BARO_COMP_HEADLESS"):
+            matplotlib.use("TkAgg")
+        import matplotlib.pyplot as plt
+        self.plt = plt
+        self.fig, (self.ax_raw, self.ax_comp) = plt.subplots(2, 1, sharex=True)
+        self.raw_line = self.ax_raw.plot([], [])[0]
+        self.comp_line = self.ax_comp.plot([], [])[0]
+        self.timer = self.fig.canvas.new_timer(interval=200)
+        self.timer.add_callback(self._refresh)
+        self.timer.start()
+
+    def _refresh(self):
+        while True:
+            try:
+                self.records.append(self.worker.queue.get_nowait())
+            except queue.Empty:
+                break
+        if not self.records:
+            return
+        xs, raw, comp = baro_comp_plot_series(self.records)
+        self.raw_line.set_data(xs, raw)
+        self.comp_line.set_data(xs, comp)
+        now = self.records[-1]["rel_s"]
+        x0 = max(0.0, now - self.window)
+        self.ax_raw.set_xlim(x0, max(x0 + self.window, now))
+        self.ax_comp.set_xlim(self.ax_raw.get_xlim())
+        self.fig.canvas.draw_idle()
+
+    def run(self):
+        self.build()
+        self.plt.show()
+
+
+def run_baro_comp(args, serial_source, pick_port):
+    """--baro-comp 的统一入口；不预设动作时间，关窗保存 CSV。"""
+    if args.csv:
+        csv_path = args.csv
+    else:
+        stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        csv_path = os.path.join(root, "data", "logs",
+                                f"baro_comp_{stamp}.csv")
+    port_name = pick_port(args.port)
+    source = serial_source(port_name, args.baud)
+    q = queue.Queue(maxsize=8000)
+    worker = HeightEstWorker(source, csv_path, q, args.duration)
+    print(f"数据源：{port_name}（B6 / BH/BI / 旧 BC1）")
+    print(f"高度/气压 CSV：{csv_path}")
+    print("提示：收到 B6 时上图 HB/h、下图 vz；界面打开即采集，关窗保存。")
+    worker.start()
+    plot = HeightEstPlot(worker, csv_path, args.window, args.duration)
+    try:
+        plot.run()
+    except KeyboardInterrupt:
+        print("\n用户中断")
+    finally:
+        worker.stop()
+        worker.join(timeout=2.0)
+        try:
+            source.close()
+        except Exception:
+            pass
+    print(f"高度/气压 CSV：{csv_path}（{worker.records} 条，"
+          f"B6 {worker.counts.get('B6', 0)}，BH {worker.counts.get('BH', 0)}，"
+          f"BI {worker.counts.get('BI', 0)}，BR {worker.counts.get('BR', 0)}，"
+          f"无法识别 {worker.bad} 行）")

@@ -47,7 +47,7 @@ int main(void)
 	// 上锁后回地面。
 	AutoAlt_Update(0, 1, 0, 0, -53);
 	if (g_auto_alt.state != 0) return 1;
-	// 满杆方向与积分：10 秒恒定 0.10 m/s 误差应积到约 0.30 m/s²。
+	// 满杆保持 10 秒，核对垂速方向和积分保持为零。
 	for (int dir = 0; dir < 2; dir++) {
 		AutoAlt_Init();
 		s32 cmd = dir ? -307 : 307;
@@ -57,13 +57,8 @@ int main(void)
 			AutoAlt_Update(1, 1, 0, 0, cmd);
 		printf("integral dir=%d tvz=%d i=%d out=%d\n", dir,
 			   g_auto_alt.target_vz_q16, g_auto_alt.i_q16, g_auto_alt.out);
-		if (dir == 0) {
-			if (g_auto_alt.target_vz_q16 != -6554) return 1;
-			if (g_auto_alt.i_q16 > -18000 || g_auto_alt.i_q16 < -21000) return 1;
-		} else {
-			if (g_auto_alt.target_vz_q16 != 6554) return 1;
-			if (g_auto_alt.i_q16 < 18000 || g_auto_alt.i_q16 > 21000) return 1;
-		}
+		if (g_auto_alt.target_vz_q16 != (dir ? 6554 : -6554)) return 1;
+		if (g_auto_alt.i_q16 != 0) return 1;
 	}
 	printf("PASS auto altitude: takeoff, brake, lock once, relock, invalid return\n");
 	return 0;

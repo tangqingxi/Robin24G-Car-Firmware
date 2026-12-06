@@ -19,4 +19,9 @@ u8 VerticalAccel_Update(VerticalAccel *a, const euler_q_t *q,
 						const s32 acc_mg[3], u32 imu_tick,
 						u32 imu_sequence, u8 att_ready, u8 imu_valid);
 
+/* 参考姿态诊断只保留 q[4]，避免复制整个 euler_q_t 占用 RAM。 */
+u8 VerticalAccel_UpdateQ(VerticalAccel *a, const s32 q[4],
+						 const s32 acc_mg[3], u32 imu_tick,
+						 u32 imu_sequence, u8 att_ready, u8 imu_valid);
+
 #endif

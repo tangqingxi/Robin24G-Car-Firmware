@@ -48,30 +48,19 @@ python firmware_delivery\verify_hashes.py
 - 唯一 Telink 工程仍为 `telink_b85m_platform_src1015\project\tlsr_tc32\tc122x`；
 - 本轮未烧录、未操作实机。
 
-## az / hb 诊断
+## 当前纯气压高度/垂速验证版
 
 ```text
-firmware_delivery\diagnostics\Robin_24G_Car_azhb_diag.bin
-30628 字节
-SHA256 97A727E8301F1B28B2A9D3C4517B3294CD55A309DAFF55953AB1DCD79B01E76F
+firmware_delivery\diagnostics\Robin_24G_Car_baro64_est_diag.bin
+33188 字节
+SHA256 A78F3ABFBB4C4FE55D376B98BE1C7DE5E35B3473BAE17E3C4129500FB2958022
+烧录地址 0x4000
 ```
 
-BDT：
-
-```text
-mem 0x841BD4 0x8C
-```
-
-说明见 `diagnostics/AZ_HB_DIAG.md`。
-## VerticalFilter 固定向量诊断
-
-```text
-firmware_delivery\diagnostics\Robin_24G_Car_vf_diag.bin
-33668 字节
-SHA256 0CEEFDDA8516FF8E3B1F4A125DA5C68BFCE2B13283C8931605D352982A8F5806
-0x4000
-mem 0x841B1C 0x9C
-```
+说明见 `diagnostics/BARO64_EST_DIAG.md`。旧的 VF/AZHB、α–β 台架、
+MotorDiag、AZ 来源、Z 轴和 4/8/16/32/64 Hz 纯测速镜像及配套 ELF/map
+已移到 `archive/height_diag_20261205/`，清单和哈希见该目录
+`ARCHIVE_MANIFEST.txt`。
 ## 油门映射说明
 
 日常交付只引用 `Robin_24G_Car_flight_control_baseline.bin`。历史油门映射候选只保留在 Git 记录中，不作为日常推荐镜像。

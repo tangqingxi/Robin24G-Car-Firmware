@@ -24,78 +24,11 @@
 #ifndef VENDOR_ROBIN_24G_CAR_USEREULER_H_
 #define VENDOR_ROBIN_24G_CAR_USEREULER_H_
 //********************************************************************
+// 姿态数值参数统一由 FlightTuning.h 提供；本文件只保留结构和接口。
+// 当前姿态估计路径固定启用；飞行控制/台架入口由 FlightConfig.h 的
+// C_FLIGHT_CONTROL_EN、C_MAINT_269A_EN、C_RC_BRINGUP_EN 选择。
 //********************************************************************
-// 当前姿态估计路径固定启用；飞行控制由 C_FLIGHT_CONTROL_EN 选择：
-//   1 = FlightLoop 200 Hz 采样、姿态、三轴控制和手动油门；
-//   0 = 台架姿态文本或六轴校准入口，不启动电机。
-// 旧 FlightCtrl 控制链已删除，历史版本由 Git 保存。
-//********************************************************************
-// 地面维护镜像开关（校准用）：1 = 只发 0x269A 原始六轴帧，0 = 姿态台架
-//	维护镜像用编译选项 -DC_MAINT_269A_EN=1 单独构建，源码不需要改；
-//	维护模式同样不初始化 PWM/旧控制链，电机保持停转。
-#ifndef C_MAINT_269A_EN
-#define C_MAINT_269A_EN           0
-#endif
-
-// 遥控输入联调镜像开关：1 = 只跑 2.4G 收包 + 通道映射 + 低频串口观察
-//	联调镜像用 -DC_RC_BRINGUP_EN=1 单独构建；电机保持停转。
-#ifndef C_RC_BRINGUP_EN
-#define C_RC_BRINGUP_EN           0
-#endif
-
-// 200Hz 飞行控制构建：收包 + 姿态 + 横滚/俯仰外环 + 三轴角速度内环
-//	用 -DC_FLIGHT_CONTROL_EN=1 构建；旧 C_RC_LOOP_400_EN 仅作兼容别名
-#ifndef C_FLIGHT_CONTROL_EN
-#if defined(C_RC_LOOP_400_EN)
-#define C_FLIGHT_CONTROL_EN       C_RC_LOOP_400_EN
-#else
-#define C_FLIGHT_CONTROL_EN       0
-#endif
-#endif
-
-// ---- 采样与串口 ----
-// 台架文本镜像的读取率；飞控构建由 FlightLoop 的 FLIGHT_LOOP_HZ 调度，不共用此值
-#define C_ATT_SAMPLE_HZ           400       // MCU 读取率（台架实测目标 400Hz）
-#define C_ATT_SAMPLE_US           (1000000 / C_ATT_SAMPLE_HZ)   // 标称采样周期 2500us
-#define C_ATT_TX_HZ               14        // 姿态文本频率
-#define C_ATT_STAT_HZ             1         // 统计文本频率
-
-// ---- T-3488 量程与灵敏度 ----
-#define C_ACC_LSB_PER_G           2048      // ±16g
-#define C_GYRO_LSB_PER_DPS_X10    164       // 16.4 ×10（±2000dps）
-
-// ---- 陀螺片内 UI 低通：IPREG SYS1 偏移 0x09，bit[2:0] ----
-//   800Hz ODR：0=ODR/2 1=ODR/4 2=ODR/8 3=ODR/16 4=ODR/32 5=ODR/64
-#define C_GYRO_LPF_SEL            3         // ODR/16 = 50Hz（台架初值）
-#define C_GYRO_LPF_HZ_NOMINAL     50        // 仅用于串口显示
-
-// ---- 加速度一阶低通（校准后的机体 FRD 上做）----
-#define C_ACC_LPF_EN              1         // 0 = 旁路
-#define C_ACC_LPF_TAU_US          5305      // 一阶时间常数：1/(2π·30Hz)
-
-// ---- Mahony 互补滤波 ----
-#define C_MAHONY_KP_Q15           16384     // 比例纠正 0.5（慢速）
-#define C_ATT_TRUST_MIN_MG        700       // 加速度模长 <0.70g：暂停纠偏
-#define C_ATT_TRUST_FULL_LO_MG    850       // 0.85g 起完全信任
-#define C_ATT_TRUST_FULL_HI_MG    1150      // 1.15g 以内完全信任
-#define C_ATT_TRUST_MAX_MG        1300      // >1.30g 暂停纠偏
-
-// ---- 启动静止判定（连续静止一段才初始化姿态）----
-#define C_ATT_INIT_STILL_US       500000    // 需要连续静止 500ms
-#define C_ATT_INIT_GYRO_MAX_Q10   102       // 单轴角速度上限 0.1 rad/s
-#define C_ATT_INIT_ACC_DEV_MG     60        // 相邻样本加速度变化上限
-#define C_ATT_INIT_ACC_LO_MG      700       // 静止样本模长范围
-#define C_ATT_INIT_ACC_HI_MG      1300
-
-// ---- 采样连续性 ----
-#define C_ATT_MAX_GAP_100US       1000      // 相邻有效样本 >100ms：重建积分端点
-
-// ---- 异常更新保护 ----
-// 台架 400Hz 的 dt 是 25（2.5ms）；飞控 200Hz 使用实际采样间隔。
-// 单次 >50ms 或单步旋转 >1rad 时 Euler_Update 返回失败，
-// 不推进四元数，由控制层禁止本拍输出。
-#define C_ATT_MAX_UPDATE_DT_100US 500       // 50ms
-#define C_ATT_MAX_STEP_Q10        1024      // 1rad（Q10）
+#include "FlightTuning.h"
 
 //********************************************************************
 // 定点类型

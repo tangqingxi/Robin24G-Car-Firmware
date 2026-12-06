@@ -2,12 +2,7 @@
 #define AUTO_ALT_H
 
 #include <types.h>
-
-#define AUTO_ALT_DEADZONE 80
-#define AUTO_ALT_VZ_MAX_Q16 65536
-#define AUTO_ALT_LOCK_VZ_Q16 3277
-#define AUTO_ALT_BRAKE_STEP_Q16 262
-#define AUTO_ALT_HOVER_PWM 166
+#include "FlightTuning.h"
 
 typedef struct {
 	u32 magic;

@@ -77,6 +77,19 @@ except ImportError:
 # ----------------------------------------------------------------------------
 from uart_proto import (FRAME_HEAD, FRAME_LEN, PERF_HEAD, PERF_LEN,
                         FrameParser, build_frame, build_perf_frame)
+# 兼容旧的 baro-comp 测试与调用入口；实际实现在 baro_comp_monitor.py。
+from baro_comp_monitor import (BARO_COMP_CSV_FIELDS, BARO_RAW_CSV_FIELDS,
+                               BaroCompPlot, BaroCompWorker, BaroRawPlot,
+                               BaroRawWorker, HEIGHT_CSV_FIELDS,
+                               HeightEstPlot, HeightEstWorker,
+                               baro_comp_plot_series, baro_is_gap,
+                               baro_raw_plot_series, parse_baro_raw_line,
+                               parse_baro_att_line,
+                               parse_baro_bh_line, parse_baro_bi_line,
+                               parse_baro_comp_line, parse_baro_motor_line,
+                               parse_baro_azsrc_line, parse_baro_pressure_line,
+                               parse_baro_status_line, parse_baro_timing_line,
+                               parse_baro_vz_line, parse_baro_z_line)
 
 # 传感器量程（与固件 my_t3488.c 的配置一致：±16g / ±2000dps）
 DEFAULT_ACC_LSB_PER_G = 2048.0
@@ -2500,6 +2513,8 @@ def main():
                       help="AZ/HB/ST 串口 CSV 与双曲线")
     mode.add_argument("--vf", action="store_true",
                       help="hb/h/vz height drift diagnostic")
+    mode.add_argument("--baro-comp", action="store_true",
+                      help="高度/气压联合采集（B6/BH/BI，兼容旧 BC1）")
     args = ap.parse_args()
 
     if args.list:
@@ -2514,6 +2529,9 @@ def main():
     if args.azhb:
         from azhb_monitor import run_azhb
         return run_azhb(args, SerialSource, pick_port)
+    if args.baro_comp:
+        from baro_comp_monitor import run_baro_comp
+        return run_baro_comp(args, SerialSource, pick_port)
     run(args)
 
 

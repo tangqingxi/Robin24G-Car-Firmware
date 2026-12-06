@@ -1,5 +1,15 @@
 #include "FlightLoop.h"\n#include <string.h>
 #include "FlightConfig.h"
+#if C_BARO_RATE_DIAG
+#include "BaroRateDiag.h"
+#endif
+#if C_BARO64_EST_DIAG
+#include "Baro64Est.h"
+#endif
+#if C_HEIGHT_EST_MOTOR_DIAG
+#include "MotorDiag.h"
+static u32 s_motor_entry;
+#endif
 #include "FlightTiming.h"
 #include "RcInput.h"
 #include "AttitudeControl.h"
@@ -743,6 +753,18 @@ static void flight_baro_step(void)
 			s_flight_baro_diag.sample_tick = sample.tick;
 			s_flight_baro_diag.pressure_01pa = sample.pressure_01pa;
 			s_flight_baro_diag.samples = sample.sequence;
+#if C_BARO_RATE_DIAG
+			BaroRateDiag_OnSample(clock_time(), &sample);
+#endif
+#if C_BARO64_EST_DIAG
+			Baro64Est_OnSample(clock_time(), &sample);
+#endif
+#if C_HEIGHT_EST_MOTOR_DIAG
+			// 同一个温补压力样本直接送诊断估计器，避免再读一次 LPC2623。
+			MotorDiag_OnBaro(clock_time(), sample.tick, sample.sequence,
+							 sample.raw_pressure, sample.pressure_01pa,
+							 sample.raw_temp, sample.temp_tick, 1);
+#endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG && !C_AZ_HB_DIAG
 			// 只入队，不在同一拍执行 HB 修正。
 			if (sample.sequence != s_last_queued_seq) {
@@ -786,7 +808,7 @@ static void flight_baro_step(void)
 	}
 #if C_AZ_HB_DIAG
 	if (g_az_hb_diag.hb_valid
-		&& (u32)(now - g_az_hb_diag.hb_tick) > 2500u * FLIGHT_TICKS_PER_MS) {
+		&& (u32)(now - g_az_hb_diag.hb_tick) > (u32)C_BARO_MAX_AGE_MS * FLIGHT_TICKS_PER_MS) {
 		g_az_hb_diag.hb_valid = 0;
 		g_az_hb_diag.hb_invalid++;
 	}
@@ -909,6 +931,14 @@ void FlightLoop_Init(void)
 
 #if C_FLIGHT_BARO_EN
 	BaroMeasure_Init(clock_time());
+#if C_BARO_RATE_DIAG
+	// 气压采样率/时序诊断只旁听 BaroMeasure，不增加第二套采样。
+	BaroRateDiag_Init(clock_time());
+#endif
+#if C_BARO64_EST_DIAG
+	// 64 Hz 纯气压估计只消费 BaroMeasure 的新序号，不接定高闭环。
+	Baro64Est_Init(clock_time());
+#endif
 	s_flight_baro_diag.magic = 0x31524142u;  // 小端字节为 BAR1。
 #endif
 	now = clock_time();
@@ -927,6 +957,10 @@ void FlightLoop_Init(void)
 #endif
 #if C_ALT_CURVE_UART
 	AltCurve_Init();
+#endif
+#if C_HEIGHT_EST_MOTOR_DIAG
+	// 电机振动诊断复用飞控采样链，不启动第二套 IMU/气压服务。
+	MotorDiag_Init();
 #endif
 	s_fl.inited = 1;
 }
@@ -1030,6 +1064,12 @@ void FlightLoop_Process(void)
 #if C_AZ_HB_DIAG
 	s_ctrl_entry = now;
 #endif
+#if C_HEIGHT_EST_MOTOR_DIAG
+	s_motor_entry = now;
+#endif
+#if C_BARO_RATE_DIAG
+	BaroRateDiag_Begin(now, planned);
+#endif
 #if C_FLIGHT_TIMING_DIAG
 	FlightTiming_CtrlBegin((FlightTiming *)&g_flight_timing, now);
 #endif
@@ -1082,6 +1122,16 @@ void FlightLoop_Process(void)
 			}
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
+#if C_HEIGHT_EST_MOTOR_DIAG
+			// 复用本拍 IMU 和刚更新的姿态，AZ 只作为诊断预测输入。
+			MotorDiag_OnImu(clock_time(), imu.tick, imu.dt_ticks,
+							AttitudeEstimate_GetState(&s_fl.attitude),
+							imu.acc_mg,
+							imu.acc_pre_lpf_mg[2], imu.raw_acc[2],
+							imu.gyro_q10, 1,
+							AttitudeEstimate_IsReady(&s_fl.attitude),
+							s_fl.safety.armed);
+#endif
 #if defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG
 			// 诊断滤波使用本拍 VerticalAccel 的 FRD→NED + 重力补偿结果。
 			if (att_updated
@@ -1184,7 +1234,7 @@ void FlightLoop_Process(void)
 		// AZ 零偏、融合状态和最后一次有效 HB 都有效，且 HB 未超龄。
 		alt_ok = (s_vf_bias_ready && s_vf_run.valid
 			&& s_vf_hb_ready
-			&& hb_age <= 2500u * FLIGHT_TICKS_PER_MS) ? 1u : 0u;
+			&& hb_age <= (u32)C_BARO_MAX_AGE_MS * FLIGHT_TICKS_PER_MS) ? 1u : 0u;
 #endif
 		AltHold_SetBasePwm(&s_alt_hold,
 						   MotorMixer_Thrust(s_fl.rc.cmd[0]));
@@ -1280,7 +1330,7 @@ void FlightLoop_Process(void)
 							  (s_vf_bias_ready && s_vf_run.valid
 							   && s_vf_hb_ready
 							   && (u32)(now - s_vf_alt.sample_tick)
-								  <= 2500u * FLIGHT_TICKS_PER_MS) ? 1u : 0u);
+								  <= (u32)C_BARO_MAX_AGE_MS * FLIGHT_TICKS_PER_MS) ? 1u : 0u);
 #endif
 #endif
 #if C_AZ_SAMPLE_IMAGE
@@ -1460,6 +1510,29 @@ void FlightLoop_Process(void)
 		g_vf_diag.full_sum_ticks += dt;
 		g_vf_diag.ctrl_count++;
 	}
+#endif
+#if C_HEIGHT_EST_MOTOR_DIAG
+	{
+		u16 pwm[4];
+
+		// 只旁听 FlightSafety 已写出的实际四路 PWM，不改变任何控制路径。
+		FlightSafety_GetPwm(&s_fl.safety, pwm);
+		MotorDiag_Service(clock_time(), s_motor_entry, s_fl.missed_ticks,
+						  pwm, s_fl.safety.armed);
+	}
+#endif
+#if C_BARO64_EST_DIAG
+	{
+		u16 pwm[4];
+
+		// 先发纯气压估计帧，确保其串口耗时计入后面的整拍余量统计。
+		FlightSafety_GetPwm(&s_fl.safety, pwm);
+		Baro64Est_Service(clock_time(), pwm);
+	}
+#endif
+#if C_BARO_RATE_DIAG
+	// 本拍所有控制、气压和遥测结束后统计整拍余量；遥测发送时间也计入。
+	BaroRateDiag_End(clock_time(), s_fl.next_tick, s_fl.missed_ticks);
 #endif
 }
 

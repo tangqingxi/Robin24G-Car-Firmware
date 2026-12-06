@@ -1,4 +1,5 @@
 #include "FlightConfig.h"
+// K3 8 点气压斜率只服务于仍需要它的诊断/对照构建。
 #if C_K3_DIAG || C_TWO_STAGE_DIAG
 #include "K3Baro.h"
 

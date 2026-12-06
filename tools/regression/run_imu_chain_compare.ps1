@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$BaseRoot = '',
     [string]$SplitRoot = '',
     [string]$OutDir = $env:TEMP
@@ -33,19 +33,34 @@ function Build-Chain([string]$root, [string]$name)
         $measurement = Join-Path $flight 'measurement'
         $estimation = Join-Path $flight 'estimation'
         $control = Join-Path $flight 'control'
+        $app = Join-Path $car 'app'
+        $board = Join-Path $car 'board'
+        $diagnostics = Join-Path $flight 'diagnostics'
+        if (-not (Test-Path -LiteralPath $app)) { $app = $car }
+        if (-not (Test-Path -LiteralPath $board)) { $board = $car }
+        if (-not (Test-Path -LiteralPath $diagnostics)) { $diagnostics = $car }
     } else {
         $flight = $measurement = $estimation = $control = $car
+        $app = $board = $diagnostics = $car
+    }
+    $rc_input = Join-Path $app 'RcInput.c'
+    if (-not (Test-Path -LiteralPath $rc_input)) {
+        $rc_input = Join-Path $flight 'RcInput.c'
+    }
+    $ground_diag = Join-Path $diagnostics 'GroundDiag.c'
+    if (-not (Test-Path -LiteralPath $ground_diag)) {
+        $ground_diag = Join-Path $car 'GroundDiag.c'
     }
     $sources = @(
         $replay,
         (Join-Path $flight 'FlightLoop.c'),
-        (Join-Path $flight 'RcInput.c'),
+        $rc_input,
         (Join-Path $flight 'FlightSafety.c'),
         (Join-Path $control 'MotorMixer.c'),
         (Join-Path $control 'AttitudeControl.c'),
         (Join-Path $control 'RateControl.c'),
         (Join-Path $estimation 'UserEuler.c'),
-        (Join-Path $car 'GroundDiag.c')
+        $ground_diag
     )
     foreach ($source in @((Join-Path $measurement 'ImuMeasure.c'),
                          (Join-Path $estimation 'AttitudeEstimate.c'))) {
@@ -55,6 +70,7 @@ function Build-Chain([string]$root, [string]$name)
         "-I$(Join-Path $root 'telink_b85m_platform_src1015\common')",
         "-I$(Join-Path $root 'telink_b85m_platform_src1015\demo\vendor\common\common')",
         "-I$car", "-I$flight", "-I$measurement", "-I$estimation", "-I$control",
+        "-I$app", "-I$board", "-I$diagnostics",
         "-I$(Join-Path $root 'telink_b85m_platform_src1015\chip\tc122x\drivers')"
     ) | Select-Object -Unique
     & $gcc -std=c99 -O2 -fno-builtin -Werror=format `

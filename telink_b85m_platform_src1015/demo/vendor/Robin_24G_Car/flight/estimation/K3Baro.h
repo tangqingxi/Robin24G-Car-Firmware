@@ -2,9 +2,11 @@
 #define K3_BARO_H
 
 #include <types.h>
+#include "FlightTuning.h"
 
-#define K3_BARO_N 8u
-#define K3_BARO_MAX_AGE_TICKS (2500u * 24000u)
+#define K3_BARO_N C_K3_BARO_N
+#define K3_BARO_MAX_AGE_TICKS \
+	((u32)C_K3_BARO_MAX_AGE_MS * (CLOCK_SYS_CLOCK_HZ / 1000u))
 
 void K3Baro_Init(void);
 void K3Baro_Add(s32 h_mm, u32 tick, u32 seq);
