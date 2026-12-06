@@ -27,15 +27,16 @@ versions/hover166/BARO64_K3_CASCADE_HOVER166.md
 
 | 项目 | 值 |
 |---|---|
-| 源码 | `a22e651`（2 秒线性基础油门过渡） |
+| 源码 | `1339488`（0.5 秒线性基础油门过渡） |
 | 构建开关 | `-DC_BARO64_K3_CASCADE_HOVER166=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1` |
-| 字节数 | BIN 33444 / ELF 161290 / map 295336 |
-| SHA256 | BIN `653EEDFFD66EA095779D94F6D59E1FBE7BD9020FC440F0AB04C30B590B7AFF00` |
-| 烧录地址 | `0x4000`（结束 `0xC2A4`，应用区剩余 11612 字节） |
-| 关键参数 | 高度 τ=3000 ms，垂速 τ=2000 ms；高度 P=0.15 s⁻¹；垂速 P=3、I=0.10 s⁻²；上升/下降目标 100/50 mm/s；悬停 PWM=166，切入基础油门 2 s 线性过渡；修正限幅 40、每拍 1 单位 |
-| 主机回归 | 通过：`k3_hover166`（190/178/166、低于 166、过渡中退出、气压失效、上锁）、`baro64_k3_hover166_flow`、完整 `run_key_regression.ps1` |
+| 字节数 | BIN 33428 / ELF 161274 / map 296734 |
+| SHA256 | BIN `47A95F87E0B0178B7B140FAADFC43D711744050C3171FFC63A0B9B9A0726BB03` |
+| 烧录地址 | `0x4000`（结束 `0xC294`，应用区剩余 11628 字节） |
+| 关键参数 | 高度 τ=3000 ms，垂速 τ=2000 ms；高度 P=0.15 s⁻¹；垂速 P=3、I=0.10 s⁻²；上升/下降目标 100/50 mm/s；悬停 PWM=166，切入基础油门 0.5 s 线性过渡（200 Hz 下 100 拍）；修正限幅 40、每拍 1 单位 |
+| 主机回归 | 通过：`k3_hover166`（190 PWM 切入后 0/0.25/0.5 s 基础 PWM 190/178/166、低于 166、过渡中退出、气压失效、上锁）、`baro64_k3_hover166_flow`、完整 `run_key_regression.ps1` |
 | TC32 构建 | 通过；BIN/ELF/map 由同次 TC32 构建覆盖 |
-| 板测 | 待测；第一轮拆桨检查接管和退出 |
+| 板测 | 待测；中位 190 PWM 按 K3，第一轮拆桨检查接管和退出 |
+| 2 秒版 | `git show a9f2f36:firmware_delivery/versions/hover166/`（源码 `a22e651`） |
 | 旧快过渡版 | `git show 3dd0c49:firmware_delivery/versions/hover166/`（4 单位/拍） |
 
 ## 回退：K3 锁存油门 P–PI
