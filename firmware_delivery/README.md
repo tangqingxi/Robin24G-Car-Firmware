@@ -5,7 +5,7 @@
 | 用途 | 版本 | BIN | 说明 |
 |---|---|---|---|
 | 日常飞行 | 现行 baseline（源码 29215e9） | [Robin_24G_Car_flight_control_baseline.bin](Robin_24G_Car_flight_control_baseline.bin) | [INVENTORY.md](INVENTORY.md) |
-| 本轮待板测 | K3 固定悬停 PWM 166 的 P–PI | [Robin_24G_Car_baro64_k3_cascade_hover166.bin](versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin) | [BARO64_K3_CASCADE_HOVER166.md](versions/hover166/BARO64_K3_CASCADE_HOVER166.md) |
+| 本轮待测 | K3 固定悬停 PWM 166 的 P–PI | [Robin_24G_Car_baro64_k3_cascade_hover166.bin](versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin) | [BARO64_K3_CASCADE_HOVER166.md](versions/hover166/BARO64_K3_CASCADE_HOVER166.md) |
 | 回退 | K3 锁存油门 P–PI | [Robin_24G_Car_baro64_k3_cascade_pi.bin](versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin) | [BARO64_K3_CASCADE_PI.md](versions/cascade_pi/BARO64_K3_CASCADE_PI.md) |
 | 诊断 | 64 Hz 纯气压高度/垂速验证 | [Robin_24G_Car_baro64_est_diag.bin](versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin) | [BARO64_EST_DIAG.md](versions/baro64_est_diag/BARO64_EST_DIAG.md) |
 
@@ -13,7 +13,7 @@
 
 ```text
 baseline      24516 字节  SHA256 C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2  0x4000
-hover166      33396 字节  SHA256 6DC8A1B0C704618D1D7999BFBEACBCB2BC19A2FD4C93E952EE82D40EA53912CB  0x4000
+hover166      33444 字节  SHA256 653EEDFFD66EA095779D94F6D59E1FBE7BD9020FC440F0AB04C30B590B7AFF00  0x4000
 cascade_pi    33220 字节  SHA256 7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2  0x4000
 baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207  0x4000
 ```
