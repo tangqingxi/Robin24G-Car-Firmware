@@ -1,7 +1,7 @@
 {
   "schema": 2,
-  "generated_at": "2026-12-06",
-  "source_commit_latest": "66ff2d136267ebc73eb49cbb1b8db7f834977b12",
+  "generated_at": "2026-12-07",
+  "source_commit_latest": "4384e6f636568f5da80efb8944ddbee5d7b84674",
   "current": {
     "flight_baseline": {
       "role": "当前实飞基线（唯一日常）",
@@ -265,6 +265,67 @@
       "host_regression": "通过：baro64_bhl（cm 帧/单位/valid/tx_drop、阶跃 h5=39<h10=55<h20=68 cm、5/10/20 Hz 正弦 -3.01/-3.01/-3.16 dB、最坏帧 72 B）、baro bhl monitor（五子图/CSV/gap）、完整 run_key_regression.ps1。IDE 增量验收：临时 5 Hz 25036→26000 重编 85 文件，对象 0x6590；恢复 25036 后 0x61CC。",
       "tc32_build": "通过；从 6fa1c2a 独立重建 BIN/ELF 与交付件逐字节一致，map 因路径不同；IDE 于 66ff2d1 修复 BHL 对象链接后 Clean+Build 85 文件通过，IDE BIN 31860/A0AE...。",
       "board_test": "待测；烧录 0x4000，COM14 五子图确认零点前后 valid、三路对齐、5/10/20 依次更快、tx_drop/seq；改 FlightTuning Q16 后 IDE Build 即可重新生成。"
+    },
+    "baro64_bhl200_diag": {
+      "role": "200 Hz BHL 高度低通 + 单路垂速诊断（5/10/20 Hz，cm/cm/s，待板测）",
+      "file": "versions/baro64_bhl200_diag/Robin_24G_Car_baro64_bhl200_diag.bin",
+      "bytes": 32452,
+      "sha256": "1708EF58FC9DB7AC9B44F1D9D45B7785E20F7834BCE1B6B2143ED40CCAFB1F8E",
+      "elf": "versions/baro64_bhl200_diag/Robin_24G_Car_baro64_bhl200_diag.elf",
+      "elf_bytes": 160595,
+      "elf_sha256": "297852F0B600F1F791B7E0AD3D3F4AA5A5B34A8DADCC876C7D9B5BE4B163BFDA",
+      "map": "versions/baro64_bhl200_diag/Robin_24G_Car_baro64_bhl200_diag.map",
+      "map_bytes": 302618,
+      "map_sha256": "A45FE739C0BCDBA5B2506C77F34EBB03F38996E4C7AA3C3E368D0780E0627E7F",
+      "doc": "versions/baro64_bhl200_diag/BARO64_BHL200_DIAG.md",
+      "replay_png": "versions/baro64_bhl200_diag/BARO64_BHL200_DIAG_REPLAY.png",
+      "replay_png_bytes": 404439,
+      "replay_png_sha256": "807DBA41B5A705101A23814CF45CAFBCB841729F8B50603D00B36F4FACA31929",
+      "monitor": "tools/baro_bhl_monitor.py",
+      "flash_address": "0x4000",
+      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL200_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1",
+      "source_commit": "4384e6f636568f5da80efb8944ddbee5d7b84674",
+      "source_note": "从 4384e6f 构建。压力仍 64 Hz/OSR8；5/10/20 Hz 高度在 200 Hz 每 5 ms 并行更新，按 C_BARO64_BHL200_VZ_HEIGHT_CH 选一路做实际 dt 差分，再进唯一垂速低通（0.07957747 Hz，τ=2000 ms，α=dt/(τ+dt)，Q16+余数）。BHL 帧扩为 12 字段，增加 vz_cm_s/vz_ch；COM14 监视器兼容 10/12 字段并加垂速子图。BHL64 本地调参改动保留，BHL64 回归按已交付 25036/39182/51118 系数；现有 BHL64/K3 包未改。",
+      "key_params": {
+        "height_fs_hz": 200,
+        "height_alpha_q16": [
+          9509,
+          17546,
+          29877
+        ],
+        "height_cutoff_hz": [
+          5,
+          10,
+          20
+        ],
+        "vz_fc_hz": 0.07957747,
+        "vz_tau_ms": 2000,
+        "vz_alpha_q16_at_5ms": 163,
+        "vz_height_ch_default": 0,
+        "vz_height_ch_names": [
+          "5 Hz",
+          "10 Hz",
+          "20 Hz"
+        ],
+        "pressure_hz": 64,
+        "pressure_osr": 8,
+        "temp_hz": 1,
+        "temp_osr": 1,
+        "control_hz": 200,
+        "frame_fields": 12,
+        "frame_order": "BHL,seq,pressure_tick,p_01pa,hb_cm,h5_cm,h10_cm,h20_cm,vz_cm_s,vz_ch,valid,tx_drop",
+        "height_unit": "cm",
+        "vz_unit": "cm/s",
+        "up_positive": true,
+        "uart_bytes": 128,
+        "host_max_frame_bytes": 52,
+        "first_valid": "三路高度对齐 HB，垂速清零",
+        "timeout_recovery": "恢复样本对齐 HB、垂速清零",
+        "shared_vz_state": true
+      },
+      "host_regression": "通过：baro64_bhl200 ch0/ch1/ch2（压力样本间高度+垂速 5 ms 推进、200 Hz 阶跃顺序、三档高度 −3 dB 0.7100/0.7100/0.6900、20 cm/s 匀速抬升方向为正、valid/恢复/垂速清零、tx_drop、帧 52 B）及完整 run_key_regression.ps1；BHL64 用例按交付系数 25036/39182/51118，工作区 BHL64 调参保留。",
+      "tc32_build": "通过；BIN 32452 B、ELF 160595 B、map 302618 B，BSS 2134 B，BIN 末 0xBEC4，余 12604 B；独立构建与包内文件一致。",
+      "board_test": "待用户烧录 0x4000、COM14 采集和实飞/抬放验证；离线首选 5 Hz（延迟 13.3 ms，静置波动 17.54 cm，较原始降 6.8%），最终以板上数据决定 K3 档位。"
     }
   },
   "history": [

@@ -133,6 +133,27 @@ versions/baro64_bhl_diag/BARO64_BHL_DIAG.md
 | 关键参数 | 压力 64 Hz/OSR8，温度 1 Hz/OSR1；复用 Baro64Est 零点/未滤波 HB；5/10/20 Hz 三路并联一阶低通，数字 −3 dB Q16 alpha 25036/39182/51118；系数入口 `FlightTuning.h` 的 `C_BARO64_BHL_ALPHA5/10/20_Q16`；BHL 高度 cm（内部 Q16 米），压力 0.1 Pa；UART 128 字节，测试最坏帧 72 字节；BHL 64 Hz + B6 10 Hz；IDE `Robin_24G_Car_Flash` 已切 BHL，当前 IDE BIN 31860 字节 SHA `A0AE4228A961BF554EDE2030FBCB5D87C626B1FB9DD312A2454975222B799F4B`；`makefile.targets` 补 BHL 对象/ELF 前置条件 |
 | 主机回归 | 通过：`baro64_bhl`（cm 帧/单位/valid/tx_drop、阶跃 h5=39<h10=55<h20=68 cm、5 Hz 0.7070/−3.01 dB、10 Hz 0.7070/−3.01 dB、20 Hz 0.6950/−3.16 dB、最坏帧 72 B）、`test_baro_bhl_monitor.py`（五子图/CSV/gap）、完整 `run_key_regression.ps1`；IDE 临时 5 Hz 25036→26000 重编 85 文件、对象 0x6590，恢复 25036 后 0x61CC |
 | TC32 / IDE 构建 | 通过；从 `6fa1c2a` 独立重建 BIN/ELF 与交付件逐字节一致，map 因路径；IDE `Robin_24G_Car_Flash` Clean+Build 85 文件通过，IDE BIN 31860 字节 SHA `A0AE4228A961BF554EDE2030FBCB5D87C626B1FB9DD312A2454975222B799F4B`；`makefile.targets` 补 BHL 对象/ELF 前置条件 |
+
+## 诊断：200 Hz BHL 高度/单路垂速（cm、cm/s，待板测）
+
+```text
+versions/baro64_bhl200_diag/Robin_24G_Car_baro64_bhl200_diag.bin
+versions/baro64_bhl200_diag/Robin_24G_Car_baro64_bhl200_diag.elf
+versions/baro64_bhl200_diag/Robin_24G_Car_baro64_bhl200_diag.map
+versions/baro64_bhl200_diag/BARO64_BHL200_DIAG_REPLAY.png
+versions/baro64_bhl200_diag/BARO64_BHL200_DIAG.md
+```
+
+| 项目 | 内容 |
+|---|---|
+| 定位 | 200 Hz 高度/单路垂速诊断，用于选 K3 高度滤波档位；手动油门，不接控制 |
+| 源码 | `4384e6f`（BHL200 + 单份垂速 + 12 字段帧 + 六子图/离线回放） |
+| 构建开关 | `-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL200_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1`；通道默认 `C_BARO64_BHL200_VZ_HEIGHT_CH=0`（5 Hz） |
+| 关键参数 | 压力 64 Hz/OSR8；5/10/20 Hz 高度在 200 Hz 每 5 ms 并行，Q16 alpha 9509/17546/29877；选一路按实际 dt 差分；唯一垂速低通 0.07957747 Hz（τ=2000 ms，5 ms α=163/65536，Q16+余数）；首个有效/恢复高度对齐 HB、垂速清零；BHL 12 字段 `BHL,seq,tick,p,hb,h5,h10,h20,vz_cm_s,vz_ch,valid,tx_drop`；高度 cm、垂速 cm/s，向上为正；UART 128 B，主机帧 52 B |
+| 离线回放 | 同一份 `data/logs/baro_bhl_20261207_150547.csv`：原始 HB 按实际 `rel_s`，5 ms 网格；三档高度并行，垂速三档分别重新初始化同一垂速滤波；高度叠 K3 0.05305165 Hz 基准。延迟 5 Hz 13.3 ms / 10 Hz 5.0 / 20 Hz 5.0 / K3 1985.0；静置波动 17.54/17.89/18.23/11.08 cm（原始 18.81）。离线首选 5 Hz；最终以板上数据决定 |
+| 主机回归 | 通过：`baro64_bhl200` ch0/ch1/ch2（压力样本间高度+垂速 5 ms 推进、200 Hz 阶跃顺序、三档高度 −3 dB、匀速抬升、valid/恢复/垂速清零、tx_drop、帧 52 B）、`test_baro_bhl_monitor.py`（10/12 字段、六子图、单路垂速）、完整 `run_key_regression.ps1`；BHL64 用例按已交付系数 25036/39182/51118，工作区 BHL64 调参保留 |
+| TC32 构建 | 通过；BIN 32452 B SHA `1708EF58FC9DB7AC9B44F1D9D45B7785E20F7834BCE1B6B2143ED40CCAFB1F8E`，ELF 160595 B，map 302618 B；BSS 2134 B，BIN 末 0xBEC4，0x4000 下余 12604 B；回放图 SHA `807DBA41B5A705101A23814CF45CAFBCB841729F8B50603D00B36F4FACA31929` |
+| 板上 | 待用户烧录 0x4000、COM14 采六子图/CSV，并做静止、抬放、匀速抬升；拿到实测 CSV 后再决定 K3 用哪档 |
 | RAM | `.bss` 2090 字节（0x841470–0x841C9A）；链接上限 0x841DA8，余量 270 字节 |
 | 采集命令 | `python tools/baro_bhl_monitor.py --port COM14 --csv data/logs/baro_bhl.csv` |
 | 示例帧 | `BHL,3,00003000,1013250,85,39,55,68,1,0` |
