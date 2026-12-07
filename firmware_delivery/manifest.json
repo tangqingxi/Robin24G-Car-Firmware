@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "generated_at": "2026-12-06",
-  "source_commit_latest": "d83e108e3f514720abdaed984a6c33dbaa02d11a",
+  "source_commit_latest": "9e2bce7b554a0378afa87d4bc010e111fe2f938b",
   "current": {
     "flight_baseline": {
       "role": "当前实飞基线（唯一日常）",
@@ -30,13 +30,13 @@
       "elf_bytes": 161572,
       "elf_sha256": "9035737949F6BBD45A644AFC94B89D3842CA1A05912D7AF38A308B7D2C436851",
       "map": "versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.map",
-      "map_bytes": 295207,
-      "map_sha256": "E546808B6614DC03A0835B64D77ACFBC6A109C380AA5DE1D36BACA0ECC843E68",
+      "map_bytes": 293802,
+      "map_sha256": "9E9C745AFDAE1FAC0F392D43299348C986C01759F583B573531BBC5A8AA75079",
       "doc": "versions/hover166/BARO64_K3_CASCADE_HOVER166.md",
       "flash_address": "0x4000",
       "build_flag": "-DC_BARO64_K3_CASCADE_HOVER166=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DFLIGHT_TUNING_GROUP=1",
-      "source_commit": "d83e108e3f514720abdaed984a6c33dbaa02d11a",
-      "source_note": "从 d83e108 构建；新版 K3 取消固定 PWM 176 和切入过渡，切入总油门取实际手动油门，按当拍 P 项反推积分，首拍 P+I=0。中位死区 30 锁高走高度外环（100/50 mm/s），离中按杆量映射到 1500/500 mm/s；共用垂速 P=4、I=0.10，积分限幅 2571632 Q16（4g 状态行程，a_cmd 仍夹 2g）。K6 limit_flags bit6 区分定高/控垂速。独立重建 BIN/ELF 一致。",
+      "source_commit": "9e2bce7b554a0378afa87d4bc010e111fe2f938b",
+      "source_note": "从 9e2bce7 构建；C_BARO64_K3_HEIGHT_FC_HZ=0.05305165、C_BARO64_VZ_FC_HZ=0.07957747，编译期按 tau=1000/(2pi f) 折成 3000/2000 ms；逐样本 alpha=dt/(tau+dt) 仍为整数，TC32 无软浮点。纯诊断高度仍 500 ms。默认 Hz 下 BIN/ELF 与上一版相同，map 为本版同次构建。",
       "key_params": {
         "height_tau_ms": 3000,
         "vz_tau_ms": 2000,
@@ -55,10 +55,12 @@
         "trim_limit_hover": 1000,
         "trim_step": 1,
         "return_step": 4,
-        "out_limit": 1000
+        "out_limit": 1000,
+        "k3_height_fc_hz": 0.05305165,
+        "vz_fc_hz": 0.07957747
       },
-      "host_regression": "通过：新版 test_k3_hover166（中位锁高一次、满杆 1500/500、离中高度误差不参与、回中只锁一次、切换积分/总油门连续、实际 PWM 60/330 积分冻结和反向恢复、K6 bit6/PWM）；baro64_k3_flow、锁存 P–PI、纯 P、电机诊断和回放；完整 run_key_regression.ps1。",
-      "tc32_build": "通过；从 d83e108 独立重建 BIN/ELF 逐字节一致，map 因路径不同。IDE Robin_24G_Car_Flash 增量验收：1400 时重编 84 文件、实际目标 1400；恢复 1500/500 后再重编 84 文件。",
+      "host_regression": "通过：新版 test_k3_hover166（中位锁高一次、满杆 1500/500、离中高度误差不参与、回中只锁一次、切换积分/总油门连续、实际 PWM 60/330 积分冻结和反向恢复、K6 bit6/PWM）；baro64_fc_default/height/vz 阶跃（默认 245/419/695 mm、94/124/89 mm/s，与改动前 8268bfd 一致；高度 1500 ms 和垂速 1000 ms 临时改动各自响应变化）；baro64_k3_flow、锁存 P–PI、纯 P、电机诊断和回放；完整 run_key_regression.ps1。",
+      "tc32_build": "通过；从 9e2bce7 独立重建 BIN/ELF 逐字节一致，map 因路径不同；默认 Hz 下 BIN/ELF 与上一版相同。Baro64Est.o 无软浮点符号，逐样本只调整数除法。",
       "board_test": "待测；第一轮拆桨，中位短按检查锁高/首拍连续，上推/下拉检查1.5/0.5 m/s 方向和 PWM，回中检查只锁一次新高度，第二次按键检查平滑退出。",
       "old_fast_ramp_git_ref": "3dd0c49:firmware_delivery/versions/hover166/",
       "older_2s_git_ref": "a9f2f36:firmware_delivery/versions/hover166/",

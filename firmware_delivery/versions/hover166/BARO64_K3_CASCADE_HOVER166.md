@@ -44,8 +44,14 @@ P–PI）和 `C_BARO64_K3_CAND`（纯 P）互斥，三选一。
 | `C_K3_HOLD_VZ_I_NUM` | 1 | 分子 | 共用垂速环 |
 | `C_K3_HOLD_VZ_I_DIV` | 10×控制频率 | 分母，1/s² | 共用垂速环，I=0.10 s⁻² |
 | `C_K3_HOLD_HOVER_I_LIMIT_Q16` | 2571632 | Q16 m/s²，约 4g 状态行程 | 新版 K3 积分限幅 |
-| `C_BARO64_K3_HEIGHT_TAU_MS` | 3000 | ms | 高度低通，沿用唯一定义 |
-| `C_BARO64_VZ_TAU_MS` | 2000 | ms | 垂速低通，沿用唯一定义 |
+| `C_BARO64_K3_HEIGHT_FC_HZ` | 0.05305165 | Hz | K3/电机诊断高度；τ=1/(2πf)→3000 ms |
+| `C_BARO64_VZ_FC_HZ` | 0.07957747 | Hz | 垂速两版共用；τ→2000 ms |
+| `C_BARO64_HEIGHT_TAU_MS` | 500 | ms | 纯 64 Hz 诊断高度，保持原响应 |
+
+截止频率可直接填小数 Hz；`Baro64Est.c` 在编译期按
+`τ = 1000/(2πf_c)` 折算成整数毫秒（+0.5 四舍五入），逐样本只用整数
+`alpha = dt/(τ+dt)`，TC32 逐样本路径不引入软浮点。纯 64 Hz 诊断高度
+仍用 `C_BARO64_HEIGHT_TAU_MS=500 ms`，保持原响应。
 
 积分限幅的含义：2571632 是 Q16 m/s² 的积分**状态**行程，约 4g；
 最终 `a_cmd` 仍夹到 `C_K3_HOLD_ACC_LIMIT_Q16`（2g）。在 176 PWM
@@ -136,6 +142,22 @@ K6,tick_hex,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
 - 实际 PWM 到 330/60 时 bit5 冻结，误差反向后 bit5 清除且积分恢复；
 - K6 bit6、target_vz、offset=0 和四路 PWM 透传。
 
+滤波截止频率阶跃（实际 `Baro64Est.c`，8 s 零点 + 0.5 s 基线后
++850 mm HB）：
+
+```text
+默认 0.05305165 / 0.07957747 Hz：
+  1 s h=245 mm vz=94 mm/s
+  2 s h=419 mm vz=124 mm/s
+  5 s h=695 mm vz=89 mm/s
+  与改动前 8268bfd 的实际 C 逐点一致。
+临时高度 0.1061033 Hz（1500 ms）：
+  h=419/631/821 mm，高度响应变快。
+临时垂速 0.1591549 Hz（1000 ms）：
+  h 仍为 245/419/695 mm，vz=148/159/75 mm/s，垂速响应变快。
+纯诊断 500 ms 高度低通 guard 不变。
+```
+
 完整 `run_key_regression.ps1` 通过，现有锁存 P–PI、纯 P、64 Hz 流程、
 电机诊断和回放回归继续通过。
 
@@ -151,6 +173,8 @@ K6,tick_hex,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
 IDE 构建 BIN（1500 验收件）：
 `telink_b85m_platform_src1015/project/tlsr_tc32/tc122x/Robin_24G_Car_Flash/Robin_24G_Car_Flash.bin`
 33732 字节，SHA256 `8E2B7A48CF1BCC9FB4E5889D15EE4FF7AC8624B0AFE53E7636CB4709AEFC7608`。
+该 8E2B 是满杆限速验收件（Hz 参数接入前）；Hz 默认仍为 3000/2000 ms，
+正式交付 BIN/ELF 与上一版一致，map 为本版同次构建。
 正式交付 BIN 使用 TC32 构建脚本，路径和 SHA 见下。
 
 ## 构建结果
@@ -159,7 +183,7 @@ IDE 构建 BIN（1500 验收件）：
 BIN：33732 字节
 SHA256：7BD0069D5E6CCD4AB454264CA5B684F7FC8F05A16A5F1F0995DE7565F838EFB7
 ELF：161572 字节
-map：295207 字节（与 BIN/ELF 同次构建）
+map：293802 字节（与 BIN/ELF 同次构建）
 烧录地址：0x4000
 结束地址：0x4000 + 33732 = 0xC3C4
 应用区上限 0xF000，剩余 11324 字节
@@ -171,14 +195,17 @@ text 33236 / data 408 / bss 2154
 实际链接余量：0xCE = 206 字节
 ```
 
-从源码提交 `d83e108` 独立重建 BIN/ELF 与交付件逐字节一致；map 因
-构建目录绝对路径不同会有 SHA 差异。
+从源码提交 `9e2bce7` 独立重建 BIN/ELF 与交付件逐字节一致；map 因
+构建目录绝对路径不同会有 SHA 差异。Hz 入口默认仍换算为 3000/2000 ms，
+所以默认 BIN/ELF 与上一版相同；map 是本版同次构建的新文件。
 
 ## 版本历史
 
 - 旧固定悬停 176/500 ms 版：`f326e1c:firmware_delivery/versions/hover166/`
   （源码 `851c03d`）；175 基准版在 `dbaccc0`；166 基准 0.5 秒版在
   `d20fdd8`，2 秒版在 `a9f2f36`，旧 4 单位/拍版在 `3dd0c49`。
+- Hz 截止频率入口接入：`9e2bce7`；默认仍为 3000/2000 ms，BIN/ELF
+  不变，map 为本版同次构建。
 - 当前交付目录只保留本新版 K3 定高/杆量控垂速、1500/500 满杆映射
   和 30 杆量死区版本。
 
