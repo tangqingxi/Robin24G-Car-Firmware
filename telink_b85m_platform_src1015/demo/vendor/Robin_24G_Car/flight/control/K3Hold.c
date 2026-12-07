@@ -442,8 +442,6 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 		s32 z_ned;
 		s32 vz_ned;
 		s32 e_z;
-		s32 max_up_err;
-		s32 max_dn_err;
 		s32 vz_err_ned;
 		s32 integral_q16;
 		s32 a_cmd_ned;
@@ -505,8 +503,28 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 			s_target_vz_ned_q16 = k3_stick_target_vz_ned(manual_throttle);
 			s_limit_flags |= 0x40u;
 		} else {
-#endif
-			// 中位定高：速度上限对应的高度误差，向上取整用于饱和判断。
+			// 当前新版 K3 中位定高：目标垂速 = 高度 P × 高度误差，
+			// 直接送入垂速 PI，不再做 ±0.10/0.05 m/s 的前后限幅。
+			// e_z 最大约 ±20 m（高度安全限幅 ±10 m 两侧），直接
+			// e_z*H_P 会超过 s32；拆成整米和 Q16 小数两部分：
+			// 默认 H_P=9830 时 frac*H_P < 6.5e8、whole*H_P < 2e5，
+			// 均在 s32 内。
+			s32 whole = e_z / 65536;
+			s32 frac = e_z % 65536;
+			s32 frac_prod = frac * C_K3_HOLD_H_P_Q16 + s_vz_target_rem;
+
+			s_target_vz_ned_q16 = whole * C_K3_HOLD_H_P_Q16
+								  + frac_prod / 65536;
+			s_vz_target_rem = frac_prod % 65536;
+		}
+#else
+		{
+			// 历史锁存油门 P–PI：保留原有高度误差裁剪、
+			// 100/50 mm/s 目标垂速限幅和 bit0/bit1 标志。
+			s32 max_up_err;
+			s32 max_dn_err;
+
+			// 速度上限对应的高度误差，向上取整用于饱和判断。
 			// 上升在 NED 为负，下降为正。
 			max_up_err = (K3_VZ_UP_Q16 * 65536 + C_K3_HOLD_H_P_Q16 - 1)
 						 / C_K3_HOLD_H_P_Q16;
@@ -538,7 +556,6 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 				s_vz_target_rem = 0;
 				s_limit_flags |= 0x02u;
 			}
-#if C_BARO64_K3_CASCADE_HOVER166
 		}
 #endif
 

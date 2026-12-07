@@ -135,17 +135,25 @@ int main(void)
 		|| !(K3Hold_GetLimitFlags(&a) & 0x40u))
 		return fail("full stick down target");
 
-	/* 中位高度外环的上升/下降限速。 */
+	/* 新版中位取消 100/50 mm/s 目标垂速限幅：给 10 m 高度误差，
+	 * 目标垂速应分别越过旧的 -0.10 m/s（上升）和 +0.05 m/s（下降），
+	 * 且 bit0/bit1 不置位。 */
 	K3Hold_Init(&a);
 	if (enter_center(&a, 0)) return 1;
-	(void)update(&a, 0, -5000, 0, 0);
-	if (K3Hold_GetTargetVzUpQ16(&a) != center_up_q16()
-		|| !(K3Hold_GetLimitFlags(&a) & 0x01u))
-		return fail("center up limit");
-	(void)update(&a, 0, 5000, 0, 0);
-	if (K3Hold_GetTargetVzUpQ16(&a) != -center_down_q16()
-		|| !(K3Hold_GetLimitFlags(&a) & 0x02u))
-		return fail("center down limit");
+	(void)update(&a, 0, -10000, 0, 0);
+	printf("center large up target=%d mm/s old_limit=%d flags=0x%02X\n",
+		   K3Hold_GetTargetVzUpQ16(&a) * 1000 / 65536,
+		   C_K3_HOLD_VZ_UP_MM_S, K3Hold_GetLimitFlags(&a));
+	if (K3Hold_GetTargetVzUpQ16(&a) <= center_up_q16()
+		|| (K3Hold_GetLimitFlags(&a) & 0x03u))
+		return fail("center up limit still active");
+	(void)update(&a, 0, 10000, 0, 0);
+	printf("center large down target=%d mm/s old_limit=%d flags=0x%02X\n",
+		   K3Hold_GetTargetVzUpQ16(&a) * 1000 / 65536,
+		   C_K3_HOLD_VZ_DOWN_MM_S, K3Hold_GetLimitFlags(&a));
+	if (K3Hold_GetTargetVzUpQ16(&a) >= -center_down_q16()
+		|| (K3Hold_GetLimitFlags(&a) & 0x03u))
+		return fail("center down limit still active");
 
 	/* 3. 死区边缘连续到零。 */
 	out = update(&a, 0, 0, 0, 0);
