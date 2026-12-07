@@ -30,6 +30,12 @@
 #define C_FLIGHT_BARO_EN 0
 #endif
 
+// 桨风压力测量：1=每个有效压力样本追加一条 PM 测量帧，默认关闭。
+// 只增加遥测，不改变取零、HB、估计、控制或 K3 行为。
+#ifndef C_BARO_PWM_MEASURE
+#define C_BARO_PWM_MEASURE 0
+#endif
+
 // 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
 #define FLIGHT_PERIOD_TICKS        (CLOCK_SYS_CLOCK_HZ / FLIGHT_LOOP_HZ)
 #define FLIGHT_TICKS_PER_MS        (CLOCK_SYS_CLOCK_HZ / 1000)
@@ -45,6 +51,10 @@
 #if C_FLIGHT_CONTROL_EN && C_FLIGHT_BARO_EN \
 	&& (C_BARO_SAMPLE_HZ != 64 || C_BARO_OSR != 8)
 #error "机载飞控的垂向链路只允许 64 Hz/OSR8 温补压力"
+#endif
+
+#if C_BARO_PWM_MEASURE && (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN)
+#error "C_BARO_PWM_MEASURE 必须走正常飞控气压链路"
 #endif
 
 #endif /* FLIGHT_CONFIG_H */

@@ -8,6 +8,7 @@ import csv
 import datetime
 import os
 import queue
+import statistics
 import threading
 import time
 
@@ -175,9 +176,16 @@ def parse_baro_motor_line(line):
 
 
 def parse_baro_pm_line(line):
-    """64 Hz 电机诊断 PM 帧：压力样本 + 同拍/最近控制拍四路实际 PWM。"""
+    """PM 压力测量帧，兼容旧 15 字段和新 17 字段。
+
+    旧：
+      PM,tick,seq,p_01pa,ctrl_tick,pwm0..3,hb,h,vz,age_us,drop,flags
+    新：在 flags 后追加 raw_temp,temp_tick。
+    p_01pa 为芯片温补压力（0.1 Pa）；raw_temp 为 LPC2623 原始温度计数，
+    temp_tick 为其板端 tick。flags bit5 表示温度 tick 有效。
+    """
     p = line.strip().split(",")
-    if len(p) != 15 or p[0] != "PM":
+    if p[0] != "PM" or len(p) not in (15, 17):
         return None
     try:
         sample_tick = int(p[1], 16)
@@ -189,6 +197,8 @@ def parse_baro_pm_line(line):
         age_us = int(p[12])
         drop = int(p[13])
         flags = int(p[14])
+        raw_temp = int(p[15]) if len(p) == 17 else None
+        temp_tick = int(p[16], 16) if len(p) == 17 else None
     except ValueError:
         return None
     if not (0 <= sample_tick <= 0xFFFFFFFF
@@ -200,6 +210,8 @@ def parse_baro_pm_line(line):
         return None
     if any(v < 0 or v > 0xFFFF for v in pwm):
         return None
+    if temp_tick is not None and not (0 <= temp_tick <= 0xFFFFFFFF):
+        return None
     # p_01pa 沿用 B6 的 0.1 Pa 计数；界面换算成 Pa 时除以 10。
     return {"kind": "PM", "tick": sample_tick, "seq": seq,
             "pressure_tick": sample_tick, "p_01pa": pressure,
@@ -208,6 +220,8 @@ def parse_baro_pm_line(line):
             "hb_mm": hb, "h_mm": h, "vz_mm_s": vz,
             "pm_age_us": age_us, "pm_drop": drop,
             "est_flags": flags & 0x0F, "pm_armed": 1 if flags & 0x10 else 0,
+            "pm_temp_valid": 1 if flags & 0x20 else 0,
+            "temp_raw": raw_temp, "temp_tick": temp_tick,
             "valid": flags & 0x0F}
 
 
@@ -523,6 +537,15 @@ class HeightEstPlot:
         # 三张图共用板端时间轴：估计高度在上，HB 居中，垂速在下。
         self.l_est_height = self.ax_est.plot(
             [], [], color="#2ca02c", lw=1.1)[0]
+        # 当前测量模式：上图四路实际 PWM 和均值。
+        self.l_pwm4 = [
+            self.ax_est.plot([], [], color=color, lw=0.9)[0]
+            for color in ("#17becf", "#bcbd22", "#e377c2", "#7f7f7f")
+        ]
+        self.ax_est.set_ylim(0, 420)
+        self.ax_est.legend(self.l_pwm4 + [self.l_est_height],
+                           ["PWM0", "PWM1", "PWM2", "PWM3", "均值"],
+                           loc="upper left", fontsize=7, framealpha=0.6)
         # 电机诊断 PM 帧的四路实际 PWM 画在估计高度图的右轴。
         self.ax_pwm = self.ax_est.twinx()
         self.l_pwm = [
@@ -590,15 +613,20 @@ class HeightEstPlot:
         self.mode = mode
         self._set_estimate_row(mode == "baro64")
         if mode == "baro64":
-            self.ax_est.set_ylabel("闭环高度 h (K6, m，向上为正)")
-            self.ax_est.set_title("K6 闭环高度/垂速与 B6 HB")
+            self.ax_est.set_ylabel("PWM（四路实际 + 均值）")
+            self.ax_est.set_title("PWM、气压高度 HB 与相对压力")
+            self.ax_est.set_ylim(0, 420)
+            self.ax_est.legend(self.l_pwm4 + [self.l_est_height],
+                               ["PWM0", "PWM1", "PWM2", "PWM3", "均值"],
+                               loc="upper left", fontsize=7, framealpha=0.6)
             self.ax_top.set_title("")
-            self.ax_top.set_ylabel("气压 HB (B6, m，向上为正)")
-            self.ax_bottom.set_ylabel("闭环垂速 vz (K6, m/s，向上为正)")
+            self.ax_top.set_ylabel("气压高度 HB (m，向上为正)")
+            self.ax_bottom.set_ylabel("相对压力（起始停桨段，Pa）")
             self.ax_bottom.set_xlabel("板端相对时间 (s)")
-            legend = self.ax_top.get_legend()
-            if legend is not None:
-                legend.remove()
+            for ax_obj in (self.ax_top, self.ax_bottom):
+                legend = ax_obj.get_legend()
+                if legend is not None:
+                    legend.remove()
         elif mode == "ab":
             self.ax_top.set_ylabel("相对高度 (m，向上为正)")
             self.ax_bottom.set_ylabel("融合垂速 vz (m/s，向上为正)")
@@ -627,44 +655,114 @@ class HeightEstPlot:
                                loc="lower center", bbox_to_anchor=(0.5, 1.005),
                                ncol=2, frameon=False, fontsize=9)
 
-    def _k6_series(self, key):
-        """取 K6 闭环高度或垂速；只在 mode=1（接管）时画，按序号断线。"""
+    def _pm_records(self):
+        """PM 行按板端相对时间排序，处理混合帧到达顺序。"""
+        return sorted((r for r in self.records if r["kind"] == "PM"),
+                      key=lambda r: r["rel_s"])
+
+    def _pwm_records(self):
+        """优先逐压力样本 PM，其次 B6，最后 K6。"""
+        for kind in ("PM", "B6", "K6"):
+            recs = sorted((r for r in self.records if r["kind"] == kind),
+                          key=lambda r: r["rel_s"])
+            if recs:
+                return recs
+        return []
+
+    def _pwm_series(self, idx=None):
+        """四路实际 PWM 或均值；按序号/时间缺口断线。"""
+        recs = self._pwm_records()
         xs, ys, prev = [], [], None
-        for rec in self.records:
-            if rec["kind"] != "K6":
-                continue
+        for rec in recs:
             x = rec["rel_s"]
             if prev is not None and (rec["seq"] != prev["seq"] + 1
                                      or x - prev["rel_s"] > GAP_S):
                 xs.append(x)
                 ys.append(float("nan"))
-            value = rec.get(key)
-            ys.append(value / 1000.0
-                      if rec.get("k3_mode") == 1 and value is not None
-                      else float("nan"))
+            if idx is None:
+                vals = [rec.get(f"pwm{i}") for i in range(4)]
+                value = (sum(vals) / 4.0
+                         if all(v is not None for v in vals) else None)
+            else:
+                value = rec.get(f"pwm{idx}")
+            ys.append(float(value) if value is not None else float("nan"))
             xs.append(x)
             prev = rec
         return xs, ys
 
-    def _baro64_series(self, kind, key):
-        """取 B6 的高度，按有效标志和序号断线。"""
+    def _hb_series(self):
+        """HB 优先 PM，其次 B6；有效且未过期才画，单位 m。"""
+        recs = self._pm_records()
+        if not recs:
+            recs = sorted((r for r in self.records if r["kind"] == "B6"),
+                          key=lambda r: r["rel_s"])
         xs, ys, prev = [], [], None
-        for rec in self.records:
-            if rec["kind"] != kind:
-                continue
+        for rec in recs:
             x = rec["rel_s"]
             if prev is not None and (rec["seq"] != prev["seq"] + 1
                                      or x - prev["rel_s"] > GAP_S):
                 xs.append(x)
                 ys.append(float("nan"))
-            flags = rec.get("est_flags", 0)
-            value = rec.get(key)
+            flags = rec.get("est_flags") or 0
+            value = rec.get("hb_mm")
             ys.append(value / 1000.0
                       if (flags & 0x06) == 0x02 and value is not None
                       else float("nan"))
             xs.append(x)
             prev = rec
         return xs, ys
+
+    def _rel_pressure_series(self):
+        """温补压力相对起始停桨段的变化，Pa；CSV 仍保留原始 p_01pa。"""
+        recs = self._pm_records()
+        if not recs:
+            recs = sorted((r for r in self.records if r["kind"] == "B6"),
+                          key=lambda r: r["rel_s"])
+        if not recs:
+            return [], []
+        # 起始停桨段：从第一条记录开始，连续 PWM 均值 <=5 的样本。
+        stop = []
+        for rec in recs:
+            vals = [rec.get(f"pwm{i}") for i in range(4)]
+            if (all(v is not None for v in vals)
+                    and sum(vals) / 4.0 <= 5):
+                stop.append(rec)
+            else:
+                break
+        valid_p = [r for r in stop if r.get("p_01pa") is not None]
+        if not valid_p:
+            valid_p = [r for r in recs if r.get("p_01pa") is not None]
+        if not valid_p:
+            return [], []
+        p0 = statistics.median(r["p_01pa"] for r in valid_p)
+        xs, ys, prev = [], [], None
+        for rec in recs:
+            x = rec["rel_s"]
+            if prev is not None and (rec["seq"] != prev["seq"] + 1
+                                     or x - prev["rel_s"] > GAP_S):
+                xs.append(x)
+                ys.append(float("nan"))
+            value = rec.get("p_01pa")
+            ys.append((value - p0) / 10.0
+                      if value is not None else float("nan"))
+            xs.append(x)
+            prev = rec
+        return xs, ys
+
+    def _pm_stats(self):
+        """PM 帧率、序号断点和丢帧数。"""
+        recs = self._pm_records()
+        if len(recs) < 2:
+            return recs[-1] if recs else None, 0.0, 0, 0
+        duration = recs[-1]["rel_s"] - recs[0]["rel_s"]
+        rate = (len(recs) - 1) / duration if duration > 0 else 0.0
+        gaps = lost = 0
+        for a, b in zip(recs, recs[1:]):
+            if b["seq"] != a["seq"] + 1 or b["rel_s"] - a["rel_s"] > GAP_S:
+                gaps += 1
+            if b["seq"] > a["seq"] + 1:
+                lost += b["seq"] - a["seq"] - 1
+        return recs[-1], rate, gaps, lost
 
     def _ab_series(self, key, bit):
         xs, ys, prev = [], [], None
@@ -710,7 +808,7 @@ class HeightEstPlot:
         if not self.records:
             return
         kinds = {r["kind"] for r in self.records}
-        if kinds & {"B6", "K6", "BR", "BE", "BC", "BF"}:
+        if kinds & {"PM", "B6", "K6", "BR", "BE", "BC", "BF"}:
             mode = "baro64"
         elif kinds & {"BH", "BI"}:
             mode = "ab"
@@ -726,30 +824,46 @@ class HeightEstPlot:
             if self.ax_pwm.get_visible():
                 self.ax_pwm.set_visible(False)
         if mode == "baro64":
-            b6 = self.worker.last_b6
-            k6 = self.worker.last_k6
-            self.lines[0].set_data(*self._baro64_series("B6", "hb_mm"))
+            self.ax_pwm.set_visible(False)
+            self.lines[0].set_data(*self._hb_series())
             for line in self.lines[1:]:
                 line.set_data([], [])
-            self.l_est_height.set_data(*self._k6_series("k3_h_mm"))
-            self.l_vz.set_data(*self._k6_series("k3_vz_mm_s"))
-            self.ax_pwm.set_visible(False)
-            fl = b6.get("est_flags", 0) if b6 else 0
-            if k6:
-                msg = (f"B6 ready={int((fl & 3) == 3)} "
-                       f"zero={int(bool(fl & 1))} "
-                       f"valid={int(bool(fl & 2))} "
-                       f"expired={int(bool(fl & 4))}  "
-                       f"K6 mode={k6.get('k3_mode', '?')} "
-                       f"limit=0x{(k6.get('k3_limit_flags') or 0):02X} "
-                       f"target_vz={k6.get('k3_target_vz_up_mm_s', '?')} mm/s")
-            elif b6:
-                msg = (f"B6 ready={int((fl & 3) == 3)} "
-                       f"zero={int(bool(fl & 1))} "
-                       f"valid={int(bool(fl & 2))} "
-                       f"expired={int(bool(fl & 4))}  等待 K6…")
+            for line, idx in zip(self.l_pwm4, range(4)):
+                line.set_data(*self._pwm_series(idx))
+            self.l_est_height.set_data(*self._pwm_series(None))
+            self.l_vz.set_data(*self._rel_pressure_series())
+            pm_last, pm_rate, pm_gaps, pm_lost = self._pm_stats()
+            last = pm_last or self.worker.last_b6
+            if last:
+                p_abs = last.get("p_01pa")
+                p_abs = p_abs / 10.0 if p_abs is not None else None
+                temp_raw = last.get("temp_raw")
+                temp_tick = last.get("temp_tick")
+                ctrl_tick = last.get("pm_ctrl_tick")
+                temp_valid = bool(pm_last and pm_last.get("pm_temp_valid"))
+                if temp_valid and temp_tick is not None and ctrl_tick is not None:
+                    temp_age = ((ctrl_tick - temp_tick) & 0xFFFFFFFF) / 24000000.0
+                else:
+                    temp_age = None
+                fl = last.get("est_flags") or 0
+                parts = []
+                if p_abs is not None:
+                    parts.append(f"绝对压力 {p_abs:.1f} Pa")
+                else:
+                    parts.append("绝对压力 —")
+                if temp_raw is not None:
+                    parts.append(f"温度 {temp_raw} LSB" +
+                                 (f"，{temp_age:.2f}s 前"
+                                  if temp_age is not None else ""))
+                else:
+                    parts.append("温度 —")
+                parts.append(f"HB零点 {'就绪' if fl & 1 else '未就绪'}")
+                parts.append(f"PM {pm_rate:.1f} Hz，断点 {pm_gaps}，丢 {pm_lost}")
+                if not pm_last:
+                    parts.append("PM 缺失")
+                msg = " | ".join(parts)
             else:
-                msg = "等待 B6 / K6…"
+                msg = "等待 PM / B6…"
         elif mode == "ab":
             for line, (key, bit) in zip(
                     self.lines, (("hb_mm", 0x08), ("h_fused_mm", 0x01),

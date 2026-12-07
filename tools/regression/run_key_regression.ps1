@@ -144,6 +144,14 @@ try {
         '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
         '-DFLIGHT_VERTICAL_TEST=1', '-fpack-struct')
 
+    Invoke-Case 'baro_pwm_measure' @(
+        (Join-Path $Here 'test_baro_pwm_measure.c'),
+        (Join-Path $Measurement 'BaroPwmMeasure.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
+        '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
+        '-DC_BARO_PWM_MEASURE=1', '-fpack-struct')
+
     $startupSources = @(
         (Join-Path $Here 'test_flight_startup.c'),
         (Join-Path $Flight 'FlightLoop.c'),

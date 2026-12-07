@@ -56,6 +56,15 @@ Clean + Build。
   气压诊断的路径与 Git 恢复方法。
 - `firmware_baseline/` 保持出厂原始镜像，不随日常构建覆盖。
 
+## 测量固件（仅 feat/baro-pwm-measurement）
+
+| 用途 | 镜像 | 说明 |
+|---|---|---|
+| 桨风压力测量 | [Robin_24G_Car_Flash.bin](versions/baro_pwm_measurement/Robin_24G_Car_Flash.bin) | [BARO_PWM_MEASUREMENT.md](versions/baro_pwm_measurement/BARO_PWM_MEASUREMENT.md) |
+
+测量固件用 `-DC_BARO_PWM_MEASURE=1` 构建，每个有效压力样本追加 PM 帧；
+main 上的 `flight_baseline` 仍为测量关闭的正式基线。
+
 ## 校验
 
 ```powershell
