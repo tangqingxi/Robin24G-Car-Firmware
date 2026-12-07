@@ -9,6 +9,7 @@
 | 回退 | K3 锁存油门 P–PI | [Robin_24G_Car_baro64_k3_cascade_pi.bin](versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin) | [BARO64_K3_CASCADE_PI.md](versions/cascade_pi/BARO64_K3_CASCADE_PI.md) |
 | 诊断 | 64 Hz 纯气压高度/垂速验证 | [Robin_24G_Car_baro64_est_diag.bin](versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin) | [BARO64_EST_DIAG.md](versions/baro64_est_diag/BARO64_EST_DIAG.md) |
 | 电机诊断 | 64 Hz 气压计电机诊断（PM/MK） | [Robin_24G_Car_baro64_motor_diag.bin](versions/baro64_motor_diag/Robin_24G_Car_baro64_motor_diag.bin) | [BARO64_MOTOR_DIAG.md](versions/baro64_motor_diag/BARO64_MOTOR_DIAG.md) |
+| 低通诊断 | 64 Hz 气压低通 BHL（5/10/20 Hz，cm） | [Robin_24G_Car_baro64_bhl_diag.bin](versions/baro64_bhl_diag/Robin_24G_Car_baro64_bhl_diag.bin) | [BARO64_BHL_DIAG.md](versions/baro64_bhl_diag/BARO64_BHL_DIAG.md) |
 
 关键 BIN 的关键信息：
 
@@ -18,6 +19,7 @@ hover166      33572 字节  SHA256 F1B0EB6E8E4628E9803B3A9D548AFE64DAF2E07C3F2D8
 cascade_pi    33220 字节  SHA256 7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2  0x4000
 baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207  0x4000
 motor_diag    34388 字节  SHA256 570FC0E71843F383BB34887E6DFA751F302FC0BE034167F9C6579DE03A519252  0x4000
+bhl_diag      31860 字节  SHA256 21ACD680AFDC9BBCEE010367D7E8DFA4D3CD1B730483747CD14302B2FEDD5F2E  0x4000
 ```
 
 版本包内均含同次构建的 BIN、ELF、map 和说明。校验命令见文末。
@@ -31,6 +33,8 @@ motor_diag    34388 字节  SHA256 570FC0E71843F383BB34887E6DFA751F302FC0BE03416
 | 正常飞控入口（200 Hz、RcInput、混控、FlightSafety） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightLoop.c` |
 | K3 定高/杆量控垂速（纯 P/P–PI 回退） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/control/K3Hold.c` |
 | 64 Hz 纯气压估计和 B6 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/diagnostics/Baro64Est.c` |
+| BHL 低通诊断模块 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/diagnostics/BaroBhlDiag.c` |
+| BHL 五子图界面/CSV | `python tools/baro_bhl_monitor.py --port COM14 --csv data/logs/baro_bhl.csv` |
 | COM14 实时界面入口 | `tools/uart_sensor_monitor.py --baro-comp --port COM14` |
 | TC32 构建脚本 | `tools/build_tc32_flight.py` |
 | 完整关键回归入口 | `tools/regression/run_key_regression.ps1` |
@@ -53,6 +57,7 @@ versions/hover166/       新版 K3 中位定高（不限幅）/杆量控垂速�
 versions/cascade_pi/     锁存油门 P–PI 回退：BIN/ELF/map/BARO64_K3_CASCADE_PI.md
 versions/baro64_est_diag/ 64 Hz 纯气压诊断：BIN/ELF/map/BARO64_EST_DIAG.md
 versions/baro64_motor_diag/ 64 Hz 气压计电机诊断：BIN/ELF/map/BARO64_MOTOR_DIAG.md
+versions/baro64_bhl_diag/ 64 Hz 气压低通 BHL：BIN/ELF/map/BARO64_BHL_DIAG.md
 ```
 
 ## 实验记录

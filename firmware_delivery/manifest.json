@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "generated_at": "2026-12-06",
-  "source_commit_latest": "2e3f0baef85efa64ac231f00f1fd77c561a9531f",
+  "source_commit_latest": "00faa8c57ac076a6c7ae4550613172c15fef5c95",
   "current": {
     "flight_baseline": {
       "role": "当前实飞基线（唯一日常）",
@@ -207,6 +207,52 @@
       "host_regression": "通过：baro_motor_diag（PM 字段/0.1 Pa/PWM 对齐/重试/丢帧/MK）、baro64_est、baro64_q16、baro64_b6_overflow、k3 系列、baro64_ui、baro motor diag monitor、replay k3 motor、完整 run_key_regression.ps1。",
       "tc32_build": "通过；从 048e769 独立重建 BIN/ELF 逐字节一致；map 因构建目录绝对路径不同而 SHA 不同。",
       "board_test": "待测；第一轮拆桨，固定机身；按 BENCH 做停桨、分档转速、停桨恢复和可选无桨对照。"
+    },
+    "baro64_bhl_diag": {
+      "role": "64 Hz 气压低通 BHL 诊断（5/10/20 Hz，cm）",
+      "file": "versions/baro64_bhl_diag/Robin_24G_Car_baro64_bhl_diag.bin",
+      "bytes": 31860,
+      "sha256": "21ACD680AFDC9BBCEE010367D7E8DFA4D3CD1B730483747CD14302B2FEDD5F2E",
+      "elf": "versions/baro64_bhl_diag/Robin_24G_Car_baro64_bhl_diag.elf",
+      "elf_bytes": 159361,
+      "elf_sha256": "AB472168520814536E68D50E73C51BB77110F6DD0EB46AEEEFA9EF562B57DBC8",
+      "map": "versions/baro64_bhl_diag/Robin_24G_Car_baro64_bhl_diag.map",
+      "map_bytes": 292537,
+      "map_sha256": "74FC178900C950102CAC1E66269522058FBF62A24A3EBB4774D01DE44C1AF917",
+      "doc": "versions/baro64_bhl_diag/BARO64_BHL_DIAG.md",
+      "monitor": "tools/baro_bhl_monitor.py",
+      "flash_address": "0x4000",
+      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1",
+      "source_commit": "00faa8c57ac076a6c7ae4550613172c15fef5c95",
+      "source_note": "从 00faa8c 构建；复用 Baro64Est 零点/未滤波 HB，每个新样本更新 5/10/20 Hz 三路并联一阶低通。数字 -3 dB Q16 alpha 25036/39182/51118；BHL 帧高度 cm，压力 0.1 Pa；非阻塞 UART，测试最坏帧 72 B。独立重建 BIN/ELF 一致。",
+      "key_params": {
+        "sample_hz": 64,
+        "osr": 8,
+        "temp_hz": 1,
+        "temp_osr": 1,
+        "fc_hz": [
+          5,
+          10,
+          20
+        ],
+        "alpha_q16": [
+          25036,
+          39182,
+          51118
+        ],
+        "unit": "cm",
+        "uart_len": 128,
+        "worst_frame_tested": 72,
+        "worst_frame_bound": 82,
+        "baud": 115200,
+        "bhl_hz": 64,
+        "b6_hz": 10
+      },
+      "frame_example": "BHL,3,00003000,1013250,85,39,55,68,1,0",
+      "collect_command": "python tools/baro_bhl_monitor.py --port COM14 --csv data/logs/baro_bhl_20261207.csv",
+      "host_regression": "通过：baro64_bhl（cm 帧/单位/valid/tx_drop、阶跃 h5<h10<h20、5 Hz 0.7070/-3.01 dB、10 Hz 0.7070/-3.01 dB、20 Hz 0.6950/-3.16 dB、最坏帧 72 B）；baro bhl monitor（五子图/CSV/gap）；完整 run_key_regression.ps1。",
+      "tc32_build": "通过；从 00faa8c 独立重建 BIN/ELF 逐字节一致，map 因路径 SHA 不同。",
+      "board_test": "待测；烧录 0x4000、COM14 打开五子图，确认零点前后 valid、四路同向、5/10/20 依次更快、tx_drop/seq。"
     }
   },
   "history": [

@@ -114,6 +114,30 @@ versions/baro64_motor_diag/BARO64_MOTOR_DIAG_BENCH.md
 | 板测 | 待测；第一轮拆桨，固定机身，按 [台架说明](versions/baro64_motor_diag/BARO64_MOTOR_DIAG_BENCH.md) 做停桨/分档/恢复和可选无桨对照 |
 | 离线回放 | `python tools/replay_k3_motor.py --csv <CSV>`；固定 176/500 ms/P=4，old 旧 ±40 与 new 去限幅对比，台架 PWM 与请求 PWM 分列 |
 
+## 诊断：64 Hz 气压低通（BHL，cm）
+
+```text
+versions/baro64_bhl_diag/Robin_24G_Car_baro64_bhl_diag.bin
+versions/baro64_bhl_diag/Robin_24G_Car_baro64_bhl_diag.elf
+versions/baro64_bhl_diag/Robin_24G_Car_baro64_bhl_diag.map
+versions/baro64_bhl_diag/BARO64_BHL_DIAG.md
+```
+
+| 项目 | 值 |
+|---|---|
+| 源码 | `00faa8c` |
+| 构建开关 | `-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1` |
+| 字节数 | BIN 31860 / ELF 159361 / map 292537 |
+| SHA256 | BIN `21ACD680AFDC9BBCEE010367D7E8DFA4D3CD1B730483747CD14302B2FEDD5F2E` |
+| 烧录地址 | `0x4000`（结束 `0xBC74`，应用区剩余 13196 字节） |
+| 关键参数 | 压力 64 Hz/OSR8，温度 1 Hz/OSR1；复用 Baro64Est 零点/未滤波 HB；5/10/20 Hz 三路并联一阶低通，数字 −3 dB Q16 alpha 25036/39182/51118；BHL 高度 cm（内部 Q16 米），压力 0.1 Pa；UART 128 字节，测试最坏帧 72 字节；BHL 64 Hz + B6 10 Hz |
+| 主机回归 | 通过：`baro64_bhl`（cm 帧/单位/valid/tx_drop、阶跃 h5=39<h10=55<h20=68 cm、5 Hz 0.7070/−3.01 dB、10 Hz 0.7070/−3.01 dB、20 Hz 0.6950/−3.16 dB、最坏帧 72 B）、`test_baro_bhl_monitor.py`（五子图/CSV/gap）、完整 `run_key_regression.ps1` |
+| TC32 构建 | 通过；从 `00faa8c` 独立重建 BIN/ELF 逐字节一致，map 因路径 SHA 不同 |
+| RAM | `.bss` 2090 字节（0x841470–0x841C9A）；链接上限 0x841DA8，余量 270 字节 |
+| 采集命令 | `python tools/baro_bhl_monitor.py --port COM14 --csv data/logs/baro_bhl.csv` |
+| 示例帧 | `BHL,3,00003000,1013250,85,39,55,68,1,0` |
+| 板测 | 待测；烧录 0x4000、COM14 打开五子图，确认零点前后 valid、四路同向、5/10/20 依次更快、tx_drop/seq |
+
 ## 辅助固件
 
 | 用途 | 文件 | 适用设备 | 烧录地址 | 字节 | SHA256 |
