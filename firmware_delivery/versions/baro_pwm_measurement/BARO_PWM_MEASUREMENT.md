@@ -2,7 +2,7 @@
 
 分支：`feat/baro-pwm-measurement`
 基线：`f6b75bf`（机载飞控基线）
-测量提交：d15cfaa7144550d5793f8258ad1cdb1a624c77db
+测量提交：3c44a1156a349cf7f07922ecd98fc72eaf9249b0
 
 本固件只做固定高度、带桨、多 PWM 档位的压力/PWM/温度数据采集。补偿表
 拟合、补偿启用和补偿效果验证留到拿到新数据之后。
@@ -92,7 +92,9 @@ HB 零点就绪、PM 帧率和序号断点。K6 的估计高度/垂速和模式�
 - 相对压力基准：起始停桨段首次离开时锁存；升档后显示 16.5 Pa；真实绘图
   缓存裁剪、窗口平移和再次回零都不改写基准；新一轮重新建立基准；缺少
   起始停桨数据时提示“基准缺失”。
-- 完整 `toolsegressionun_key_regression.ps1` 通过；默认关闭构建无 PM
+- 完整 `tools
+egression
+un_key_regression.ps1` 通过；默认关闭构建无 PM
   发送符号，测量构建包含 `BaroPwmMeasure_*`。
 
 ## 烧录后短采检查
