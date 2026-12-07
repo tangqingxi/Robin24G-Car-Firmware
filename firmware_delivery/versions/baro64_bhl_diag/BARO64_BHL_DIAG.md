@@ -56,6 +56,34 @@ alpha = 1 - b
 20 Hz 已接近 64 Hz 奈奎斯特，必须用上面的数字域系数，不能直接套
 低频模拟近似。逐样本只用 Q16 整数增量和余数，没有软浮点。
 
+## 调参入口与 IDE
+
+三路 Q16 系数在 `FlightTuning.h` 的“64 Hz BHL 气压低通诊断”区：
+
+```c
+C_BARO64_BHL_ALPHA5_Q16   25036
+C_BARO64_BHL_ALPHA10_Q16  39182
+C_BARO64_BHL_ALPHA20_Q16  51118
+```
+
+改截止频率后按上面的数字 −3 dB 公式重算 Q16；`FlightTuning.h` 注释里有
+可直接运行的换算命令。5/10/20 是通道名；如果改变名义截止频率，UI 标签、
+BHL 字段名/CSV 和测试期望也要同步。
+
+IDE 工程 `TC_PLATFORM_SDK_122X` 的 `Robin_24G_Car_Flash` 配置已切到
+BHL 构建宏。打开工程后 Clean + Build，生成：
+
+```text
+telink_b85m_platform_src1015\project\tlsr_tc32\tc122x\Robin_24G_Car_Flash\Robin_24G_Car_Flash.bin
+```
+
+当前正式 IDE BIN：31860 字节，SHA256
+`102B15072C938AF5C1F47D8B2CB4439C4AC5D4B081E42B0ACD0B1222B65326A2`。
+`makefile.targets` 已把 `FlightTuning.h` 作为所有对象的依赖；改上面任一
+Q16 系数后点 Build 会重编全部 85 个文件。验收时把 5 Hz 系数临时改为
+26000，增量 Build 后 `BaroBhlDiag.o` 出现 `0x00006590`；恢复 25036 后
+回到 `0x000061CC`，IDE BIN 回到上述 SHA。
+
 ## BHL 帧
 
 ```text
@@ -132,7 +160,7 @@ mm 字段。仓库没有 `URAT.py`，本功能落在新建的
 BIN：31860 字节
 SHA256：21ACD680AFDC9BBCEE010367D7E8DFA4D3CD1B730483747CD14302B2FEDD5F2E
 ELF：159361 字节
-map：292537 字节（与 BIN/ELF 同次构建）
+map：300973 字节（与 BIN/ELF 同次构建）
 烧录地址：0x4000
 结束地址：0x4000 + 31860 = 0xBC74
 应用区上限 0xF000，剩余 13196 字节
@@ -144,8 +172,9 @@ text 31368 / data 408 / bss 2090
 实际链接余量：0x10E = 270 字节
 ```
 
-从源码提交 `00faa8c` 独立重建 BIN/ELF 与交付件逐字节一致；map 因
-构建目录绝对路径不同会有 SHA 差异。
+从源码提交 `6fa1c2a` 独立重建 BIN/ELF 与交付件逐字节一致；map 因
+构建目录绝对路径不同会有 SHA 差异。默认系数下 BIN/ELF 与上一版相同，
+map 为本版同次构建；IDE 用同一源码生成 `Robin_24G_Car_Flash.bin`。
 
 ## 板测
 

@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "generated_at": "2026-12-06",
-  "source_commit_latest": "00faa8c57ac076a6c7ae4550613172c15fef5c95",
+  "source_commit_latest": "6fa1c2a8574ee0330d326ea5b695bdb7ee994f08",
   "current": {
     "flight_baseline": {
       "role": "当前实飞基线（唯一日常）",
@@ -217,14 +217,14 @@
       "elf_bytes": 159361,
       "elf_sha256": "AB472168520814536E68D50E73C51BB77110F6DD0EB46AEEEFA9EF562B57DBC8",
       "map": "versions/baro64_bhl_diag/Robin_24G_Car_baro64_bhl_diag.map",
-      "map_bytes": 292537,
-      "map_sha256": "74FC178900C950102CAC1E66269522058FBF62A24A3EBB4774D01DE44C1AF917",
+      "map_bytes": 300973,
+      "map_sha256": "CC891903E5D03C359DF73027A9169316883E4A2479E768FA1DEEEAA736A0D2F9",
       "doc": "versions/baro64_bhl_diag/BARO64_BHL_DIAG.md",
       "monitor": "tools/baro_bhl_monitor.py",
       "flash_address": "0x4000",
       "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1",
-      "source_commit": "00faa8c57ac076a6c7ae4550613172c15fef5c95",
-      "source_note": "从 00faa8c 构建；复用 Baro64Est 零点/未滤波 HB，每个新样本更新 5/10/20 Hz 三路并联一阶低通。数字 -3 dB Q16 alpha 25036/39182/51118；BHL 帧高度 cm，压力 0.1 Pa；非阻塞 UART，测试最坏帧 72 B。独立重建 BIN/ELF 一致。",
+      "source_commit": "6fa1c2a8574ee0330d326ea5b695bdb7ee994f08",
+      "source_note": "从 6fa1c2a 构建；复用 Baro64Est 零点/未滤波 HB，5/10/20 Hz 三路并联一阶低通。Q16 alpha 已移到 FlightTuning.h 的“64 Hz BHL 气压低通诊断”区：C_BARO64_BHL_ALPHA5/10/20_Q16 = 25036/39182/51118，按数字 -3 dB 计算。IDE Robin_24G_Car_Flash 已切到 BHL 宏；改 FlightTuning 后 Build 重编全部 85 文件。默认系数下 BIN/ELF 与上一版相同，map 为本版同次构建。",
       "key_params": {
         "sample_hz": 64,
         "osr": 8,
@@ -246,13 +246,23 @@
         "worst_frame_bound": 82,
         "baud": 115200,
         "bhl_hz": 64,
-        "b6_hz": 10
+        "b6_hz": 10,
+        "tuning_header": "telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightTuning.h",
+        "tuning_macros": [
+          "C_BARO64_BHL_ALPHA5_Q16",
+          "C_BARO64_BHL_ALPHA10_Q16",
+          "C_BARO64_BHL_ALPHA20_Q16"
+        ],
+        "ide_config": "TC_PLATFORM_SDK_122X / Robin_24G_Car_Flash",
+        "ide_bin": "telink_b85m_platform_src1015/project/tlsr_tc32/tc122x/Robin_24G_Car_Flash/Robin_24G_Car_Flash.bin",
+        "ide_bin_bytes": 31860,
+        "ide_bin_sha256": "102B15072C938AF5C1F47D8B2CB4439C4AC5D4B081E42B0ACD0B1222B65326A2"
       },
       "frame_example": "BHL,3,00003000,1013250,85,39,55,68,1,0",
       "collect_command": "python tools/baro_bhl_monitor.py --port COM14 --csv data/logs/baro_bhl_20261207.csv",
-      "host_regression": "通过：baro64_bhl（cm 帧/单位/valid/tx_drop、阶跃 h5<h10<h20、5 Hz 0.7070/-3.01 dB、10 Hz 0.7070/-3.01 dB、20 Hz 0.6950/-3.16 dB、最坏帧 72 B）；baro bhl monitor（五子图/CSV/gap）；完整 run_key_regression.ps1。",
-      "tc32_build": "通过；从 00faa8c 独立重建 BIN/ELF 逐字节一致，map 因路径 SHA 不同。",
-      "board_test": "待测；烧录 0x4000、COM14 打开五子图，确认零点前后 valid、四路同向、5/10/20 依次更快、tx_drop/seq。"
+      "host_regression": "通过：baro64_bhl（cm 帧/单位/valid/tx_drop、阶跃 h5=39<h10=55<h20=68 cm、5/10/20 Hz 正弦 -3.01/-3.01/-3.16 dB、最坏帧 72 B）、baro bhl monitor（五子图/CSV/gap）、完整 run_key_regression.ps1。IDE 增量验收：临时 5 Hz 25036→26000 重编 85 文件，对象 0x6590；恢复 25036 后 0x61CC。",
+      "tc32_build": "通过；从 6fa1c2a 独立重建 BIN/ELF 与交付件逐字节一致，map 因路径不同；IDE Robin_24G_Car_Flash Clean+Build 85 文件通过，IDE BIN 31860/102B...",
+      "board_test": "待测；烧录 0x4000，COM14 五子图确认零点前后 valid、三路对齐、5/10/20 依次更快、tx_drop/seq；改 FlightTuning Q16 后 IDE Build 即可重新生成。"
     }
   },
   "history": [

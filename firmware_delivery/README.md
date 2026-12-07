@@ -20,6 +20,7 @@ cascade_pi    33220 字节  SHA256 7AB64926B362B6398C565C82B9033D8B1B97445DD236E
 baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207  0x4000
 motor_diag    34388 字节  SHA256 570FC0E71843F383BB34887E6DFA751F302FC0BE034167F9C6579DE03A519252  0x4000
 bhl_diag      31860 字节  SHA256 21ACD680AFDC9BBCEE010367D7E8DFA4D3CD1B730483747CD14302B2FEDD5F2E  0x4000
+bhl_ide       31860 字节  SHA256 102B15072C938AF5C1F47D8B2CB4439C4AC5D4B081E42B0ACD0B1222B65326A2  0x4000
 ```
 
 版本包内均含同次构建的 BIN、ELF、map 和说明。校验命令见文末。
@@ -33,8 +34,10 @@ bhl_diag      31860 字节  SHA256 21ACD680AFDC9BBCEE010367D7E8DFA4D3CD1B7304837
 | 正常飞控入口（200 Hz、RcInput、混控、FlightSafety） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightLoop.c` |
 | K3 定高/杆量控垂速（纯 P/P–PI 回退） | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/control/K3Hold.c` |
 | 64 Hz 纯气压估计和 B6 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/diagnostics/Baro64Est.c` |
+| BHL 低通系数 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightTuning.h` 的“64 Hz BHL 气压低通诊断”区（`C_BARO64_BHL_ALPHA5/10/20_Q16`） |
 | BHL 低通诊断模块 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/diagnostics/BaroBhlDiag.c` |
 | BHL 五子图界面/CSV | `python tools/baro_bhl_monitor.py --port COM14 --csv data/logs/baro_bhl.csv` |
+| IDE BHL 构建 | `TC_PLATFORM_SDK_122X` / `Robin_24G_Car_Flash`，Clean+Build 生成 `Robin_24G_Car_Flash/Robin_24G_Car_Flash.bin` |
 | COM14 实时界面入口 | `tools/uart_sensor_monitor.py --baro-comp --port COM14` |
 | TC32 构建脚本 | `tools/build_tc32_flight.py` |
 | 完整关键回归入口 | `tools/regression/run_key_regression.ps1` |
@@ -57,7 +60,7 @@ versions/hover166/       新版 K3 中位定高（不限幅）/杆量控垂速�
 versions/cascade_pi/     锁存油门 P–PI 回退：BIN/ELF/map/BARO64_K3_CASCADE_PI.md
 versions/baro64_est_diag/ 64 Hz 纯气压诊断：BIN/ELF/map/BARO64_EST_DIAG.md
 versions/baro64_motor_diag/ 64 Hz 气压计电机诊断：BIN/ELF/map/BARO64_MOTOR_DIAG.md
-versions/baro64_bhl_diag/ 64 Hz 气压低通 BHL：BIN/ELF/map/BARO64_BHL_DIAG.md
+versions/baro64_bhl_diag/ 64 Hz 气压低通 BHL：系数在 FlightTuning.h；IDE 已切 BHL；BIN/ELF/map/BARO64_BHL_DIAG.md
 ```
 
 ## 实验记录

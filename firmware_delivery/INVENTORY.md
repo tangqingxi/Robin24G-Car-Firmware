@@ -125,18 +125,18 @@ versions/baro64_bhl_diag/BARO64_BHL_DIAG.md
 
 | 项目 | 值 |
 |---|---|
-| 源码 | `00faa8c` |
+| 源码 | `6fa1c2a`（BHL 系数移入 FlightTuning + IDE 切 BHL） |
 | 构建开关 | `-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1` |
-| 字节数 | BIN 31860 / ELF 159361 / map 292537 |
+| 字节数 | BIN 31860 / ELF 159361 / map 300973 |
 | SHA256 | BIN `21ACD680AFDC9BBCEE010367D7E8DFA4D3CD1B730483747CD14302B2FEDD5F2E` |
 | 烧录地址 | `0x4000`（结束 `0xBC74`，应用区剩余 13196 字节） |
-| 关键参数 | 压力 64 Hz/OSR8，温度 1 Hz/OSR1；复用 Baro64Est 零点/未滤波 HB；5/10/20 Hz 三路并联一阶低通，数字 −3 dB Q16 alpha 25036/39182/51118；BHL 高度 cm（内部 Q16 米），压力 0.1 Pa；UART 128 字节，测试最坏帧 72 字节；BHL 64 Hz + B6 10 Hz |
-| 主机回归 | 通过：`baro64_bhl`（cm 帧/单位/valid/tx_drop、阶跃 h5=39<h10=55<h20=68 cm、5 Hz 0.7070/−3.01 dB、10 Hz 0.7070/−3.01 dB、20 Hz 0.6950/−3.16 dB、最坏帧 72 B）、`test_baro_bhl_monitor.py`（五子图/CSV/gap）、完整 `run_key_regression.ps1` |
-| TC32 构建 | 通过；从 `00faa8c` 独立重建 BIN/ELF 逐字节一致，map 因路径 SHA 不同 |
+| 关键参数 | 压力 64 Hz/OSR8，温度 1 Hz/OSR1；复用 Baro64Est 零点/未滤波 HB；5/10/20 Hz 三路并联一阶低通，数字 −3 dB Q16 alpha 25036/39182/51118；系数入口 `FlightTuning.h` 的 `C_BARO64_BHL_ALPHA5/10/20_Q16`；BHL 高度 cm（内部 Q16 米），压力 0.1 Pa；UART 128 字节，测试最坏帧 72 字节；BHL 64 Hz + B6 10 Hz；IDE `Robin_24G_Car_Flash` 已切 BHL，当前 IDE BIN 31860 字节 SHA `102B15072C938AF5C1F47D8B2CB4439C4AC5D4B081E42B0ACD0B1222B65326A2` |
+| 主机回归 | 通过：`baro64_bhl`（cm 帧/单位/valid/tx_drop、阶跃 h5=39<h10=55<h20=68 cm、5 Hz 0.7070/−3.01 dB、10 Hz 0.7070/−3.01 dB、20 Hz 0.6950/−3.16 dB、最坏帧 72 B）、`test_baro_bhl_monitor.py`（五子图/CSV/gap）、完整 `run_key_regression.ps1`；IDE 临时 5 Hz 25036→26000 重编 85 文件、对象 0x6590，恢复 25036 后 0x61CC |
+| TC32 / IDE 构建 | 通过；从 `6fa1c2a` 独立重建 BIN/ELF 与交付件逐字节一致，map 因路径；IDE `Robin_24G_Car_Flash` Clean+Build 85 文件通过，IDE BIN 31860 字节 SHA `102B15072C938AF5C1F47D8B2CB4439C4AC5D4B081E42B0ACD0B1222B65326A2` |
 | RAM | `.bss` 2090 字节（0x841470–0x841C9A）；链接上限 0x841DA8，余量 270 字节 |
 | 采集命令 | `python tools/baro_bhl_monitor.py --port COM14 --csv data/logs/baro_bhl.csv` |
 | 示例帧 | `BHL,3,00003000,1013250,85,39,55,68,1,0` |
-| 板测 | 待测；烧录 0x4000、COM14 打开五子图，确认零点前后 valid、四路同向、5/10/20 依次更快、tx_drop/seq |
+| 板测 | 待测；烧录 0x4000、COM14 打开五子图，确认零点前后 valid、四路同向、5/10/20 依次更快、tx_drop/seq；改 FlightTuning 的 Q16 系数后 IDE Build 重新生成 |
 
 ## 辅助固件
 
