@@ -202,6 +202,20 @@ try {
         '-DC_BARO64_MOTOR_DIAG=1', '-DC_BARO_SAMPLE_HZ=64',
         '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
 
+    $fcFlags = @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_BARO64_K3_CAND=1', '-DC_FLIGHT_CONTROL_EN=1',
+        '-DC_FLIGHT_BARO_EN=1', '-DC_BARO_SAMPLE_HZ=64',
+        '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
+    $fcSources = @(
+        (Join-Path $Here 'test_baro64_fc.c'),
+        (Join-Path $Diagnostics 'Baro64Est.c')
+    )
+    Invoke-Case 'baro64_fc_default' $fcSources $fcFlags
+    Invoke-Case 'baro64_fc_height' $fcSources ($fcFlags + @(
+        '-DTEST_FC_HEIGHT_FAST', '-DC_BARO64_K3_HEIGHT_FC_HZ=0.1061033f'))
+    Invoke-Case 'baro64_fc_vz' $fcSources ($fcFlags + @(
+        '-DTEST_FC_VZ_FAST', '-DC_BARO64_VZ_FC_HZ=0.1591549f'))
+
     Invoke-Case 'baro_rate_4hz' @(
         (Join-Path $Here 'test_baro_rate.c'),
         (Join-Path $Measurement 'BaroMeasure.c')

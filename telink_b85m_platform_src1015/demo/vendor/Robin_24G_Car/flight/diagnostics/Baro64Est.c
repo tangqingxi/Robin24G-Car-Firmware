@@ -16,13 +16,21 @@ extern unsigned int clock_time(void);
 #define B64_TELEM_TICKS \
 	((u32)C_BARO64_TELEM_MS * FLIGHT_TICKS_PER_MS)
 
-/* 两个 K3 候选和电机诊断使用 3000 ms 高度低通，与实飞 K3 一致；
- * 纯 64 Hz 诊断镜像继续使用 500 ms。垂速低通两组都是 2000 ms。 */
+/* 截止频率 → 整数毫秒：τ=1000/(2πf_c)，+0.5 四舍五入。
+ * 该表达式只用于静态常量初始化，TC32 在编译期折叠成整数；逐样本路径
+ * 只读整数 tau/alpha，不产生软浮点。 */
+#define B64_TAU_MS(fc_hz) \
+	((s32)(1000.0f / (6.283185307179586f * (fc_hz)) + 0.5f))
+
 #if C_BARO64_K3_ANY || C_BARO64_MOTOR_DIAG
-#define B64_HEIGHT_TAU_MS C_BARO64_K3_HEIGHT_TAU_MS
+/* K3/电机诊断高度用 Hz 参数；纯诊断高度仍用固定 500 ms。 */
+static const s32 s_height_tau_ms =
+	B64_TAU_MS(C_BARO64_K3_HEIGHT_FC_HZ);
 #else
-#define B64_HEIGHT_TAU_MS C_BARO64_HEIGHT_TAU_MS
+static const s32 s_height_tau_ms = C_BARO64_HEIGHT_TAU_MS;
 #endif
+/* 垂速两版共用同一截止频率参数。 */
+static const s32 s_vz_tau_ms = B64_TAU_MS(C_BARO64_VZ_FC_HZ);
 
 /* Q16 定点：高度 1 LSB = 1/65536 m ≈ 0.0153 mm；垂速 1 LSB ≈ 0.0153 mm/s。
  * 0.1 Pa 对应 8.5 mm，即 Q16 下 557.056；拆成整数和小数两部分，避免
@@ -349,7 +357,7 @@ void Baro64Est_OnSample(u32 now, const BaroMeasureSample *sample)
 
 	// 高度一阶低通，alpha = dt / (tau + dt)，Q16；余数保留。
 	alpha_h = (s32)((dt_ms * 65536u)
-					/ (dt_ms + B64_HEIGHT_TAU_MS));
+					/ (dt_ms + s_height_tau_ms));
 	dh = hb_q16 - s_h_q16;
 	s_h_q16 += q16_step(dh, alpha_h, &s_h_rem);
 
@@ -357,7 +365,7 @@ void Baro64Est_OnSample(u32 now, const BaroMeasureSample *sample)
 	// 用拆分除法避免高度差乘 1000 时溢出。
 	vz_raw = q16_diff_to_vz(s_h_q16 - s_prev_h_q16, dt_ms);
 	alpha_v = (s32)((dt_ms * 65536u)
-					/ (dt_ms + C_BARO64_VZ_TAU_MS));
+					/ (dt_ms + s_vz_tau_ms));
 	s_vz_q16 += q16_step(vz_raw - s_vz_q16, alpha_v, &s_vz_rem);
 	s_prev_h_q16 = s_h_q16;
 

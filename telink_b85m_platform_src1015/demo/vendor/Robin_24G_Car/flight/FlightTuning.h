@@ -108,11 +108,10 @@
 /* 64 Hz 纯气压高度/垂速验证参数。高度、垂速均为向上为正，单位 mm、mm/s。
  * 零点仍按开机静置约 8 s 建立，不随采样率缩短。 */
 #define C_BARO64_ZERO_MS                8000
-/* 纯气压验证版保持原 500 ms 高度低通，回归继续按原参数检查。 */
+/* 纯气压验证版保持原 500 ms 高度低通，回归继续按原参数检查。
+ * K3/电机诊断高度改由下方 K3 区域的 C_BARO64_K3_HEIGHT_FC_HZ 换算；
+ * 垂速两版共用 C_BARO64_VZ_FC_HZ（默认 0.07957747 Hz → 2000 ms）。 */
 #define C_BARO64_HEIGHT_TAU_MS          500
-/* K3 候选的高度低通在下方 K3 段单独配置；垂速两版共用 2000 ms，
- * 避免改动候选时影响已交付的纯诊断镜像。 */
-#define C_BARO64_VZ_TAU_MS              2000
 #define C_BARO64_TELEM_MS               100
 #define C_BARO64_MIN_ZERO_SAMPLES       32u
 /* 飞控温补温度源：0=最新有效温度，1=最近 3 次有效温度平均。 */
@@ -296,12 +295,12 @@
 /* ------------------------------------------------------------------------- */
 
 /* 两个候选共用：
- *   高度滤波 τ = C_BARO64_K3_HEIGHT_TAU_MS = 3000 ms（本段下方）
- *   垂速滤波 τ = C_BARO64_VZ_TAU_MS = 2000 ms（上方 64 Hz 估计段）
+ *   高度/垂速截止频率见“K3 定高与杆量控垂速”区域的
+ *   C_BARO64_K3_HEIGHT_FC_HZ / C_BARO64_VZ_FC_HZ，默认换算
+ *   3000 ms / 2000 ms；纯诊断版高度仍为 C_BARO64_HEIGHT_TAU_MS=500 ms。
  *   修正限幅 40 个推力单位（约 18 PWM），每控制拍最多变化 1 个单位。
  *   第二次按键或气压失效后每拍走 4 个单位平滑交回手动，内部油门限幅 ±1000。
  * 单位约定：估计器高度 m、垂速 m/s 向上为正；推力修正和油门为 0.46 PWM/单位。 */
-#define C_BARO64_K3_HEIGHT_TAU_MS       3000    /* K3 高度低通，ms */
 #define C_K3_HOLD_TRIM_LIMIT            40
 #define C_K3_HOLD_TRIM_STEP             1
 #define C_K3_HOLD_RETURN_STEP           4
@@ -359,10 +358,20 @@
 /* Q16 加速度换 PWM 的分母，约 2×9.81×65536；共用。 */
 #define C_K3_HOLD_PWM_SCALE             1285816
 
-/* 气压估计沿用本文件上方已有的唯一定义，不在本区重复：
- *   高度低通 C_BARO64_K3_HEIGHT_TAU_MS = 3000 ms（K3 估计段）；
- *   垂速低通 C_BARO64_VZ_TAU_MS = 2000 ms。
+/* 气压估计截止频率（可直接填小数 Hz）：
+ *   高度 C_BARO64_K3_HEIGHT_FC_HZ，默认 0.05305165 Hz；按
+ *     τ=1/(2πf_c) 编译期换算为 3000 ms，只用于 K3/电机诊断高度。
+ *   垂速 C_BARO64_VZ_FC_HZ，默认 0.07957747 Hz；换算 2000 ms，两版共用。
+ *   纯 64 Hz 诊断高度仍用 C_BARO64_HEIGHT_TAU_MS=500 ms（保持原响应）。
+ * 截止频率在编译期折算成整数毫秒；逐样本只用整数
+ * alpha = dt/(tau+dt)，不引入软浮点。
  */
+#ifndef C_BARO64_K3_HEIGHT_FC_HZ
+#define C_BARO64_K3_HEIGHT_FC_HZ        (0.05305165f)
+#endif
+#ifndef C_BARO64_VZ_FC_HZ
+#define C_BARO64_VZ_FC_HZ               (0.07957747f)
+#endif
 
 /* 纯 P 回退候选（C_BARO64_K3_CAND）：
  * 高度误差 Q16 米除以 P_DIV 得到推力修正；P_DIV=819 对应历史 K3 台架

@@ -16,12 +16,8 @@
 #if !C_BARO64_K3_CASCADE
 #error "本回归必须用 -DC_BARO64_K3_CASCADE=1 构建"
 #endif
-#if C_BARO64_K3_HEIGHT_TAU_MS != 3000
-#error "串级候选高度低通必须为 3000 ms"
-#endif
-#if C_BARO64_VZ_TAU_MS != 2000
-#error "串级候选垂速低通必须为 2000 ms"
-#endif
+/* 高度/垂速默认截止频率在 Baro64Est.c 内换算为 3000/2000 ms；
+ * 本回归按实际 C 控制律运行，不再直接检查旧 tau 宏。 */
 
 volatile unsigned char uart_send_end = 1;
 static char g_frame[200];

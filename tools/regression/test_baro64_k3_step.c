@@ -16,9 +16,8 @@
 #if !C_BARO64_K3_CAND
 #error "本回归必须用 -DC_BARO64_K3_CAND=1 构建"
 #endif
-#if C_BARO64_K3_HEIGHT_TAU_MS != 3000
-#error "K3 候选高度低通必须配置为 3000 ms"
-#endif
+/* K3 高度截止频率默认换算为 3000 ms；具体响应由下面的阶跃检查验证。
+ * 纯诊断版高度低通仍必须是 500 ms。 */
 #if C_BARO64_HEIGHT_TAU_MS != 500
 #error "纯诊断版高度低通参数必须保持 500 ms"
 #endif
