@@ -230,6 +230,7 @@ int main(void)
 	long prev_tick = -1;
 	u32 seq_busy;
 	u32 seq_replace;
+	u32 ctrl_tick_busy;
 	long pwm_busy;
 	long pwm_replace;
 
@@ -273,14 +274,24 @@ int main(void)
 	rc_packet(100, 0);
 	step1();
 	seq_busy = g_seq;
+	ctrl_tick_busy = g_now;
+	// 同一 seq 重现期间实际换油门，PM 仍应保留首次锁存的 PWM。
 	step1();
+	rc_packet(150, 0);
+	step1();
+	rc_packet(200, 0);
 	step1();
 	g_send_ok = 1;
 	step1();  // 仍是同一 seq，PM Service 发送原待发帧
 	if (g_pm_count != 1) fail("busy PM not sent");
 	if (pm_field(g_pm[0], 2, 10) != (long)seq_busy) fail("busy seq");
-	pwm_busy = pm_field(g_pm[0], 5, 10);
-	if (pwm_busy != thrust_of(100)) fail("busy PWM not latched");
+	if (pm_field(g_pm[0], 4, 16) != (long)ctrl_tick_busy)
+		fail("busy ctrl_tick changed");
+	for (int i = 0; i < 4; i++) {
+		pwm_busy = pm_field(g_pm[0], 5 + i, 10);
+		if (pwm_busy != thrust_of(100))
+			fail("busy PWM not first latched");
+	}
 	if (pm_field(g_pm[0], 13, 10) != 0) fail("busy drop should be 0");
 
 	/* 新样本覆盖尚未发出的旧帧：只计一次丢帧。 */

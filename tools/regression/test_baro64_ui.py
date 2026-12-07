@@ -314,6 +314,49 @@ def test_pressure_baseline_lock():
     plot3.timer.stop()
 
 
+def _b6_rec(rel, p, pwm, seq=1, hb=0):
+    return {
+        "kind": "B6", "rel_s": rel, "seq": seq,
+        "pwm0": pwm, "pwm1": pwm, "pwm2": pwm, "pwm3": pwm,
+        "p_01pa": p, "hb_mm": hb, "est_flags": 3,
+    }
+
+
+def test_baseline_mixed_arrival():
+    """有 PM 时只用 PM 的板端时间和同源 PWM 定基准，B6 先到不提前定值。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+
+    # 场景 1：B6 10 ms 先到，PM 0 ms 更早；基准应为 1000000。
+    w = _PMWorker()
+    w.queue.put(_b6_rec(0.010, 999900, 60))
+    w.queue.put(_pm_rec(0.000, 1, 0, 1000000))
+    w.queue.put(_pm_rec(0.015, 2, 60, 1000165, -140))
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准缺失" not in plot.status.get_text()
+    plot.timer.stop()
+
+    # 场景 2：PM 0 ms、B6 10 ms、PM 5 ms、PM 15 ms；
+    # 基准应为 PM 停桨段中位数 1000050，末点 16.5 Pa。
+    w2 = _PMWorker()
+    w2.queue.put(_pm_rec(0.000, 1, 0, 1000000))
+    w2.queue.put(_b6_rec(0.010, 999900, 60))
+    w2.queue.put(_pm_rec(0.005, 2, 0, 1000100))
+    w2.queue.put(_pm_rec(0.015, 3, 60, 1000215, -140))
+    plot2 = HeightEstPlot(w2, "unused.csv", window=5.0)
+    plot2.build()
+    plot2._refresh()
+    assert plot2._baseline_state == "locked"
+    assert plot2._p0_01pa == 1000050
+    assert abs(plot2.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准缺失" not in plot2.status.get_text()
+    plot2.timer.stop()
+
+
 def test_pm_mixed_csv():
     """混合 PM/B6/K6、tick 回绕和 PM 序号断点写入同一张 CSV。"""
     tmp = Path(tempfile.gettempdir()) / (
@@ -576,6 +619,7 @@ def main():
     test_pm_measurement_plot()
     test_pm_mixed_csv()
     test_pressure_baseline_lock()
+    test_baseline_mixed_arrival()
     test_k6_csv()
     test_k6_cascade_csv()
     test_k6_hover_csv()

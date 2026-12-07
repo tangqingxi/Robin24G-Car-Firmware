@@ -517,6 +517,7 @@ class HeightEstPlot:
         self.duration = duration
         self.records = []
         self._baseline_state = "collecting"
+        self._baseline_source = None
         self._baseline_candidates = []
         self._p0_01pa = None
         self.mode = None
@@ -666,10 +667,16 @@ class HeightEstPlot:
             return None
         return sum(vals) / 4.0
 
+    # 纯 B6 会话等待这段时间，避免 PM 还没到时由 B6 提前定值。
+    BASELINE_PM_WAIT_S = 0.5
+
     def _update_baseline(self, rec):
-        """起始连续停桨段锁存基准；首次离开时定值，之后不再改写。"""
-        if self._baseline_state != "collecting":
-            return
+        """起始连续停桨段锁存基准。
+
+        有 PM 时只用 PM 自己的板端样本时间和同源 PWM；纯 B6 会话才用 B6。
+        候选按 rel_s 排序，不受混合帧到达顺序影响。已锁存后不再改写；
+        若 PM 在 B6 定值后才出现，则重置并按 PM 重新判定。
+        """
         if rec.get("kind") not in ("PM", "B6"):
             return
         p = rec.get("p_01pa")
@@ -678,37 +685,53 @@ class HeightEstPlot:
             return
         self._baseline_candidates.append(
             (rec["rel_s"], rec["kind"], p, pwm))
-        pm, b6 = [], []
-        for _, kind, value, pw in sorted(
-                self._baseline_candidates, key=lambda x: x[0]):
-            if pw <= 5:
-                (pm if kind == "PM" else b6).append(value)
-            else:
-                if pm:
-                    p0 = statistics.median(pm)
-                elif b6:
-                    p0 = statistics.median(b6)
-                else:
-                    self._baseline_state = "missing"
-                    self._baseline_candidates = []
-                    return
-                self._p0_01pa = p0
-                self._baseline_state = "locked"
-                self._baseline_candidates = []
+
+        pm = [c for c in self._baseline_candidates if c[1] == "PM"]
+        source = "PM" if pm else "B6"
+        chosen = pm if source == "PM" else [
+            c for c in self._baseline_candidates if c[1] == "B6"]
+        chosen.sort(key=lambda x: x[0])
+
+        if self._baseline_state == "locked":
+            if self._baseline_source == source:
                 return
+            # PM 比 B6 晚到时，按 PM 重新建立基准。
+            self._baseline_state = "collecting"
+            self._p0_01pa = None
+            self._baseline_source = None
+        elif self._baseline_state == "missing":
+            if self._baseline_source == source:
+                return
+            self._baseline_state = "collecting"
+            self._baseline_source = None
+
+        if not chosen:
+            return
+        if source == "B6" and not pm:
+            if chosen[-1][0] - chosen[0][0] < self.BASELINE_PM_WAIT_S:
+                return
+        self._baseline_source = source
+        stops = []
+        for _, _, value, pw in chosen:
+            if pw <= 5:
+                stops.append(value)
+                continue
+            if stops:
+                self._p0_01pa = statistics.median(stops)
+                self._baseline_state = "locked"
+            else:
+                self._baseline_state = "missing"
+            self._baseline_candidates = []
+            return
 
     def _provisional_p0(self):
-        """锁存前用已收集的起始停桨压力中位数显示，PM 优先。"""
-        pm, b6 = [], []
-        for _, kind, value, pw in sorted(
-                self._baseline_candidates, key=lambda x: x[0]):
-            if pw <= 5:
-                (pm if kind == "PM" else b6).append(value)
-        if pm:
-            return statistics.median(pm)
-        if b6:
-            return statistics.median(b6)
-        return None
+        """锁存前用所选数据源的起始停桨压力中位数显示。"""
+        pm = [c for c in self._baseline_candidates if c[1] == "PM"]
+        chosen = pm if pm else [
+            c for c in self._baseline_candidates if c[1] == "B6"]
+        chosen.sort(key=lambda x: x[0])
+        stops = [value for _, _, value, pw in chosen if pw <= 5]
+        return statistics.median(stops) if stops else None
 
     def _pm_records(self):
         """PM 行按板端相对时间排序，处理混合帧到达顺序。"""
