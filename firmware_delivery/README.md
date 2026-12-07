@@ -65,6 +65,15 @@ Clean + Build。
 测量固件用 `-DC_BARO_PWM_MEASURE=1` 构建，每个有效压力样本追加 PM 帧；
 main 上的 `flight_baseline` 仍为测量关闭的正式基线。
 
+## 试飞固件（本分支）
+
+| 用途 | 镜像 | 说明 |
+|---|---|---|
+| 桨风线性压力补偿试飞 | [Robin_24G_Car_Flash.bin](versions/baro_pwm_linear_flight_test/Robin_24G_Car_Flash.bin) | [BARO_PWM_LINEAR_FLIGHT_TEST.md](versions/baro_pwm_linear_flight_test/BARO_PWM_LINEAR_FLIGHT_TEST.md) |
+
+试飞固件同时开启 `C_BARO_PWM_LINEAR_COMP` 和 `C_BARO_PWM_MEASURE`；
+原测量 BIN 及其交付目录保留。
+
 ## 校验
 
 ```powershell

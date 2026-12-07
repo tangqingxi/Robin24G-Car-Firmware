@@ -1,5 +1,6 @@
 #include "FlightConfig.h"
 #include "BaroHb.h"
+#include "BaroPwmLinearComp.h"
 
 #define BHB_ZERO_TICKS \
 	((u32)C_BARO_ZERO_MS * FLIGHT_TICKS_PER_MS)
@@ -73,10 +74,12 @@ void BaroHb_Init(void)
 	s_recovered = 0;
 }
 
-void BaroHb_OnSample(u32 now, const BaroMeasureSample *sample)
+void BaroHb_OnSample(u32 now, const BaroMeasureSample *sample,
+					 const u16 pwm[4])
 {
 	u32 dt_ticks;
 	s32 hb_q16;
+	s32 comp_pa;
 
 	(void)now;
 	if (!sample) return;
@@ -86,11 +89,18 @@ void BaroHb_OnSample(u32 now, const BaroMeasureSample *sample)
 		return;
 	}
 	s_last_seq = sample->sequence;
+	// s_last_pa 保留芯片温补原始压力，供 B6/PM 遥测；HB 用补偿后压力。
 	s_last_pa = sample->pressure_01pa;
+#if C_BARO_PWM_LINEAR_COMP
+	comp_pa = BaroPwmLinearComp_Apply(sample->pressure_01pa, pwm);
+#else
+	(void)pwm;
+	comp_pa = sample->pressure_01pa;
+#endif
 
 	if (!s_zero_ready) {
 		if (!s_zero_n) s_zero_start = sample->tick;
-		s_zero_sum += sample->pressure_01pa;
+		s_zero_sum += comp_pa;
 		s_zero_n++;
 		if ((u32)(sample->tick - s_zero_start) >= BHB_ZERO_TICKS
 			&& s_zero_n >= C_BARO_MIN_ZERO_SAMPLES) {
@@ -106,7 +116,7 @@ void BaroHb_OnSample(u32 now, const BaroMeasureSample *sample)
 		}
 	}
 
-	hb_q16 = pressure_to_hb_q16(sample->pressure_01pa);
+	hb_q16 = pressure_to_hb_q16(comp_pa);
 
 	if (!s_valid || s_expired || !s_have_sample
 		|| (u32)(sample->tick - s_last_tick) > BHB_MAX_AGE_TICKS) {

@@ -261,6 +261,12 @@ int main(void)
 			|| pm_field(g_pm[i], 8, 10) != thrust_of(0))
 			fail("PM latched wrong PWM");
 		if (p != 1000000) fail("PM pressure changed");
+#if C_BARO_PWM_LINEAR_COMP
+		// 补偿开启时 PM 仍回传原始温补压力，HB 应为补偿后的正值。
+		if (p != 1000000) fail("linear comp changed raw pressure");
+		if (pm_field(g_pm[i], 9, 10) <= 0)
+			fail("linear comp HB not positive");
+#endif
 		prev_seq = seq;
 		prev_tick = tick;
 	}

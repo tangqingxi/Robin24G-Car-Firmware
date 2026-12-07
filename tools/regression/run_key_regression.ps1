@@ -138,6 +138,7 @@ try {
         (Join-Path $Control 'VerticalControl.c'),
         (Join-Path $Estimation 'BaroVerticalEstimate.c'),
         (Join-Path $Measurement 'BaroHb.c'),
+        (Join-Path $Measurement 'BaroPwmLinearComp.c'),
         (Join-Path $Measurement 'BaroTelemetry.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
@@ -161,12 +162,51 @@ try {
         (Join-Path $Control 'VerticalControl.c'),
         (Join-Path $Estimation 'BaroVerticalEstimate.c'),
         (Join-Path $Measurement 'BaroHb.c'),
+        (Join-Path $Measurement 'BaroPwmLinearComp.c'),
         (Join-Path $Measurement 'BaroTelemetry.c'),
         (Join-Path $Measurement 'BaroPwmMeasure.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
         '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
         '-DC_BARO_PWM_MEASURE=1', '-fpack-struct')
+
+    Invoke-Case 'baro_pwm_linear_comp_on' @(
+        (Join-Path $Here 'test_baro_pwm_linear_comp.c'),
+        (Join-Path $Measurement 'BaroPwmLinearComp.c'),
+        (Join-Path $Measurement 'BaroHb.c'),
+        (Join-Path $Estimation 'BaroVerticalEstimate.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
+        '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
+        '-DC_BARO_PWM_LINEAR_COMP=1', '-fpack-struct')
+
+    Invoke-Case 'baro_pwm_linear_comp_off' @(
+        (Join-Path $Here 'test_baro_pwm_linear_comp.c'),
+        (Join-Path $Measurement 'BaroPwmLinearComp.c'),
+        (Join-Path $Measurement 'BaroHb.c'),
+        (Join-Path $Estimation 'BaroVerticalEstimate.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
+        '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
+        '-DC_BARO_PWM_LINEAR_COMP=0', '-fpack-struct')
+
+    Invoke-Case 'baro_pwm_linear_comp_flow' @(
+        (Join-Path $Here 'test_baro_pwm_measure_flow.c'),
+        (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $App 'RcInput.c'),
+        (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Control 'MotorMixer.c'),
+        (Join-Path $Control 'VerticalControl.c'),
+        (Join-Path $Estimation 'BaroVerticalEstimate.c'),
+        (Join-Path $Measurement 'BaroHb.c'),
+        (Join-Path $Measurement 'BaroPwmLinearComp.c'),
+        (Join-Path $Measurement 'BaroTelemetry.c'),
+        (Join-Path $Measurement 'BaroPwmMeasure.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
+        '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
+        '-DC_BARO_PWM_MEASURE=1', '-DC_BARO_PWM_LINEAR_COMP=1',
+        '-fpack-struct')
 
     $startupSources = @(
         (Join-Path $Here 'test_flight_startup.c'),
@@ -188,6 +228,7 @@ try {
         (Join-Path $Measurement 'BaroMeasure.c'),
         (Join-Path $Measurement 'BaroFixed.c'),
         (Join-Path $Measurement 'BaroHb.c'),
+        (Join-Path $Measurement 'BaroPwmLinearComp.c'),
         (Join-Path $Measurement 'BaroTelemetry.c'),
         (Join-Path $Estimation 'BaroVerticalEstimate.c'),
         (Join-Path $Control 'VerticalControl.c')

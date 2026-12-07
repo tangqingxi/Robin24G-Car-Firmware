@@ -36,6 +36,12 @@
 #define C_BARO_PWM_MEASURE 0
 #endif
 
+// 桨风线性压力补偿：ΔP = 0.062 × 四路平均 PWM（Pa），默认关闭。
+// 开启后在取零和 HB 换算之前，用实际 PWM 修正芯片温补压力。
+#ifndef C_BARO_PWM_LINEAR_COMP
+#define C_BARO_PWM_LINEAR_COMP 0
+#endif
+
 // 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
 #define FLIGHT_PERIOD_TICKS        (CLOCK_SYS_CLOCK_HZ / FLIGHT_LOOP_HZ)
 #define FLIGHT_TICKS_PER_MS        (CLOCK_SYS_CLOCK_HZ / 1000)
@@ -55,6 +61,10 @@
 
 #if C_BARO_PWM_MEASURE && (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN)
 #error "C_BARO_PWM_MEASURE 必须走正常飞控气压链路"
+#endif
+
+#if C_BARO_PWM_LINEAR_COMP && (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN)
+#error "C_BARO_PWM_LINEAR_COMP 必须走正常飞控气压链路"
 #endif
 
 #endif /* FLIGHT_CONFIG_H */

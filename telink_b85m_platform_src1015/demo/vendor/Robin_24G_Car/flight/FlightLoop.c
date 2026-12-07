@@ -124,7 +124,7 @@ static void flight_baro_step(void)
 			// 在消费该压力样本的控制拍锁存四路实际 PWM；
 			// PM 帧的 ctrl_tick 就是本拍，和 sample_tick 的差为对齐误差。
 			FlightSafety_GetPwm(&s_fl.safety, pwm);
-			BaroHb_OnSample(now, &sample);
+			BaroHb_OnSample(now, &sample, pwm);
 			{
 				s32 hb_q16;
 				s32 h_q16;
