@@ -8,10 +8,12 @@
  *
  * 纯 P 候选（C_BARO64_K3_CAND）使用限幅高度 P；串级候选
  * （C_BARO64_K3_CASCADE）使用高度外环给目标垂速、垂速内环给推力修正。
- * 两者共享 K3 操作流程：第一次有效上升沿在同一控制拍锁存当前滤波高度和
- * 基础油门，首拍输出与切入前一致；第二次按键或气压失效立即停止修正，
- * 并按每拍限速平滑交回手动。急停、失联、指令超时、姿态故障和上锁仍由
- * FlightSafety 先行处理。
+ * 新版悬停候选（C_BARO64_K3_CASCADE_HOVER166）在中位死区内定高、
+ * 死区外按杆量直接控垂速，两种模式共用垂速 PI 和积分状态。
+ * 第一次有效上升沿锁存切入总油门，首拍输出与切入前一致；中位时再锁存
+ * 当拍估计高度。第二次按键或气压失效立即停止修正，并按每拍限速平滑
+ * 交回手动。急停、失联、指令超时、姿态故障和上锁仍由 FlightSafety
+ * 先行处理。
  */
 
 #define K3_HOLD_OFF            0u
@@ -32,9 +34,9 @@ typedef struct __attribute__((aligned(4))) {
 	u8 exit_reason;
 	u8 reject_reason;
 	u8 flags;              /* 诊断用：bit0 armed，bit1 遥控有效，bit2 姿态，bit3 气压 */
-	s32 target_h_q16;      /* 切入时锁存的目标高度，Q16 m，向上为正 */
-	s32 base_throttle;     /* 切入时锁存的基础油门，±307 */
-	s32 trim;              /* 当前推力修正，杆量单位 */
+	s32 target_h_q16;      /* 中位锁存的目标高度，Q16 m，向上为正 */
+	s32 base_throttle;     /* 切入时实际总油门，±307 */
+	s32 trim;              /* 当前 PI 修正，叠加在切入总油门上 */
 	s32 last_h_q16;
 	s32 last_vz_q16;
 	s32 return_out;        /* 交回手动时的当前油门输出 */
@@ -77,7 +79,8 @@ s32 K3Hold_GetTargetVzUpQ16(const K3Hold *a);
 s32 K3Hold_GetVzIntegralQ16(const K3Hold *a);
 
 /* 串级候选的限幅状态：bit0 上升限幅，bit1 下降限幅，bit2 修正限幅，
- * bit3 变化率限制，bit4 输出限幅，bit5 积分抗饱和冻结；
+ * bit3 变化率限制，bit4 输出限幅，bit5 积分抗饱和冻结，
+ * bit6=1 表示新版 K3 处于离中杆量控垂速（0=中位定高）；
  * 悬停候选的 bit2 对应内部输出限幅，锁存油门版仍为 ±40；
  * 纯 P 候选始终返回 0。 */
 u8 K3Hold_GetLimitFlags(const K3Hold *a);

@@ -36,10 +36,8 @@ static s32 s_vz_i_q16;
 static s32 s_vz_i_rem;
 
 #if C_BARO64_K3_CASCADE_HOVER166
-/* 悬停 166 候选：固定悬停杆量、切入偏置和已走过的控制拍。 */
-static s32 s_hover_lever;
-static s32 s_entry_offset;
-static u32 s_entry_ticks;
+/* 新版 K3：中位定高/离中杆量控垂速。s_center_mode 只在切换沿锁高。 */
+static u8 s_center_mode;
 #endif
 
 #define K3_TRIM_Q8_PER_UNIT  256
@@ -101,16 +99,62 @@ static s32 k3_clamp_s32(s32 v, s32 lim)
 }
 
 #if C_BARO64_K3_CASCADE_HOVER166
-/* 用 MotorMixer_Thrust 往返核对，求得到目标 PWM 的杆量。
- * 现有映射在负数侧向零截断，直接反算可能差 1，所以用循环修正。
- * 目标 PWM 必须落在 MotorMixer_Thrust(±MOTOR_STICK_MAX) 的可达范围内。 */
-static s32 k3_hover_lever_for_pwm(s32 pwm)
-{
-	s32 fb = (pwm - MOTOR_THR_MID) * MOTOR_STICK_MAX / MOTOR_THR_SPAN;
+/* 杆量控垂速目标，正数 mm/s 上限换成 Q16 m/s；控制代码在 NED 下取负/正。 */
+#define K3_STICK_VZ_UP_Q16 \
+	((s32)(((s32)C_K3_HOLD_STICK_VZ_UP_MM_S * 65536 + 500) / 1000))
+#define K3_STICK_VZ_DOWN_Q16 \
+	((s32)(((s32)C_K3_HOLD_STICK_VZ_DOWN_MM_S * 65536 + 500) / 1000))
 
-	while (MotorMixer_Thrust(fb) < pwm && fb < MOTOR_STICK_MAX) fb++;
-	while (MotorMixer_Thrust(fb) > pwm && fb > -MOTOR_STICK_MAX) fb--;
-	return fb;
+/* 离中杆量映射：死区边缘为 0，满杆为配置上限；返回 NED 目标垂速。
+ * 杆量超出死区后才调用；中位死区由调用方判定。 */
+static s32 k3_stick_target_vz_ned(s32 thr)
+{
+	s32 dead = C_K3_HOLD_STICK_CENTER_DEADBAND;
+	s32 span = MOTOR_STICK_MAX - dead;
+	s32 target;
+
+	if (span <= 0) span = 1;
+	if (thr > dead) {
+		target = -((thr - dead) * K3_STICK_VZ_UP_Q16) / span;
+		if (target < -K3_STICK_VZ_UP_Q16) target = -K3_STICK_VZ_UP_Q16;
+	} else if (thr < -dead) {
+		target = ((-thr - dead) * K3_STICK_VZ_DOWN_Q16) / span;
+		if (target > K3_STICK_VZ_DOWN_Q16) target = K3_STICK_VZ_DOWN_Q16;
+	} else {
+		target = 0;
+	}
+	return target;
+}
+
+/* 切入初始化：总油门=手动油门，首拍 trim=0；按当拍 P 项反推积分，
+ * 使首个控制拍的 P+I=0，避免把切入 P 修正重复叠加到总油门上。 */
+static void k3_entry_track(K3Hold *a, s32 h_q16, s32 vz_q16, s32 manual)
+{
+	s32 dead = C_K3_HOLD_STICK_CENTER_DEADBAND;
+	s32 vz_ned = -k3_clamp_s32(vz_q16, 5 * 65536);
+	s32 target;
+	s32 p_term;
+	u8 center = (manual >= -dead && manual <= dead) ? 1u : 0u;
+
+	s_center_mode = 0;  // 首个控制拍再按中位沿锁高
+	s_z_ref_ned = -k3_clamp_s32(h_q16, K3_HEIGHT_SAFE_Q16);
+	a->target_h_q16 = h_q16;
+	a->base_throttle = manual;
+	a->trim = 0;
+	s_base_pwm = MotorMixer_Thrust(manual);
+	s_limit_flags = center ? 0u : 0x40u;
+	s_vz_target_rem = 0;
+	s_pwm_rem = 0;
+	s_trim_rem = 0;
+	s_trim_q8 = 0;
+	s_trim_out_rem = 0;
+
+	target = center ? 0 : k3_stick_target_vz_ned(manual);
+	s_target_vz_ned_q16 = target;
+	p_term = k3_clamp_s32((target - vz_ned) * C_K3_HOLD_VZ_P,
+						  C_K3_HOLD_ACC_LIMIT_Q16);
+	s_vz_i_q16 = -p_term;
+	s_vz_i_rem = 0;
 }
 #endif
 
@@ -129,8 +173,7 @@ static void k3_cascade_reset(void)
 	s_vz_i_q16 = 0;
 	s_vz_i_rem = 0;
 #if C_BARO64_K3_CASCADE_HOVER166
-	s_entry_offset = 0;
-	s_entry_ticks = 0;
+	s_center_mode = 0;
 #endif
 }
 
@@ -227,7 +270,7 @@ static u8 k3_send(K3Hold *a, u32 now)
 	p = k3_put_s32(p, a->base_throttle);
 	*p++ = ',';
 #if C_BARO64_K3_CASCADE_ANY
-	// 基础 PWM 用当前基础油门换算；悬停候选会叠加过渡偏置。
+	// 基础 PWM 用切入基础油门换算；总请求油门见 req_thr。
 	p = k3_put_s32(p, MotorMixer_Thrust(a->base_throttle));
 	*p++ = ',';
 #endif
@@ -238,12 +281,12 @@ static u8 k3_send(K3Hold *a, u32 now)
 	*p++ = ',';
 #endif
 #if C_BARO64_K3_CASCADE_HOVER166
-	// 悬停候选额外记录固定基准和过渡偏置，便于区分
-	// “固定基准 / 当前基础 / 请求输出 / 四路实际 PWM”。
-	p = k3_put_s32(p, C_K3_HOLD_HOVER_PWM);
+	// 新版 K3 无固定悬停 PWM 和切入过渡：hover_pwm 记录切入基础 PWM，
+	// offset 固定 0，保留列数兼容旧采集。定高/杆量控垂速由
+	// limit_flags bit6 区分；target_vz、vz 和四路 PWM 见前面的列。
+	p = k3_put_s32(p, MotorMixer_Thrust(a->base_throttle));
 	*p++ = ',';
-	// offset 记录当前仍保留的过渡偏置，随线性过渡逐步归零。
-	p = k3_put_s32(p, a->base_throttle - s_hover_lever);
+	p = k3_put_s32(p, 0);
 	*p++ = ',';
 #endif
 	for (u8 i = 0; i < 4; i++) {
@@ -280,10 +323,6 @@ void K3Hold_Init(K3Hold *a)
 	for (u8 i = 0; i < 4; i++) a->pwm[i] = 0;
 #if C_BARO64_K3_CASCADE_ANY
 	k3_cascade_reset();
-#endif
-#if C_BARO64_K3_CASCADE_HOVER166
-	// 只在初始化时按 MotorMixer 往返换算一次固定悬停杆量。
-	s_hover_lever = k3_hover_lever_for_pwm(C_K3_HOLD_HOVER_PWM);
 #endif
 }
 
@@ -337,14 +376,12 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 #if C_BARO64_K3_CASCADE_ANY
 			// 两个串级候选都按 NED 锁存目标高度，并清空积分/余数。
 			k3_cascade_reset();
-			s_z_ref_ned = -k3_clamp_s32(h_q16, K3_HEIGHT_SAFE_Q16);
 #if C_BARO64_K3_CASCADE_HOVER166
-			// 悬停候选：修正换算基准固定为悬停 PWM；切入手动油门
-			// 只生成过渡偏置，首拍仍输出当时的的手动油门。
-			s_base_pwm = C_K3_HOLD_HOVER_PWM;
-			s_entry_offset = manual_throttle - s_hover_lever;
-			s_entry_ticks = 0;
+			// 新版 K3：总油门从切入手动油门开始，按当拍 P 项反推积分，
+			// 首个控制拍 P+I=0，避免把切入 P 修正重复叠加。
+			k3_entry_track(a, h_q16, vz_q16, manual_throttle);
 #else
+			s_z_ref_ned = -k3_clamp_s32(h_q16, K3_HEIGHT_SAFE_Q16);
 			// 锁存油门候选：修正换算基准为切入时手动油门对应的 PWM。
 			s_base_pwm = MotorMixer_Thrust(manual_throttle);
 #endif
@@ -440,60 +477,74 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 		// Baro64Est 向上为正；控制器入口统一转换成 NED（向下为正）。
 		z_ned = -k3_clamp_s32(h_q16, K3_HEIGHT_SAFE_Q16);
 		vz_ned = -k3_clamp_s32(vz_q16, 5 * 65536);
+#if C_BARO64_K3_CASCADE_HOVER166
+		{
+			// 中位定高/离中控垂速：只在进入中位的切换沿锁存一次高度，
+			// 离中时高度误差不参与目标垂速。积分状态不在这里重置。
+			s32 dead = C_K3_HOLD_STICK_CENTER_DEADBAND;
+			u8 center = (manual_throttle >= -dead
+						 && manual_throttle <= dead) ? 1u : 0u;
+
+			if (center && !s_center_mode) {
+				s_z_ref_ned = -k3_clamp_s32(h_q16, K3_HEIGHT_SAFE_Q16);
+				a->target_h_q16 = h_q16;
+				s_center_mode = 1;
+				s_vz_target_rem = 0;
+			} else if (!center && s_center_mode) {
+				s_center_mode = 0;
+				s_vz_target_rem = 0;
+			}
+		}
+#endif
 		e_z = s_z_ref_ned - z_ned;
 
 #if C_BARO64_K3_CASCADE_HOVER166
-		{
-			// 按实际控制拍把切入偏置线性过渡到悬停杆量。用已走拍数
-			// 直接计算，而不是逐拍递减偏置，避免小偏置被取整卡住。
-			u32 ramp_ticks = ((u32)C_K3_HOLD_ENTRY_RAMP_MS
-							  * FLIGHT_LOOP_HZ) / 1000u;
-			s32 entry_lever = s_hover_lever + s_entry_offset;
-			s32 delta;
-			s32 num;
-
-			if (!ramp_ticks) ramp_ticks = 1u;
-			if (s_entry_ticks < ramp_ticks) s_entry_ticks++;
-			delta = s_hover_lever - entry_lever;
-			num = delta * (s32)s_entry_ticks;
-			if (num < 0) num -= (s32)(ramp_ticks / 2u);
-			else num += (s32)(ramp_ticks / 2u);
-			a->base_throttle = entry_lever + num / (s32)ramp_ticks;
+		if (!s_center_mode) {
+			// 离中：绕过高度外环，杆量直接映射到目标垂速；
+			// 死区边缘为 0，满杆为配置的升/降上限。
+			s_target_vz_ned_q16 = k3_stick_target_vz_ned(manual_throttle);
+			s_limit_flags |= 0x40u;
+		} else {
+#endif
+			// 中位定高：速度上限对应的高度误差，向上取整用于饱和判断。
+			// 上升在 NED 为负，下降为正。
+			max_up_err = (K3_VZ_UP_Q16 * 65536 + C_K3_HOLD_H_P_Q16 - 1)
+						 / C_K3_HOLD_H_P_Q16;
+			max_dn_err = (K3_VZ_DOWN_Q16 * 65536 + C_K3_HOLD_H_P_Q16 - 1)
+						 / C_K3_HOLD_H_P_Q16;
+			if (e_z <= -max_up_err) {
+				// 低于目标：NED 目标垂速为负，最多上升 100 mm/s。
+				s_target_vz_ned_q16 = -K3_VZ_UP_Q16;
+				s_vz_target_rem = 0;
+				s_limit_flags |= 0x01u;
+			} else if (e_z >= max_dn_err) {
+				// 高于目标：NED 目标垂速为正，最多下降 50 mm/s。
+				s_target_vz_ned_q16 = K3_VZ_DOWN_Q16;
+				s_vz_target_rem = 0;
+				s_limit_flags |= 0x02u;
+			} else {
+				// 线性区带余数换算，避免很小的持续误差被连续取整吞掉。
+				s32 prod = e_z * C_K3_HOLD_H_P_Q16 + s_vz_target_rem;
+				s_target_vz_ned_q16 = prod / 65536;
+				s_vz_target_rem = prod % 65536;
+			}
+			// 余数可能把线性区结果推过边界，再做一次最终限幅。
+			if (s_target_vz_ned_q16 < -K3_VZ_UP_Q16) {
+				s_target_vz_ned_q16 = -K3_VZ_UP_Q16;
+				s_vz_target_rem = 0;
+				s_limit_flags |= 0x01u;
+			} else if (s_target_vz_ned_q16 > K3_VZ_DOWN_Q16) {
+				s_target_vz_ned_q16 = K3_VZ_DOWN_Q16;
+				s_vz_target_rem = 0;
+				s_limit_flags |= 0x02u;
+			}
+#if C_BARO64_K3_CASCADE_HOVER166
 		}
 #endif
 
-		// 速度上限对应的高度误差，向上取整后用于饱和判断。
-		// 上升在 NED 为负，下降为正。
-		max_up_err = (K3_VZ_UP_Q16 * 65536 + C_K3_HOLD_H_P_Q16 - 1)
-					 / C_K3_HOLD_H_P_Q16;
-		max_dn_err = (K3_VZ_DOWN_Q16 * 65536 + C_K3_HOLD_H_P_Q16 - 1)
-					 / C_K3_HOLD_H_P_Q16;
-		if (e_z <= -max_up_err) {
-			// 低于目标：NED 目标垂速为负，最多上升 100 mm/s。
-			s_target_vz_ned_q16 = -K3_VZ_UP_Q16;
-			s_vz_target_rem = 0;
-			s_limit_flags |= 0x01u;
-		} else if (e_z >= max_dn_err) {
-			// 高于目标：NED 目标垂速为正，最多下降 50 mm/s。
-			s_target_vz_ned_q16 = K3_VZ_DOWN_Q16;
-			s_vz_target_rem = 0;
-			s_limit_flags |= 0x02u;
-		} else {
-			// 线性区带余数换算，避免很小的持续误差被连续取整吞掉。
-			s32 prod = e_z * C_K3_HOLD_H_P_Q16 + s_vz_target_rem;
-			s_target_vz_ned_q16 = prod / 65536;
-			s_vz_target_rem = prod % 65536;
-		}
-		// 余数可能把线性区结果推过边界，再做一次最终限幅。
-		if (s_target_vz_ned_q16 < -K3_VZ_UP_Q16) {
-			s_target_vz_ned_q16 = -K3_VZ_UP_Q16;
-			s_vz_target_rem = 0;
-			s_limit_flags |= 0x01u;
-		} else if (s_target_vz_ned_q16 > K3_VZ_DOWN_Q16) {
-			s_target_vz_ned_q16 = K3_VZ_DOWN_Q16;
-			s_vz_target_rem = 0;
-			s_limit_flags |= 0x02u;
-		}
+		// 修正线性化基准取当前实际总油门（切入基础 + 上一拍 PI 修正），
+		// 不再使用固定悬停 PWM。
+		s_base_pwm = MotorMixer_Thrust(a->base_throttle + a->trim);
 
 		// 垂速内环：vz_ref_ned − vz_ned，NED 下正为向下。
 		vz_err_ned = s_target_vz_ned_q16 - vz_ned;
@@ -513,9 +564,13 @@ s32 K3Hold_Update(K3Hold *a, u8 key_press, u8 armed, u8 rc_valid,
 			u8 reduce_thrust = (vz_err_ned > 0) ? 1u : 0u;
 			u8 frozen = 0;
 
+#if C_BARO64_K3_CASCADE_HOVER166
+			next_i = k3_clamp_s32(next_i, C_K3_HOLD_HOVER_I_LIMIT_Q16);
+#else
 			next_i = k3_clamp_s32(next_i, C_K3_HOLD_VZ_I_LIMIT_Q16);
-			// 抗饱和按实际可实现的 PWM 行程判断。cur_out 已叠加
-			// 悬停候选的过渡偏置；到上限还要求加推力，或到下限
+#endif
+			// 抗饱和按实际可实现的 PWM 行程判断。cur_out 是当前总油门
+			// （切入基础 + PI 修正）；到上限还要求加推力，或到下限
 			// 还要求减推力时冻结积分及余数，误差反向时允许退回。
 #if C_BARO64_K3_CASCADE_HOVER166 && !C_K3_HOLD_HOVER_LEGACY_LIMIT
 			// 生产悬停候选不再用 ±40 杆量本身冻结，只看实际 PWM 边界。

@@ -309,17 +309,60 @@
 /* K3 候选诊断帧 K6 的发送周期，ms。 */
 #define C_K3_HOLD_TELEM_MS              200
 
-/* 悬停基准候选（C_BARO64_K3_CASCADE_HOVER166）：
- * 定高期间基础油门固定为能经 MotorMixer_Thrust 得到该 PWM 的杆量。
- * 默认 176；控制器会用 MotorMixer_Thrust 往返核对整数舍入。
- * 切入时锁存手动油门作为起始偏置，基础油门按 ENTRY_RAMP_MS 线性
- * 过渡到悬停基准；PI 修正从零开始，与过渡偏置分开。 */
-#ifndef C_K3_HOLD_HOVER_PWM
-#define C_K3_HOLD_HOVER_PWM             176
+/* ==================== K3 定高与杆量控垂速 ====================
+ * 仅用于 C_BARO64_K3_CASCADE_HOVER166（新版 K3 候选）。
+ * 中位（|油门杆量| <= 死区）走高度外环定高；离中走杆量直接控垂速。
+ * 两种模式共用同一个垂速 PI 和积分状态，切换时不重置积分。
+ * 杆量为 ±307，以下升降限速都填正数幅值；控制代码转成 NED
+ * （向下为正）符号。正常 IDE 构建直接读取本区默认值。
+ */
+
+/* 杆量控垂速（离中分支）：
+ * 满杆上升/下降目标垂速，正数幅值，mm/s；默认 1500 / 500。
+ * 死区边缘目标为 0，满杆为目标值，中间按超出死区的杆量线性映射。 */
+#define C_K3_HOLD_STICK_VZ_UP_MM_S      1500
+#define C_K3_HOLD_STICK_VZ_DOWN_MM_S    500
+/* 油门中位死区，杆量单位（0..307 的绝对值），默认 30。
+ * |manual_throttle| <= 该值=中位定高；> 该值=杆量控垂速。
+ * 生效分支：K3Hold 的 s_center_mode 判定。 */
+#define C_K3_HOLD_STICK_CENTER_DEADBAND 30
+
+/* 中位定高分支：
+ * 高度 P，Q16，1/s，默认 9830（0.15 s^-1）；
+ * 目标上升/下降限速，正数幅值，mm/s，默认 100 / 50。
+ * e_z = z_ref_ned - z_ned；目标垂速夹到
+ * [-上升限速, +下降限速]，再交给共用垂速环。 */
+#define C_K3_HOLD_H_P_Q16               9830
+#define C_K3_HOLD_VZ_UP_MM_S            100
+#define C_K3_HOLD_VZ_DOWN_MM_S          50
+
+/* 共用垂速环（中位/离中都用）：
+ * 垂速 P，1/s，默认 4；
+ * 垂速 I = NUM/DIV，1/s²，默认 1/(10×控制频率) = 0.10 s^-2；
+ * 积分限幅 C_K3_HOLD_HOVER_I_LIMIT_Q16，Q16 m/s²，默认 2571632 ≈ 4g
+ * 的积分状态行程；最终 a_cmd 仍夹到 C_K3_HOLD_ACC_LIMIT_Q16（2g）。
+ * 在 176 PWM 附近，2g 约相当于 ±176 PWM / ±386 杆量，足以覆盖悬停
+ * 油门偏差；多出的状态行程用于切入 P 初始化和反向退积分。
+ * 控制代码用当前实际总 PWM 线性化；锁存油门回退仍用
+ * C_K3_HOLD_VZ_I_LIMIT_Q16 = 65536（约 1 m/s²）。 */
+#ifndef C_K3_HOLD_VZ_P
+#define C_K3_HOLD_VZ_P                  4       /* 垂速 P，s^-1 */
 #endif
-#ifndef C_K3_HOLD_ENTRY_RAMP_MS
-#define C_K3_HOLD_ENTRY_RAMP_MS         500
-#endif
+#define C_K3_HOLD_VZ_I_NUM              1       /* 垂速 I 分子 */
+#define C_K3_HOLD_VZ_I_DIV              (10 * FLIGHT_LOOP_HZ)
+#define C_K3_HOLD_HOVER_I_LIMIT_Q16     2571632 /* Q16 m/s²，约 4g 状态行程 */
+#define C_K3_HOLD_VZ_I_LIMIT_Q16        65536   /* 锁存回退用，约 1 m/s² */
+
+/* 共用安全限幅：加速度指令 Q16 m/s²，1285816 ≈ 2g；
+ * 用于 P 项初始化和 a_cmd 最终限幅。 */
+#define C_K3_HOLD_ACC_LIMIT_Q16         1285816
+/* Q16 加速度换 PWM 的分母，约 2×9.81×65536；共用。 */
+#define C_K3_HOLD_PWM_SCALE             1285816
+
+/* 气压估计沿用本文件上方已有的唯一定义，不在本区重复：
+ *   高度低通 C_BARO64_K3_HEIGHT_TAU_MS = 3000 ms（K3 估计段）；
+ *   垂速低通 C_BARO64_VZ_TAU_MS = 2000 ms。
+ */
 
 /* 纯 P 回退候选（C_BARO64_K3_CAND）：
  * 高度误差 Q16 米除以 P_DIV 得到推力修正；P_DIV=819 对应历史 K3 台架
@@ -327,29 +370,5 @@
  * 毫秒时间常数配置，0 表示关闭，初值 0。 */
 #define C_K3_HOLD_P_DIV                 819
 #define C_K3_HOLD_VZ_DAMP_MS            0
-
-/* 串级候选（C_BARO64_K3_CASCADE）：P–PI。
- * 控制器内部统一使用 NED（向下为正）。Baro64Est 输出的向上为正 h/vz
- * 在控制器入口只转换一次：z_ned = -h，vz_ned = -vz。
- * 高度外环 P = 0.15 s^-1，目标垂速在 NED 下夹到
- *   [-上升幅值, +下降幅值]，即上升为负、下降为正。
- * 下面两个速度上限都填正数幅值，由控制器按 NED 符号应用。
- * 垂速内环 P = 4.0 s^-1，I = 0.10 s^-2；I 按 NUM/(10×控制频率) 每拍折算，
- * 1 秒累积约为误差的 0.1 倍。
- * 推力修正按锁存基础 PWM 线性化：ΔPWM ≈ -base_pwm × a_cmd_ned / (2g)。 */
-#define C_K3_HOLD_H_P_Q16               9830    /* 高度 P = 0.15 s^-1 */
-#define C_K3_HOLD_VZ_UP_MM_S            100     /* 上升幅值，正数，mm/s */
-#define C_K3_HOLD_VZ_DOWN_MM_S          50      /* 下降幅值，正数，mm/s */
-#ifndef C_K3_HOLD_VZ_P
-#define C_K3_HOLD_VZ_P                  4       /* 垂速 P，s^-1 */
-#endif
-#define C_K3_HOLD_VZ_I_NUM              1       /* 垂速 I 分子 */
-#define C_K3_HOLD_VZ_I_DIV              (10 * FLIGHT_LOOP_HZ)
-/* 垂速积分状态上限，Q16 m/s²；约 1 m/s²，防止非零 I 时长期饱和。 */
-#define C_K3_HOLD_VZ_I_LIMIT_Q16        65536
-/* 加速度指令安全限幅，Q16 m/s²；1285816 约 2g，避免极端输入溢出。 */
-#define C_K3_HOLD_ACC_LIMIT_Q16         1285816
-/* Q16 加速度换基础 PWM 的分母，约 2×9.81×65536，与 AutoAlt 一致。 */
-#define C_K3_HOLD_PWM_SCALE             1285816
 
 #endif /* FLIGHT_TUNING_H */
