@@ -123,6 +123,13 @@
 #define C_BARO64_MOTOR_DIAG 0
 #endif
 
+// 64 Hz 气压低通 UART 诊断：复用 Baro64Est 的零点/未滤波 HB，
+// 每个新压力样本同时更新 5/10/20 Hz 三个并联一阶低通，发 BHL 帧。
+// 诊断输出只接 UART；正常手动飞控和 K3 估计器互不影响。
+#ifndef C_BARO64_BHL_DIAG
+#define C_BARO64_BHL_DIAG 0
+#endif
+
 // 64 Hz 纯气压 K3 定高候选：正常飞控入口，复用 K3 按键上升沿和同一套
 // 温补压力估计，高度低通 3000 ms、垂速 2000 ms；定高输出进入混控后
 // 仍由 FlightSafety 处理。默认关闭，独立构建时用 -DC_BARO64_K3_CAND=1。
@@ -177,7 +184,7 @@
 #error "C_BARO_RATE_DIAG 必须走正常手动飞控并启用飞控气压采样"
 #endif
 #if C_BARO64_EST_DIAG \
-	&& (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN || !C_BARO_RATE_DIAG \
+	&& (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN \
 		|| C_BARO_SAMPLE_HZ != 64 || C_BARO_OSR != 8)
 #error "C_BARO64_EST_DIAG 只允许 64 Hz/OSR8 正常飞控气压诊断"
 #endif
@@ -191,6 +198,17 @@
 		|| C_HEIGHT_EST_MOTOR_DIAG \
 		|| (defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG))
 #error "电机气压诊断必须使用手动油门，不能与 K3/AutoAlt/其他电机诊断同开"
+#endif
+#if C_BARO64_BHL_DIAG \
+	&& (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN \
+		|| !C_BARO64_EST_DIAG || C_BARO_SAMPLE_HZ != 64 || C_BARO_OSR != 8)
+#error "BHL 气压低通诊断只允许 64 Hz/OSR8 的 B6 正常飞控诊断"
+#endif
+#if C_BARO64_BHL_DIAG \
+	&& (C_BARO64_K3_ANY || C_AUTO_ALT || C_TWO_STAGE_K3 \
+		|| C_BARO64_MOTOR_DIAG || C_HEIGHT_EST_MOTOR_DIAG \
+		|| (defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG))
+#error "BHL 气压低通诊断必须使用手动油门，不能与 K3/AutoAlt/其他诊断同开"
 #endif
 
 // K3 候选只走正常飞控入口和 64 Hz 温补气压；与旧 K3、AutoAlt、VF 诊断

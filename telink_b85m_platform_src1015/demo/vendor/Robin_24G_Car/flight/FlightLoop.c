@@ -9,6 +9,9 @@
 #if C_BARO64_MOTOR_DIAG
 #include "BaroMotorDiag.h"
 #endif
+#if C_BARO64_BHL_DIAG
+#include "BaroBhlDiag.h"
+#endif
 #if C_BARO64_K3_ANY
 #include "K3Hold.h"
 // K3 候选的控制状态与按键沿锁存；与旧 VF 定高路径互斥。
@@ -768,6 +771,17 @@ static void flight_baro_step(void)
 #if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 			Baro64Est_OnSample(clock_time(), &sample);
 #endif
+#if C_BARO64_BHL_DIAG
+			{
+				s32 hb_q16;
+
+				// 与 B6 同源的未滤波 HB；BHL 三路低通只走 UART。
+				Baro64Est_GetQ16(&hb_q16, NULL, NULL);
+				BaroBhlDiag_OnSample(
+					sample.tick, sample.sequence, sample.pressure_01pa,
+					hb_q16, Baro64Est_GetFlags());
+			}
+#endif
 #if C_BARO64_MOTOR_DIAG
 			{
 				s32 hb_q16;
@@ -963,6 +977,10 @@ void FlightLoop_Init(void)
 #if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 	// 64 Hz 纯气压估计只消费 BaroMeasure 的新序号。
 	Baro64Est_Init(clock_time());
+#endif
+#if C_BARO64_BHL_DIAG
+	// BHL 低通诊断与 B6 共用零点/HB，输出只走 UART。
+	BaroBhlDiag_Init();
 #endif
 #if C_BARO64_MOTOR_DIAG
 	BaroMotorDiag_Init();

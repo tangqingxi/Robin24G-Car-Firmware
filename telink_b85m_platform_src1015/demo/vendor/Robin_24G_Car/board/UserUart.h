@@ -73,12 +73,13 @@ typedef struct{
 #define C_GROUND_UART_DIAG 0
 #endif
 // 地面诊断的 YAW 文本需要 160 字节；K3 串级 K6 帧约 100 字节，留 128 字节；
-// 64 Hz 电机诊断的 PM/B6/BR/BC 实际帧约 70-90 字节，96 字节够用。
+// BHL 帧最坏约 100 字节，也留 128 字节；其余 64 Hz 版本保持 96 字节。
 #if C_GROUND_UART_DIAG
 #define UART_DATA_LEN    160
 #elif (defined(C_BARO64_K3_CASCADE) && C_BARO64_K3_CASCADE) \
 	|| (defined(C_BARO64_K3_CASCADE_HOVER166) \
-		&& C_BARO64_K3_CASCADE_HOVER166)
+		&& C_BARO64_K3_CASCADE_HOVER166) \
+	|| (defined(C_BARO64_BHL_DIAG) && C_BARO64_BHL_DIAG)
 #define UART_DATA_LEN    128
 #else
 #define UART_DATA_LEN    96
