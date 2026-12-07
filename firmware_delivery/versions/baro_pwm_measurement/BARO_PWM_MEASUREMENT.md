@@ -70,8 +70,12 @@ Robin_24G_Car_Flash.map 224,190 字节
 ## 采集
 
 ```powershell
-python tools\uart_sensor_monitor.py --baro-comp --port COM14 --csv data\experiments\baro_pwm_measurement\raw\baro_pwm_YYYYMMDD_HHMMSS_round01.csv
+python tools\uart_sensor_monitor.py --baro-comp --port COM14
 ```
+
+默认保存到 `data\logs\baro_comp_<时间>.csv`；采集后移到
+`data\experiments\baro_pwm_measurement\raw\` 并按轮次改名。需要直接写入
+`raw/` 时可再加 `--csv data\experiments\baro_pwm_measurement\raw\baro_pwm_YYYYMMDD_HHMMSS_round01.csv`。
 
 界面同一条板端时间轴显示：
 - 四路实际 PWM 和均值；

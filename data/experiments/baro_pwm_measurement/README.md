@@ -6,11 +6,14 @@
 ## 采集命令
 
 ```powershell
-python tools\uart_sensor_monitor.py --baro-comp --port COM14 --csv data\experiments\baro_pwm_measurement\raw\baro_pwm_YYYYMMDD_HHMMSS_round01.csv
+python tools\uart_sensor_monitor.py --baro-comp --port COM14
 ```
 
-- 一轮一个原始 CSV，放在 `raw/`。
-- 文件名建议：`baro_pwm_YYYYMMDD_HHMMSS_roundNN.csv`。
+- 默认保存到 `data\logs\baro_comp_<时间>.csv`。
+- 采集完成后把该 CSV 移到 `raw/`，按轮次改名：
+  `baro_pwm_YYYYMMDD_HHMMSS_roundNN.csv`。
+- 如希望直接写入 `raw/`，可再加可选参数：
+  `--csv data\experiments\baro_pwm_measurement\raw\baro_pwm_YYYYMMDD_HHMMSS_round01.csv`。
 - 采集时不要打开其他串口工具，避免抢占 COM14。
 - 采集完成后保持窗口关闭，工具会保存完整 CSV。
 
