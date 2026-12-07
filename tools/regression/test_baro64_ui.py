@@ -357,6 +357,27 @@ def test_baseline_mixed_arrival():
     plot2.timer.stop()
 
 
+def test_b6_baseline():
+    """纯 B6 会话保留兼容：起始停桨段和首次升档确定基准。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+    w = _PMWorker()
+    seq = 0
+    for i in range(10):
+        w.queue.put(_b6_rec(i * 0.06, 1000000, 0, seq + 1))
+        seq += 1
+    w.queue.put(_b6_rec(0.60, 1000165, 60, seq + 1, -140))
+    seq += 1
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "B6"
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准缺失" not in plot.status.get_text()
+    plot.timer.stop()
+
+
 def test_pm_mixed_csv():
     """混合 PM/B6/K6、tick 回绕和 PM 序号断点写入同一张 CSV。"""
     tmp = Path(tempfile.gettempdir()) / (
@@ -620,6 +641,7 @@ def main():
     test_pm_mixed_csv()
     test_pressure_baseline_lock()
     test_baseline_mixed_arrival()
+    test_b6_baseline()
     test_k6_csv()
     test_k6_cascade_csv()
     test_k6_hover_csv()
