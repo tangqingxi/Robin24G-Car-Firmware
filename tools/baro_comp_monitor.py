@@ -695,14 +695,17 @@ class HeightEstPlot:
                 self._baseline_state = "collecting"
                 self._baseline_source = None
                 self._baseline_candidates = []
+                # 旧 B6 基准不能继续用于 PM 曲线；按首条 PM 重新判定。
+                self._p0_01pa = None
             else:
                 return
 
         if kind == "PM":
             if not self._pm_seen:
-                # B6 暂定候选作废，进入 PM 模式。
+                # B6 暂定候选作废，进入 PM 模式；旧基准一并清空。
                 self._pm_seen = True
                 self._baseline_candidates = []
+                self._p0_01pa = None
         elif self._pm_seen:
             # PM 模式下 B6 不参与基准判定。
             return

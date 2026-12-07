@@ -433,6 +433,56 @@ def test_b6_baseline():
     plot.timer.stop()
 
 
+def _b6_locked_plot():
+    """逐帧刷新建立 B6 锁定基准：0/0.300 s 停桨，0.510 s 升档。"""
+    w = _PMWorker()
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    w.queue.put(_b6_rec(0.000, 1000000, 0, 1))
+    plot._refresh()
+    w.queue.put(_b6_rec(0.300, 1000000, 0, 2))
+    plot._refresh()
+    w.queue.put(_b6_rec(0.510, 1000165, 60, 3, -140))
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "B6"
+    assert plot._p0_01pa == 1000000
+    return w, plot
+
+
+def test_b6_to_pm_switch():
+    """B6 锁定后首条 PM 切换基准：清空旧 p0，按 PM 重新判定。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+
+    # 首条 PM 是停桨样本：清空 B6 基准，按 PM 暂定 1000200，显示 0.0 Pa。
+    w, plot = _b6_locked_plot()
+    w.queue.put(_pm_rec(0.600, 1, 0, 1000200))
+    plot._refresh()
+    assert plot._pm_seen
+    assert plot._baseline_state == "collecting"
+    assert plot._p0_01pa is None
+    assert abs(plot.l_vz.get_ydata()[-1]) < 1e-9
+    assert "基准缺失" not in plot.status.get_text()
+    w.queue.put(_pm_rec(0.615, 2, 60, 1000365, -140))
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "PM"
+    assert plot._p0_01pa == 1000200
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    plot.timer.stop()
+
+    # 首条 PM 已是运行档：应提示基准缺失，相对压力曲线为空。
+    w2, plot2 = _b6_locked_plot()
+    w2.queue.put(_pm_rec(0.600, 1, 60, 1000200, -140))
+    plot2._refresh()
+    assert plot2._pm_seen
+    assert plot2._baseline_state == "missing"
+    assert plot2._p0_01pa is None
+    assert len(plot2.l_vz.get_ydata()) == 0
+    assert "基准缺失" in plot2.status.get_text()
+    plot2.timer.stop()
+
+
 def test_pm_mixed_csv():
     """混合 PM/B6/K6、tick 回绕和 PM 序号断点写入同一张 CSV。"""
     tmp = Path(tempfile.gettempdir()) / (
@@ -697,6 +747,7 @@ def main():
     test_pressure_baseline_lock()
     test_baseline_mixed_arrival()
     test_baseline_no_candidate_growth()
+    test_b6_to_pm_switch()
     test_b6_baseline()
     test_k6_csv()
     test_k6_cascade_csv()
