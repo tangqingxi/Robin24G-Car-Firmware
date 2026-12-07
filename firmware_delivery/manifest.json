@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "generated_at": "2026-12-06",
-  "source_commit_latest": "6fa1c2a8574ee0330d326ea5b695bdb7ee994f08",
+  "source_commit_latest": "66ff2d136267ebc73eb49cbb1b8db7f834977b12",
   "current": {
     "flight_baseline": {
       "role": "当前实飞基线（唯一日常）",
@@ -224,7 +224,7 @@
       "flash_address": "0x4000",
       "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1",
       "source_commit": "6fa1c2a8574ee0330d326ea5b695bdb7ee994f08",
-      "source_note": "从 6fa1c2a 构建；复用 Baro64Est 零点/未滤波 HB，5/10/20 Hz 三路并联一阶低通。Q16 alpha 已移到 FlightTuning.h 的“64 Hz BHL 气压低通诊断”区：C_BARO64_BHL_ALPHA5/10/20_Q16 = 25036/39182/51118，按数字 -3 dB 计算。IDE Robin_24G_Car_Flash 已切到 BHL 宏；改 FlightTuning 后 Build 重编全部 85 文件。默认系数下 BIN/ELF 与上一版相同，map 为本版同次构建。",
+      "source_note": "从 6fa1c2a 构建；复用 Baro64Est 零点/未滤波 HB，5/10/20 Hz 三路并联一阶低通。Q16 alpha 已移到 FlightTuning.h 的“64 Hz BHL 气压低通诊断”区：C_BARO64_BHL_ALPHA5/10/20_Q16 = 25036/39182/51118，按数字 -3 dB 计算。IDE Robin_24G_Car_Flash 已切到 BHL 宏；改 FlightTuning 后 Build 重编全部 85 文件。默认系数下 BIN/ELF 与上一版相同，map 为本版同次构建。 IDE makefile.targets 于 66ff2d1 补 BHL 对象/ELF 前置条件；IDE Clean+Build 85 文件通过，IDE BIN 31860/A0AE...。",
       "key_params": {
         "sample_hz": 64,
         "osr": 8,
@@ -256,12 +256,14 @@
         "ide_config": "TC_PLATFORM_SDK_122X / Robin_24G_Car_Flash",
         "ide_bin": "telink_b85m_platform_src1015/project/tlsr_tc32/tc122x/Robin_24G_Car_Flash/Robin_24G_Car_Flash.bin",
         "ide_bin_bytes": 31860,
-        "ide_bin_sha256": "102B15072C938AF5C1F47D8B2CB4439C4AC5D4B081E42B0ACD0B1222B65326A2"
+        "ide_bin_sha256": "A0AE4228A961BF554EDE2030FBCB5D87C626B1FB9DD312A2454975222B799F4B",
+        "ide_makefile_targets": "telink_b85m_platform_src1015/project/tlsr_tc32/tc122x/makefile.targets",
+        "ide_fix": "makefile.targets 持久补入 BaroBhlDiag.o 和编译规则，并把 BHL 对象挂到 TC_PLATFORM_SDK_122X.elf 前置条件，避免 IDE 自动生成 subdir.mk 漏文件时链接 undefined reference。"
       },
       "frame_example": "BHL,3,00003000,1013250,85,39,55,68,1,0",
       "collect_command": "python tools/baro_bhl_monitor.py --port COM14 --csv data/logs/baro_bhl_20261207.csv",
       "host_regression": "通过：baro64_bhl（cm 帧/单位/valid/tx_drop、阶跃 h5=39<h10=55<h20=68 cm、5/10/20 Hz 正弦 -3.01/-3.01/-3.16 dB、最坏帧 72 B）、baro bhl monitor（五子图/CSV/gap）、完整 run_key_regression.ps1。IDE 增量验收：临时 5 Hz 25036→26000 重编 85 文件，对象 0x6590；恢复 25036 后 0x61CC。",
-      "tc32_build": "通过；从 6fa1c2a 独立重建 BIN/ELF 与交付件逐字节一致，map 因路径不同；IDE Robin_24G_Car_Flash Clean+Build 85 文件通过，IDE BIN 31860/102B...",
+      "tc32_build": "通过；从 6fa1c2a 独立重建 BIN/ELF 与交付件逐字节一致，map 因路径不同；IDE 于 66ff2d1 修复 BHL 对象链接后 Clean+Build 85 文件通过，IDE BIN 31860/A0AE...。",
       "board_test": "待测；烧录 0x4000，COM14 五子图确认零点前后 valid、三路对齐、5/10/20 依次更快、tx_drop/seq；改 FlightTuning Q16 后 IDE Build 即可重新生成。"
     }
   },

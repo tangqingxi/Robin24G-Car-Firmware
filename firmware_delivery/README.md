@@ -20,7 +20,7 @@ cascade_pi    33220 字节  SHA256 7AB64926B362B6398C565C82B9033D8B1B97445DD236E
 baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207  0x4000
 motor_diag    34388 字节  SHA256 570FC0E71843F383BB34887E6DFA751F302FC0BE034167F9C6579DE03A519252  0x4000
 bhl_diag      31860 字节  SHA256 21ACD680AFDC9BBCEE010367D7E8DFA4D3CD1B730483747CD14302B2FEDD5F2E  0x4000
-bhl_ide       31860 字节  SHA256 102B15072C938AF5C1F47D8B2CB4439C4AC5D4B081E42B0ACD0B1222B65326A2  0x4000
+bhl_ide       31860 字节  SHA256 A0AE4228A961BF554EDE2030FBCB5D87C626B1FB9DD312A2454975222B799F4B  0x4000
 ```
 
 版本包内均含同次构建的 BIN、ELF、map 和说明。校验命令见文末。
@@ -37,7 +37,7 @@ bhl_ide       31860 字节  SHA256 102B15072C938AF5C1F47D8B2CB4439C4AC5D4B081E42
 | BHL 低通系数 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightTuning.h` 的“64 Hz BHL 气压低通诊断”区（`C_BARO64_BHL_ALPHA5/10/20_Q16`） |
 | BHL 低通诊断模块 | `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/diagnostics/BaroBhlDiag.c` |
 | BHL 五子图界面/CSV | `python tools/baro_bhl_monitor.py --port COM14 --csv data/logs/baro_bhl.csv` |
-| IDE BHL 构建 | `TC_PLATFORM_SDK_122X` / `Robin_24G_Car_Flash`，Clean+Build 生成 `Robin_24G_Car_Flash/Robin_24G_Car_Flash.bin` |
+| IDE BHL 构建 | `TC_PLATFORM_SDK_122X` / `Robin_24G_Car_Flash`，Clean+Build 生成 `Robin_24G_Car_Flash/Robin_24G_Car_Flash.bin`；`makefile.targets` 补 BHL 对象/ELF 前置条件 |
 | COM14 实时界面入口 | `tools/uart_sensor_monitor.py --baro-comp --port COM14` |
 | TC32 构建脚本 | `tools/build_tc32_flight.py` |
 | 完整关键回归入口 | `tools/regression/run_key_regression.ps1` |

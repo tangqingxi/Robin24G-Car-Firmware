@@ -78,7 +78,11 @@ telink_b85m_platform_src1015\project\tlsr_tc32\tc122x\Robin_24G_Car_Flash\Robin_
 ```
 
 当前正式 IDE BIN：31860 字节，SHA256
-`102B15072C938AF5C1F47D8B2CB4439C4AC5D4B081E42B0ACD0B1222B65326A2`。
+`A0AE4228A961BF554EDE2030FBCB5D87C626B1FB9DD312A2454975222B799F4B`。
+
+如果 IDE 自动生成的 `subdir.mk` 漏掉 `BaroBhlDiag.c`，`makefile.targets`
+会持久补入 `BaroBhlDiag.o` 和 ELF 前置条件；`BaroBhlDiag_Init` /
+`BaroBhlDiag_OnSample` 的 undefined reference 由此修复。
 `makefile.targets` 已把 `FlightTuning.h` 作为所有对象的依赖；改上面任一
 Q16 系数后点 Build 会重编全部 85 个文件。验收时把 5 Hz 系数临时改为
 26000，增量 Build 后 `BaroBhlDiag.o` 出现 `0x00006590`；恢复 25036 后
