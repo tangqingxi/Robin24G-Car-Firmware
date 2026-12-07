@@ -27,17 +27,17 @@ versions/hover166/BARO64_K3_CASCADE_HOVER166.md
 
 | 项目 | 值 |
 |---|---|
-| 源码 | `9e2bce7`（新版 K3 定高/杆量控垂速 + Hz 滤波入口） |
+| 源码 | `2e3f0ba`（新版 K3 中位去限幅 + Hz 滤波入口） |
 | 构建开关 | `-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_K3_CASCADE_HOVER166=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DFLIGHT_TUNING_GROUP=1` |
-| 字节数 | BIN 33732 / ELF 161572 / map 293802 |
-| SHA256 | BIN `7BD0069D5E6CCD4AB454264CA5B684F7FC8F05A16A5F1F0995DE7565F838EFB7` |
-| 烧录地址 | `0x4000`（结束 `0xC3C4`，应用区剩余 11324 字节） |
-| 关键参数 | 高度截止 0.05305165 Hz（编译期→3000 ms；纯诊断高度仍 500 ms），垂速截止 0.07957747 Hz（→2000 ms）；中位死区 30 杆量；中位高度 P=0.15 s⁻¹，目标升/降限速 100/50 mm/s；离中满杆上升 1500 mm/s、下降 500 mm/s；共用垂速 P=4、I=0.10 s⁻²；积分限幅 2571632 Q16（约 4g 状态行程，a_cmd 仍夹 2g）；取消固定悬停 PWM 176 和切入过渡，基础总油门取切入前实际手动油门 |
-| 主机回归 | 通过：新版 `k3_hover166`（中位锁高一次、满杆 1500/500、离中高度误差不参与、回中只锁一次、切换积分/总油门连续、实际 PWM 60/330 积分冻结和反向恢复、K6 bit6/PWM）、`baro64_fc_default/height/vz`（默认与改动前一致，临时高度/垂速截止频率各自响应变化）、`baro64_k3_flow`、锁存 P–PI、纯 P、电机诊断、离线回放、完整 `run_key_regression.ps1` |
-| TC32 构建 | 通过；从 `9e2bce7` 独立重建 BIN/ELF 逐字节一致，map 因路径 SHA 不同；默认 Hz 下 BIN/ELF 与上一版相同，Baro64Est.o 无软浮点符号 |
-| IDE 验收 | 临时 `C_K3_HOLD_STICK_VZ_UP_MM_S=1400` 增量 Build 重编 84 文件，K3Hold.o 为 1400 Q16，实际目标 1400；恢复 1500/500 后再重编 84 文件 |
+| 字节数 | BIN 33572 / ELF 161412 / map 303637 |
+| SHA256 | BIN `F1B0EB6E8E4628E9803B3A9D548AFE64DAF2E07C3F2D8CFFFF9EA0D64C269358` |
+| 烧录地址 | `0x4000`（结束 `0xC324`，应用区剩余 11484 字节） |
+| 关键参数 | 高度截止 0.05305165 Hz（编译期→3000 ms；纯诊断高度仍 500 ms），垂速截止 0.07957747 Hz（→2000 ms）；中位死区 30 杆量；中位高度 P=0.15 s⁻¹，目标垂速=P×e_z 直接送入 PI，不做 100/50 裁剪（bit0/1 不置位）；历史锁存回退仍 100/50；离中满杆上升 1500 mm/s、下降 500 mm/s；共用垂速 P=4、I=0.10 s⁻²；积分限幅 2571632 Q16（约 4g 状态行程，a_cmd 仍夹 2g）；取消固定悬停 PWM 176 和切入过渡，基础总油门取切入前实际手动油门 |
+| 主机回归 | 通过：新版 `k3_hover166`（中位 10 m 误差目标约 ±1499 mm/s、越过旧 -0.10/+0.05 且 bit0/1 不置位；中位锁高一次、满杆 1500/500、离中高度误差不参与、回中只锁一次、切换积分/总油门连续、实际 PWM 60/330 积分冻结和反向恢复、K6 bit6/PWM）、`baro64_fc_default/height/vz`（默认与改动前一致，临时高度/垂速截止频率各自响应变化）、`baro64_k3_flow`、历史 `k3_cascade` 仍 100/50、纯 P、电机诊断、离线回放、完整 `run_key_regression.ps1` |
+| TC32 构建 | 通过；从 `2e3f0ba` 独立重建 BIN/ELF 逐字节一致，map 因路径 SHA 不同；中位去限幅后 BIN/ELF/map 为本版同次构建，Baro64Est.o 无软浮点符号 |
+| IDE 验收（中位去限幅前） | 临时 `C_K3_HOLD_STICK_VZ_UP_MM_S=1400` 增量 Build 重编 84 文件，K3Hold.o 为 1400 Q16，实际目标 1400；恢复 1500/500 后再重编 84 文件 |
 | RAM | `.bss` 2154 字节（0x841470–0x841CDA）；链接上限 0x841DA8，余量 206 字节 |
-| 板测 | 待测；第一轮拆桨，中位短按检查锁高/首拍连续，上推/下拉检查 1.5/0.5 m/s 方向和 PWM，回中检查只锁一次新高度，第二次按键检查平滑退出 |
+| 板测 | 待测；第一轮拆桨，中位短按检查锁高/首拍连续；中位较大高度误差时 K6 target_vz 可超过旧 100/50 且 bit0/1 不置位；上推/下拉、回中只锁一次、第二次按键平滑退出 |
 | 旧固定 176/500 版 | `git show f326e1c:firmware_delivery/versions/hover166/`（源码 `851c03d`） |
 | 175 基准版 | `git show dbaccc0:firmware_delivery/versions/hover166/`（源码 `daeccdb`） |
 | 166 基准 0.5 秒版 | `git show d20fdd8:firmware_delivery/versions/hover166/`（源码 `1339488`） |

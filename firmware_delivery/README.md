@@ -5,7 +5,7 @@
 | 用途 | 版本 | BIN | 说明 |
 |---|---|---|---|
 | 日常飞行 | 现行 baseline（源码 29215e9） | [Robin_24G_Car_flight_control_baseline.bin](Robin_24G_Car_flight_control_baseline.bin) | [INVENTORY.md](INVENTORY.md) |
-| 本轮待测 | 新版 K3 中位定高/杆量控垂速（1.5/0.5 m/s，hover166 版本包） | [Robin_24G_Car_baro64_k3_cascade_hover166.bin](versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin) | [BARO64_K3_CASCADE_HOVER166.md](versions/hover166/BARO64_K3_CASCADE_HOVER166.md) |
+| 本轮待测 | 新版 K3 中位定高（目标垂速不限幅）/杆量控垂速（1.5/0.5 m/s，hover166 版本包） | [Robin_24G_Car_baro64_k3_cascade_hover166.bin](versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin) | [BARO64_K3_CASCADE_HOVER166.md](versions/hover166/BARO64_K3_CASCADE_HOVER166.md) |
 | 回退 | K3 锁存油门 P–PI | [Robin_24G_Car_baro64_k3_cascade_pi.bin](versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin) | [BARO64_K3_CASCADE_PI.md](versions/cascade_pi/BARO64_K3_CASCADE_PI.md) |
 | 诊断 | 64 Hz 纯气压高度/垂速验证 | [Robin_24G_Car_baro64_est_diag.bin](versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin) | [BARO64_EST_DIAG.md](versions/baro64_est_diag/BARO64_EST_DIAG.md) |
 | 电机诊断 | 64 Hz 气压计电机诊断（PM/MK） | [Robin_24G_Car_baro64_motor_diag.bin](versions/baro64_motor_diag/Robin_24G_Car_baro64_motor_diag.bin) | [BARO64_MOTOR_DIAG.md](versions/baro64_motor_diag/BARO64_MOTOR_DIAG.md) |
@@ -14,7 +14,7 @@
 
 ```text
 baseline      24516 字节  SHA256 C4DE867D9C8C0B0937382EABF50DAFD307FD43BDA2994A98DE43473FEAAB07F2  0x4000
-hover166      33732 字节  SHA256 7BD0069D5E6CCD4AB454264CA5B684F7FC8F05A16A5F1F0995DE7565F838EFB7  0x4000
+hover166      33572 字节  SHA256 F1B0EB6E8E4628E9803B3A9D548AFE64DAF2E07C3F2D8CFFFF9EA0D64C269358  0x4000
 cascade_pi    33220 字节  SHA256 7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2  0x4000
 baro64_diag   33300 字节  SHA256 3B66D2947F1F7B4E5570AFEAAD6A847DB8D79EA0433976054335EB63FAD67207  0x4000
 motor_diag    34388 字节  SHA256 570FC0E71843F383BB34887E6DFA751F302FC0BE034167F9C6579DE03A519252  0x4000
@@ -49,7 +49,7 @@ motor_diag    34388 字节  SHA256 570FC0E71843F383BB34887E6DFA751F302FC0BE03416
 ## 版本包
 
 ```text
-versions/hover166/       新版 K3 中位定高/杆量控垂速（hover166 版本包）：BIN/ELF/map/BARO64_K3_CASCADE_HOVER166.md
+versions/hover166/       新版 K3 中位定高（不限幅）/杆量控垂速（hover166 版本包）：BIN/ELF/map/BARO64_K3_CASCADE_HOVER166.md
 versions/cascade_pi/     锁存油门 P–PI 回退：BIN/ELF/map/BARO64_K3_CASCADE_PI.md
 versions/baro64_est_diag/ 64 Hz 纯气压诊断：BIN/ELF/map/BARO64_EST_DIAG.md
 versions/baro64_motor_diag/ 64 Hz 气压计电机诊断：BIN/ELF/map/BARO64_MOTOR_DIAG.md

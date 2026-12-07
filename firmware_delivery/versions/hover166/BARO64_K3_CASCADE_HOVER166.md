@@ -37,9 +37,9 @@ P–PI）和 `C_BARO64_K3_CAND`（纯 P）互斥，三选一。
 | `C_K3_HOLD_STICK_VZ_UP_MM_S` | 1500 | mm/s，正数幅值 | 离中满杆上升 |
 | `C_K3_HOLD_STICK_VZ_DOWN_MM_S` | 500 | mm/s，正数幅值 | 离中满杆下降 |
 | `C_K3_HOLD_STICK_CENTER_DEADBAND` | 30 | 油门杆量（±307 的绝对值） | 中位/离中判定 |
-| `C_K3_HOLD_H_P_Q16` | 9830 | Q16，1/s（0.15 s⁻¹） | 中位高度外环 |
-| `C_K3_HOLD_VZ_UP_MM_S` | 100 | mm/s，正数幅值 | 中位目标上升限速 |
-| `C_K3_HOLD_VZ_DOWN_MM_S` | 50 | mm/s，正数幅值 | 中位目标下降限速 |
+| `C_K3_HOLD_H_P_Q16` | 9830 | Q16，1/s（0.15 s⁻¹） | 新版 K3 中位直接 P×e_z |
+| `C_K3_HOLD_VZ_UP_MM_S` | 100 | mm/s，正数幅值 | 仅历史锁存回退用；新版 K3 中位不使用 |
+| `C_K3_HOLD_VZ_DOWN_MM_S` | 50 | mm/s，正数幅值 | 仅历史锁存回退用；新版 K3 中位不使用 |
 | `C_K3_HOLD_VZ_P` | 4 | 1/s | 共用垂速环 |
 | `C_K3_HOLD_VZ_I_NUM` | 1 | 分子 | 共用垂速环 |
 | `C_K3_HOLD_VZ_I_DIV` | 10×控制频率 | 分母，1/s² | 共用垂速环，I=0.10 s⁻² |
@@ -77,9 +77,10 @@ P–PI）和 `C_BARO64_K3_CAND`（纯 P）互斥，三选一。
 
 - 首次进入中位或从离中回到中位时，只在切换沿锁存当拍估计高度一次；
 - 继续停在中位时不再重复锁高；
-- 高度误差 `e_z = z_ref_ned - z_ned` 经 `C_K3_HOLD_H_P_Q16` 生成
-  目标垂速，NED 下夹到 `[-上升限速, +下降限速]`，即上升最多
-  100 mm/s、下降最多 50 mm/s。
+- 目标垂速 = `C_K3_HOLD_H_P_Q16 × (z_ref_ned - z_ned)`，直接送入
+  共用垂速 PI；
+- 新版取消原先的 ±0.10/0.05 m/s 目标垂速限幅，也不再设置
+  `limit_flags` bit0/bit1；历史锁存油门 P–PI 回退仍保留该限幅。
 
 ### 离中控垂速
 
@@ -89,7 +90,7 @@ P–PI）和 `C_BARO64_K3_CAND`（纯 P）互斥，三选一。
 - 按超出死区的杆量线性映射：
   `目标 = 死区边缘 0 → 满杆 1.50 m/s 上升 / 0.50 m/s 下降`；
 - 内部 NED 向下为正：上升映射为负，下降映射为正；
-- 高度外环的 100/50 mm/s 限速不作用于本分支。
+- 离中不使用高度外环，目标只由杆量映射决定。
 
 ### 共用垂速 PI
 
@@ -115,10 +116,10 @@ K6,tick_hex,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
 ```
 
 - `limit_flags` bit6=1：离中杆量控垂速；bit6=0：中位定高；
-- bit0/1：中位高度外环上升/下降限速；bit2 修正限幅；bit3 变化率；
-  bit4 输出限幅；bit5 积分冻结；
-- `target_vz_up_mm_s`：向上为正的目标垂速；中位来自高度外环，
-  离中来自杆量映射；
+- bit0/1：仅历史锁存回退的中位升/降限幅；新版 K3 中位不再置位；
+  bit2 修正限幅；bit3 变化率；bit4 输出限幅；bit5 积分冻结；
+- `target_vz_up_mm_s`：向上为正的目标垂速；中位来自高度 P×误差
+  （不限幅），离中来自杆量映射；
 - `vz_mm_s`：向上为正的估计垂速；`pwm0..3`：FlightSafety 后实际 PWM；
 - `base_thr`：切入时的实际基础总油门；`trim`：PI 修正；
   `req_thr`：总请求油门；`base_pwm`：切入基础 PWM；
@@ -134,7 +135,9 @@ K6,tick_hex,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
 - 中位切入首拍/首个控制拍连续，锁高一次；
 - 满杆上升目标 = `C_K3_HOLD_STICK_VZ_UP_MM_S`（1500 mm/s），
   满杆下降 = `C_K3_HOLD_STICK_VZ_DOWN_MM_S`（500 mm/s）；
-- 中位高度外环上升/下降限速 100/50 mm/s；
+- 中位 10 m 高度误差时目标约 ±1499 mm/s，分别越过旧 -0.10/+0.05 m/s
+  限速，方向正确，limit_flags bit0/bit1 不置位；
+- 历史锁存回退仍保持 100/50 mm/s 目标限幅；
 - 离中时改变高度误差，目标垂速不变；
 - 离中回中锁存新高度，继续停中位不重复锁高；
 - 离中/中位切换时基础油门不变、积分不重置、总油门每拍最多变化
@@ -173,39 +176,40 @@ K6,tick_hex,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
 IDE 构建 BIN（1500 验收件）：
 `telink_b85m_platform_src1015/project/tlsr_tc32/tc122x/Robin_24G_Car_Flash/Robin_24G_Car_Flash.bin`
 33732 字节，SHA256 `8E2B7A48CF1BCC9FB4E5889D15EE4FF7AC8624B0AFE53E7636CB4709AEFC7608`。
-该 8E2B 是满杆限速验收件（Hz 参数接入前）；Hz 默认仍为 3000/2000 ms，
-正式交付 BIN/ELF 与上一版一致，map 为本版同次构建。
+该 8E2B 是满杆限速验收件（Hz 入口和中位去限幅之前）；当前中位去限幅
+已改变控制输出，正式 BIN/ELF 以本节下方 TC32 构建为准。
 正式交付 BIN 使用 TC32 构建脚本，路径和 SHA 见下。
 
 ## 构建结果
 
 ```text
-BIN：33732 字节
-SHA256：7BD0069D5E6CCD4AB454264CA5B684F7FC8F05A16A5F1F0995DE7565F838EFB7
-ELF：161572 字节
-map：293802 字节（与 BIN/ELF 同次构建）
+BIN：33572 字节
+SHA256：F1B0EB6E8E4628E9803B3A9D548AFE64DAF2E07C3F2D8CFFFF9EA0D64C269358
+ELF：161412 字节
+map：303637 字节（与 BIN/ELF 同次构建）
 烧录地址：0x4000
-结束地址：0x4000 + 33732 = 0xC3C4
-应用区上限 0xF000，剩余 11324 字节
+结束地址：0x4000 + 33572 = 0xC324
+应用区上限 0xF000，剩余 11484 字节
 
-text 33236 / data 408 / bss 2154
+text 33080 / data 408 / bss 2154
 .bss 起始：0x841470
 .bss 结束：0x841CDA
 链接上限（预留 600 字节栈）：0x841DA8
 实际链接余量：0xCE = 206 字节
 ```
 
-从源码提交 `9e2bce7` 独立重建 BIN/ELF 与交付件逐字节一致；map 因
-构建目录绝对路径不同会有 SHA 差异。Hz 入口默认仍换算为 3000/2000 ms，
-所以默认 BIN/ELF 与上一版相同；map 是本版同次构建的新文件。
+从源码提交 `2e3f0ba` 独立重建 BIN/ELF 与交付件逐字节一致；map 因
+构建目录绝对路径不同会有 SHA 差异。本次中位去限幅改变了 BIN/ELF；
+Hz 入口默认仍换算为 3000/2000 ms。
 
 ## 版本历史
 
 - 旧固定悬停 176/500 ms 版：`f326e1c:firmware_delivery/versions/hover166/`
   （源码 `851c03d`）；175 基准版在 `dbaccc0`；166 基准 0.5 秒版在
   `d20fdd8`，2 秒版在 `a9f2f36`，旧 4 单位/拍版在 `3dd0c49`。
-- Hz 截止频率入口接入：`9e2bce7`；默认仍为 3000/2000 ms，BIN/ELF
-  不变，map 为本版同次构建。
+- Hz 截止频率入口接入：`9e2bce7`；默认仍为 3000/2000 ms。
+- 中位去限幅：`2e3f0ba`；新版中位目标由 P×e_z 直接生成，不再做
+  ±0.10/0.05 m/s 限幅；历史锁存回退保留 100/50。
 - 当前交付目录只保留本新版 K3 定高/杆量控垂速、1500/500 满杆映射
   和 30 杆量死区版本。
 
@@ -219,6 +223,8 @@ text 33236 / data 408 / bss 2154
    方向变化；回中后 bit6=0，重新锁存当前高度；
 3. 下拉满杆：target_vz≈-500 mm/s，PWM 朝减推力方向变化；
 4. 离中时高度误差不参与：K6 target_vz 只随杆量变化；
-5. 回中只锁一次新高度；继续停中位不应重复锁高；
-6. 第二次短按 K3：总油门按每拍 4 单位平滑交回手动；
-7. 实际 PWM 到 330/60 时 K6 bit5 置位，反向推杆后 bit5 清除。
+5. 中位制造较大高度误差时，K6 target_vz 可超过旧 100/50 mm/s，
+   bit0/1 不应置位；拆桨观察实际 PWM 边界和 bit5；
+6. 回中只锁一次新高度；继续停中位不应重复锁高；
+7. 第二次短按 K3：总油门按每拍 4 单位平滑交回手动；
+8. 实际 PWM 到 330/60 时 K6 bit5 置位，反向推杆后 bit5 清除。
