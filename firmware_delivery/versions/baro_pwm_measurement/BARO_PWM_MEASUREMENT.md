@@ -40,19 +40,19 @@ python tools\build_tc32_flight.py --define=-DC_BARO_PWM_MEASURE=1
 ## 镜像
 
 ```text
-Robin_24G_Car_Flash.bin  34,916 字节
-  SHA256 B5489459DEB956268E4DD0D8A0F2989E073A69FD5962E3AF4D2EA176293253E5
-Robin_24G_Car_Flash.elf 164,432 字节
-  SHA256 B20B24EE2CAA81349F65814AE0F4B0A367DA6767AF5AEC9A88AD912EBEEE4C65
-Robin_24G_Car_Flash.map 223,608 字节
-  SHA256 6BF20A5B061DC56372816D6FB31650FC6C272E69935163850160EA4B645081BC
+Robin_24G_Car_Flash.bin  35,044 字节
+  SHA256 EDDFC5D24A03FA034569C57313B6AE18E7A81D679B9C2A34A8F9E5EE67F7A849
+Robin_24G_Car_Flash.elf 164,656 字节
+  SHA256 D440B5A6074127D93B5D71A18F65B488BAB516EE1CF31836E7515F17C81E10D9
+Robin_24G_Car_Flash.map 224,190 字节
+  SHA256 0162D2B561FD03B2489E18A553763C647DFE903D4647B9C4054DF946D52D311E
 ```
 
 - 烧录地址：`0x4000`
-- 应用区：text 34,428；data 408；bss 2,238；BIN 末 `0xC864`；
-  `0x4000` 起剩余 10,140 字节。
-- RAM：`_end_bss_ = 0x841D2E`；按链接脚本保留 600 字节栈后上限
-  `0x841DA8`，余 122 字节。
+- 应用区：text 34,556；data 408；bss 2,250；BIN 末 `0xC8E4`；
+  `0x4000` 起剩余 10,012 字节。
+- RAM：`_end_bss_ = 0x841D3A`；按链接脚本保留 600 字节栈后上限
+  `0x841DA8`，余 110 字节。
 - ELF 中已确认 `BaroPwmMeasure_OnSample`、`BaroPwmMeasure_Service`、
   `BaroVerticalEstimate_Step`、`VerticalControl_Update`。
 
@@ -80,6 +80,20 @@ python tools\uart_sensor_monitor.py --baro-comp --port COM14 --csv data\experime
 有逐压力样本 PM 数据时优先用 PM；没有 PM 时回退 B6/K6。K3 关闭时 PWM、
 HB、压力照常显示。状态栏显示绝对压力、LPC2623 温度原始计数和年龄、
 HB 零点就绪、PM 帧率和序号断点。K6 的估计高度/垂速和模式仍写入 CSV。
+
+## 本次修复回归
+
+- PM 重复回传：走真实 `FlightLoop_Process`，`BaroMeasure_GetSample` 在多个
+  控制拍重复返回同一 seq/pressure_tick。串口畅通时 64 个新样本得到 64 条
+  唯一 PM；重复 seq 不覆盖待发帧、不增加 `pm_drop`；帧保留首次锁存的 PWM
+  和 tick。
+- 串口忙：同一 seq 重现后恢复发送，`pm_drop` 保持 0；新样本替换尚未发出的
+  旧帧时只计一次丢帧，替换帧的 `drop=1`。
+- 相对压力基准：起始停桨段首次离开时锁存；升档后显示 16.5 Pa；真实绘图
+  缓存裁剪、窗口平移和再次回零都不改写基准；新一轮重新建立基准；缺少
+  起始停桨数据时提示“基准缺失”。
+- 完整 `toolsegressionun_key_regression.ps1` 通过；默认关闭构建无 PM
+  发送符号，测量构建包含 `BaroPwmMeasure_*`。
 
 ## 烧录后短采检查
 

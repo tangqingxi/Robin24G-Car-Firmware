@@ -218,6 +218,102 @@ def test_pm_measurement_plot():
     plot.timer.stop()
 
 
+def _pm_rec(rel, seq, pwm, p, hb=0):
+    return {
+        "kind": "PM", "rel_s": rel, "seq": seq,
+        "pwm0": pwm, "pwm1": pwm, "pwm2": pwm, "pwm3": pwm,
+        "p_01pa": p, "hb_mm": hb, "est_flags": 3,
+        "temp_raw": 93000, "temp_tick": 0x1000,
+        "pm_ctrl_tick": 0x1000 + 240000, "pm_temp_valid": 1,
+        "pm_drop": 0,
+    }
+
+
+class _PMWorker:
+    def __init__(self):
+        self.queue = queue.Queue()
+        self.error = ""
+        self.counts = {"PM": 0}
+        self.bad = 0
+        self.last_b6 = None
+        self.last_k6 = None
+
+    def stop(self):
+        pass
+
+    def join(self, timeout=None):
+        pass
+
+
+def test_pressure_baseline_lock():
+    """起始停桨锁存；缓存裁剪/回零不改写；新一轮重建；缺失提示。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+    w = _PMWorker()
+    seq = 0
+    for i in range(10):
+        w.queue.put(_pm_rec(i * 0.01, seq + 1, 0, 1000000))
+        seq += 1
+    w.queue.put(_pm_rec(0.11, seq + 1, 60, 1000165, -140))
+    seq += 1
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准已锁" in plot.status.get_text()
+
+    # 真实缓存裁剪：3 万条以上后旧记录被删除，基准不能变。
+    for i in range(30050):
+        w.queue.put(_pm_rec(0.12 + i * 0.001, seq + 1, 190, 1000100))
+        seq += 1
+    w.queue.put(_pm_rec(31.0, seq + 1, 60, 1000165, -140))
+    seq += 1
+    plot._refresh()
+    assert len(plot.records) < 30001
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+
+    # 再次回零不改写基准。
+    w.queue.put(_pm_rec(31.01, seq + 1, 0, 1000000))
+    seq += 1
+    plot._refresh()
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1]) < 1e-9
+
+    # 混合 B6 不能让已锁存基准随数据源切换。
+    w.queue.put({"kind": "B6", "rel_s": 31.02, "seq": 1,
+                 "p_01pa": 999900, "hb_mm": 0, "est_flags": 3,
+                 "pwm0": 0, "pwm1": 0, "pwm2": 0, "pwm3": 0})
+    plot._refresh()
+    assert plot._p0_01pa == 1000000
+
+    # 新一轮重新建立基准。
+    w2 = _PMWorker()
+    seq2 = 0
+    for i in range(5):
+        w2.queue.put(_pm_rec(i * 0.01, seq2 + 1, 0, 1000200))
+        seq2 += 1
+    w2.queue.put(_pm_rec(0.06, seq2 + 1, 60, 1000365, -140))
+    plot2 = HeightEstPlot(w2, "unused.csv", window=5.0)
+    plot2.build()
+    plot2._refresh()
+    assert plot2._p0_01pa == 1000200
+    assert abs(plot2.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    plot.timer.stop()
+    plot2.timer.stop()
+
+    # 缺少起始停桨段时提示基准缺失。
+    w3 = _PMWorker()
+    w3.queue.put(_pm_rec(0.0, 1, 60, 1000165, -140))
+    plot3 = HeightEstPlot(w3, "unused.csv", window=5.0)
+    plot3.build()
+    plot3._refresh()
+    assert plot3._baseline_state == "missing"
+    assert "基准缺失" in plot3.status.get_text()
+    plot3.timer.stop()
+
+
 def test_pm_mixed_csv():
     """混合 PM/B6/K6、tick 回绕和 PM 序号断点写入同一张 CSV。"""
     tmp = Path(tempfile.gettempdir()) / (
@@ -479,6 +575,7 @@ def main():
     test_pm_parse()
     test_pm_measurement_plot()
     test_pm_mixed_csv()
+    test_pressure_baseline_lock()
     test_k6_csv()
     test_k6_cascade_csv()
     test_k6_hover_csv()

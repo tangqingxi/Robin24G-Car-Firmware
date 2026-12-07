@@ -516,6 +516,9 @@ class HeightEstPlot:
         self.window = max(float(window or 10.0), 2.0)
         self.duration = duration
         self.records = []
+        self._baseline_state = "collecting"
+        self._baseline_candidates = []
+        self._p0_01pa = None
         self.mode = None
         self.fig = None
         self.timer = None
@@ -590,6 +593,7 @@ class HeightEstPlot:
             except queue.Empty:
                 return
             self.records.append(rec)
+            self._update_baseline(rec)
             if len(self.records) > 30000:
                 del self.records[:8000]
 
@@ -655,6 +659,57 @@ class HeightEstPlot:
                                loc="lower center", bbox_to_anchor=(0.5, 1.005),
                                ncol=2, frameon=False, fontsize=9)
 
+    def _pwm_avg(self, rec):
+        """四路 PWM 都有值时返回平均值，否则返回 None。"""
+        vals = [rec.get(f"pwm{i}") for i in range(4)]
+        if not all(v is not None for v in vals):
+            return None
+        return sum(vals) / 4.0
+
+    def _update_baseline(self, rec):
+        """起始连续停桨段锁存基准；首次离开时定值，之后不再改写。"""
+        if self._baseline_state != "collecting":
+            return
+        if rec.get("kind") not in ("PM", "B6"):
+            return
+        p = rec.get("p_01pa")
+        pwm = self._pwm_avg(rec)
+        if p is None or pwm is None:
+            return
+        self._baseline_candidates.append(
+            (rec["rel_s"], rec["kind"], p, pwm))
+        pm, b6 = [], []
+        for _, kind, value, pw in sorted(
+                self._baseline_candidates, key=lambda x: x[0]):
+            if pw <= 5:
+                (pm if kind == "PM" else b6).append(value)
+            else:
+                if pm:
+                    p0 = statistics.median(pm)
+                elif b6:
+                    p0 = statistics.median(b6)
+                else:
+                    self._baseline_state = "missing"
+                    self._baseline_candidates = []
+                    return
+                self._p0_01pa = p0
+                self._baseline_state = "locked"
+                self._baseline_candidates = []
+                return
+
+    def _provisional_p0(self):
+        """锁存前用已收集的起始停桨压力中位数显示，PM 优先。"""
+        pm, b6 = [], []
+        for _, kind, value, pw in sorted(
+                self._baseline_candidates, key=lambda x: x[0]):
+            if pw <= 5:
+                (pm if kind == "PM" else b6).append(value)
+        if pm:
+            return statistics.median(pm)
+        if b6:
+            return statistics.median(b6)
+        return None
+
     def _pm_records(self):
         """PM 行按板端相对时间排序，处理混合帧到达顺序。"""
         return sorted((r for r in self.records if r["kind"] == "PM"),
@@ -713,28 +768,20 @@ class HeightEstPlot:
         return xs, ys
 
     def _rel_pressure_series(self):
-        """温补压力相对起始停桨段的变化，Pa；CSV 仍保留原始 p_01pa。"""
+        """温补压力相对起始停桨基准的变化，Pa；CSV 仍保留原始 p_01pa。"""
         recs = self._pm_records()
         if not recs:
             recs = sorted((r for r in self.records if r["kind"] == "B6"),
                           key=lambda r: r["rel_s"])
         if not recs:
             return [], []
-        # 起始停桨段：从第一条记录开始，连续 PWM 均值 <=5 的样本。
-        stop = []
-        for rec in recs:
-            vals = [rec.get(f"pwm{i}") for i in range(4)]
-            if (all(v is not None for v in vals)
-                    and sum(vals) / 4.0 <= 5):
-                stop.append(rec)
-            else:
-                break
-        valid_p = [r for r in stop if r.get("p_01pa") is not None]
-        if not valid_p:
-            valid_p = [r for r in recs if r.get("p_01pa") is not None]
-        if not valid_p:
-            return [], []
-        p0 = statistics.median(r["p_01pa"] for r in valid_p)
+        p0 = self._p0_01pa
+        if p0 is None:
+            if self._baseline_state == "missing":
+                return [], []
+            p0 = self._provisional_p0()
+            if p0 is None:
+                return [], []
         xs, ys, prev = [], [], None
         for rec in recs:
             x = rec["rel_s"]
@@ -858,6 +905,10 @@ class HeightEstPlot:
                 else:
                     parts.append("温度 —")
                 parts.append(f"HB零点 {'就绪' if fl & 1 else '未就绪'}")
+                if self._baseline_state == "missing":
+                    parts.append("基准缺失")
+                elif self._baseline_state == "locked":
+                    parts.append("基准已锁")
                 parts.append(f"PM {pm_rate:.1f} Hz，断点 {pm_gaps}，丢 {pm_lost}")
                 if not pm_last:
                     parts.append("PM 缺失")

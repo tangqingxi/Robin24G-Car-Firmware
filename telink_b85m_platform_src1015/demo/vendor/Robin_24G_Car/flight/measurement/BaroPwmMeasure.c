@@ -39,6 +39,9 @@ typedef struct {
 
 static BaroPwmPending s_pending;
 static u32 s_drop;
+static u32 s_last_seq;
+static u32 s_last_sample_tick;
+static u8 s_have_last;
 #ifdef FLIGHT_HOST_TEST
 static char s_frame[160];
 #endif
@@ -163,6 +166,9 @@ void BaroPwmMeasure_Init(void)
 	s_pending.flags = 0;
 	s_pending.valid = 0;
 	s_drop = 0;
+	s_last_seq = 0;
+	s_last_sample_tick = 0;
+	s_have_last = 0;
 }
 
 void BaroPwmMeasure_OnSample(u32 now, const BaroMeasureSample *sample,
@@ -171,7 +177,18 @@ void BaroPwmMeasure_OnSample(u32 now, const BaroMeasureSample *sample,
 {
 	if (!sample) return;
 
-	// 上一帧还没发出就来了新样本：旧帧作废并累计丢帧。
+	// BaroMeasure_Service 推进状态时 GetSample 可能再次返回上一个有效样本。
+	// 在锁存 PWM 和生成 PM 之前按 seq + pressure_tick 去重；旧样本重现
+	// 不能覆盖待发帧，也不能增加丢帧。
+	if (s_have_last && sample->sequence == s_last_seq
+		&& sample->tick == s_last_sample_tick) {
+		return;
+	}
+	s_have_last = 1;
+	s_last_seq = sample->sequence;
+	s_last_sample_tick = sample->tick;
+
+	// 只有真正的新样本替换尚未发出的旧帧时，才计一次丢帧。
 	if (s_pending.valid) s_drop++;
 
 	s_pending.sample_tick = sample->tick;
