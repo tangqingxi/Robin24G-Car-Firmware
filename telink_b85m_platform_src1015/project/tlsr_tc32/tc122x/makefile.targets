@@ -8,7 +8,7 @@ K3_TUNING_HEADERS := \
 	../../../../demo/vendor/Robin_24G_Car/flight/FlightTuning.h \
 	../../../../demo/vendor/Robin_24G_Car/flight/FlightConfig.h
 
-# BHL 诊断源文件是后加的；IDE 自动生成的 subdir.mk 可能还没收录它，
+# BHL200 诊断源文件是后加的；IDE 自动生成的 subdir.mk 可能还没收录它，
 # 会出现 FlightLoop 引用 BaroBhlDiag_* 但链接缺对象。这里持久补入
 # BaroBhlDiag.o 和编译规则；若 IDE 已生成该对象，则用 filter 跳过，
 # 避免链接时重复。只对 Car 构建目录生效。
@@ -22,7 +22,7 @@ endif
 $(BHL_DIAG_OBJ): ../../../../demo/vendor/Robin_24G_Car/flight/diagnostics/BaroBhlDiag.c
 	@echo 'Building file: $<'
 	@echo 'Invoking: TC32 Compiler'
-	tc32-elf-gcc -ffunction-sections -fdata-sections -I../../../../chip/tc122x/drivers -I../../../../demo/vendor/toy_common -I../../../../demo/vendor/common/tc122x/calibration -I../../../../demo/vendor/common/common -I../../../../demo/vendor/Robin_24G_Car -I../../../../demo/vendor/Robin_24G_Car/flight -I../../../../demo/vendor/Robin_24G_Car/flight/measurement -I../../../../demo/vendor/Robin_24G_Car/flight/estimation -I../../../../demo/vendor/Robin_24G_Car/flight/control -I../../../../demo/vendor/Robin_24G_Car/app -I../../../../demo/vendor/Robin_24G_Car/board -I../../../../demo/vendor/Robin_24G_Car/flight/diagnostics -I../../../../common -DMCU_CORE_TC122X=1 -DBOOTLOADER_ENABLE=1 -DFPGA=0 -DFLASH_ENABLE=1 -DROBIN_24G_CAR=1 -DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1 -Wall -O2 -fpack-struct -fshort-enums -finline-small-functions -std=gnu99 -fshort-wchar -fms-extensions -c -o"$@" "$<"
+	tc32-elf-gcc -ffunction-sections -fdata-sections -I../../../../chip/tc122x/drivers -I../../../../demo/vendor/toy_common -I../../../../demo/vendor/common/tc122x/calibration -I../../../../demo/vendor/common/common -I../../../../demo/vendor/Robin_24G_Car -I../../../../demo/vendor/Robin_24G_Car/flight -I../../../../demo/vendor/Robin_24G_Car/flight/measurement -I../../../../demo/vendor/Robin_24G_Car/flight/estimation -I../../../../demo/vendor/Robin_24G_Car/flight/control -I../../../../demo/vendor/Robin_24G_Car/app -I../../../../demo/vendor/Robin_24G_Car/board -I../../../../demo/vendor/Robin_24G_Car/flight/diagnostics -I../../../../common -DMCU_CORE_TC122X=1 -DBOOTLOADER_ENABLE=1 -DFPGA=0 -DFLASH_ENABLE=1 -DROBIN_24G_CAR=1 -DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL200_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1 -Wall -O2 -fpack-struct -fshort-enums -finline-small-functions -std=gnu99 -fshort-wchar -fms-extensions -c -o"$@" "$<"
 	@echo 'Finished building: $<'
 	@echo ' '
 
