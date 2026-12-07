@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 from check_bin_size import check_bin_size
@@ -47,6 +48,12 @@ def build(source_root, toolchain, out_dir, extra_defines=None):
         c_options.extend(extra.replace(",", " ").split())
     asm_options = options("asm_compile_options")
     libraries = [f"-l{library}" for library in target["linker_libraries"]]
+    # K3 200 Hz 的 Q16 由 FlightTuning.h 的 Hz 构建期生成，固件无软浮点。
+    gen = source_root / "tools" / "gen_baro200_alpha.py"
+    tuning = sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" / "FlightTuning.h"
+    alpha_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
+               "estimation" / "Baro200Alpha.h")
+    run([sys.executable, gen, "--flight-tuning", tuning, "--out", alpha_h])
 
     objects = []
     for source in sorted(sources):

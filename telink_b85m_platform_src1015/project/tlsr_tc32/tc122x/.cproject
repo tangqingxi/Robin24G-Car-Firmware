@@ -298,9 +298,7 @@
 									<listOptionValue builtIn="false" value="FLASH_ENABLE=1"/>
 									<listOptionValue builtIn="false" value="ROBIN_24G_CAR=1"/>
 									<listOptionValue builtIn="false" value="C_FLIGHT_CONTROL_EN=1"/>
-									<listOptionValue builtIn="false" value="C_BARO64_BHL200_DIAG=1"/>
-									<listOptionValue builtIn="false" value="C_BARO64_BHL200_VZ_HEIGHT_CH=0"/>
-									<listOptionValue builtIn="false" value="C_BARO64_EST_DIAG=1"/>
+									<listOptionValue builtIn="false" value="C_BARO64_K3_200=1"/>
 									<listOptionValue builtIn="false" value="C_FLIGHT_BARO_EN=1"/>
 									<listOptionValue builtIn="false" value="C_BARO_SAMPLE_HZ=64"/>
 									<listOptionValue builtIn="false" value="C_BARO_OSR=8"/>

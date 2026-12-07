@@ -108,9 +108,9 @@
 /* 64 Hz 纯气压高度/垂速验证参数。高度、垂速均为向上为正，单位 mm、mm/s。
  * 零点仍按开机静置约 8 s 建立，不随采样率缩短。 */
 #define C_BARO64_ZERO_MS                8000
-/* 纯气压验证版保持原 500 ms 高度低通，回归继续按原参数检查。
- * K3/电机诊断高度改由下方 K3 区域的 C_BARO64_K3_HEIGHT_FC_HZ 换算；
- * 垂速两版共用 C_BARO64_VZ_FC_HZ（默认 0.07957747 Hz → 2000 ms）。 */
+/* 纯气压 B6 验证版保持原 500 ms 高度低通。
+ * 电机诊断/B6 使用下方“64 Hz B6/电机诊断”区参数；新 K3 改用
+ * 200 Hz 估计链（10 Hz 高度/3 Hz 垂速），不再使用这里的高度。 */
 #define C_BARO64_HEIGHT_TAU_MS          500
 
 /* ==================== 64 Hz BHL 气压低通诊断 ====================
@@ -147,7 +147,7 @@
  *   20 Hz -> 29877 (0.455887)
  * 逐拍只用 Q16 整数。改截止频率后重算：
  *   python -c "import math; fs=200; [print(f, round((1-(2-math.cos(w)-math.sqrt((2-math.cos(w))**2-1)))*65536)) for f in (5,10,20) for w in [2*math.pi*f/fs]]"
- * 离线对比基准沿用当前 K3 高度截止 C_BARO64_K3_HEIGHT_FC_HZ=0.05305165 Hz。
+ * 离线对比基准是旧 64 Hz K3/B6 的高度截止 0.05305165 Hz。
  */
 #ifndef C_BARO64_BHL200_ALPHA5_Q16
 #define C_BARO64_BHL200_ALPHA5_Q16      9509
@@ -351,28 +351,14 @@
 
 /* ------------------------------------------------------------------------- */
 /* K3 纯气压定高候选                                                         */
-/* ------------------------------------------------------------------------- */
-
-/* 两个候选共用：
- *   高度/垂速截止频率见“K3 定高与杆量控垂速”区域的
- *   C_BARO64_K3_HEIGHT_FC_HZ / C_BARO64_VZ_FC_HZ，默认换算
- *   3000 ms / 2000 ms；纯诊断版高度仍为 C_BARO64_HEIGHT_TAU_MS=500 ms。
- *   修正限幅 40 个推力单位（约 18 PWM），每控制拍最多变化 1 个单位。
- *   第二次按键或气压失效后每拍走 4 个单位平滑交回手动，内部油门限幅 ±1000。
- * 单位约定：估计器高度 m、垂速 m/s 向上为正；推力修正和油门为 0.46 PWM/单位。 */
-#define C_K3_HOLD_TRIM_LIMIT            40
-#define C_K3_HOLD_TRIM_STEP             1
-#define C_K3_HOLD_RETURN_STEP           4
-#define C_K3_HOLD_OUT_LIMIT             1000
-/* K3 候选诊断帧 K6 的发送周期，ms。 */
-#define C_K3_HOLD_TELEM_MS              200
-
-/* ==================== K3 定高与杆量控垂速 ====================
- * 仅用于 C_BARO64_K3_CASCADE_HOVER166（新版 K3 候选）。
- * 中位（|油门杆量| <= 死区）走高度外环定高；离中走杆量直接控垂速。
- * 两种模式共用同一个垂速 PI 和积分状态，切换时不重置积分。
- * 杆量为 ±307，以下升降限速都填正数幅值；控制代码转成 NED
- * （向下为正）符号。正常 IDE 构建直接读取本区默认值。
+/* ==================== K3 200 Hz 定高/杆量控垂速 ====================
+ * 唯一 K3 控制律：中位死区内定高，离中按杆量控垂速；两种模式共用
+ * 同一套垂速 PI 和积分状态，切换不重置积分。
+ * 反馈只走 64 Hz 温补压力 HB：200 Hz 每个控制拍先更新 10 Hz 高度低通，
+ * 再用相邻控制拍高度差分更新唯一 3 Hz 垂速低通，K3Hold_Update 读取
+ * 同拍高度/垂速。估计器截止频率在下面“K3 200 Hz 估计链”区，Hz 是
+ * 唯一调参入口；Q16 在 Init 时按 200 Hz 数字 -3 dB 生成，逐拍定点。
+ * 单位：内部 Q16 SI（m、m/s），向上为正；控制器内部转 NED。
  */
 
 /* 杆量控垂速（离中分支）：
@@ -380,38 +366,27 @@
  * 死区边缘目标为 0，满杆为目标值，中间按超出死区的杆量线性映射。 */
 #define C_K3_HOLD_STICK_VZ_UP_MM_S      1500
 #define C_K3_HOLD_STICK_VZ_DOWN_MM_S    500
-/* 油门中位死区，杆量单位（0..307 的绝对值），默认 30。
- * |manual_throttle| <= 该值=中位定高；> 该值=杆量控垂速。
- * 生效分支：K3Hold 的 s_center_mode 判定。 */
+/* 油门中位死区，杆量单位（0..307 的绝对值），默认 30。 */
 #define C_K3_HOLD_STICK_CENTER_DEADBAND 30
 
-/* 中位定高分支（当前新版 K3）：
+/* 中位定高分支：
  * 高度 P，Q16，1/s，默认 9830（0.15 s^-1）。
- * 目标垂速 = P ×（目标高度 - 估计高度），直接送入共用垂速环；
- * 当前新版 K3 不再做 ±0.10/0.05 m/s 的前置高度误差裁剪或后置垂速限幅。
- * 下面两个升/降限速只保留给历史锁存油门 P–PI 回退
- * （C_BARO64_K3_CASCADE）；当前新版 K3 中位不使用。 */
+ * 目标垂速 = P ×（目标高度 − 估计高度），直接送入共用垂速环；
+ * 当前 K3 中位不做目标垂速前置裁剪或后置限幅。 */
 #define C_K3_HOLD_H_P_Q16               9830
-/* 历史锁存回退用的中位目标升/降限速，正数幅值，mm/s。 */
-#define C_K3_HOLD_VZ_UP_MM_S            100
-#define C_K3_HOLD_VZ_DOWN_MM_S          50
 
 /* 共用垂速环（中位/离中都用）：
  * 垂速 P，1/s，默认 4；
  * 垂速 I = NUM/DIV，1/s²，默认 1/(10×控制频率) = 0.10 s^-2；
- * 积分限幅 C_K3_HOLD_HOVER_I_LIMIT_Q16，Q16 m/s²，默认 2571632 ≈ 4g
- * 的积分状态行程；最终 a_cmd 仍夹到 C_K3_HOLD_ACC_LIMIT_Q16（2g）。
- * 在 176 PWM 附近，2g 约相当于 ±176 PWM / ±386 杆量，足以覆盖悬停
- * 油门偏差；多出的状态行程用于切入 P 初始化和反向退积分。
- * 控制代码用当前实际总 PWM 线性化；锁存油门回退仍用
- * C_K3_HOLD_VZ_I_LIMIT_Q16 = 65536（约 1 m/s²）。 */
+ * 积分限幅 C_K3_HOLD_HOVER_I_LIMIT_Q16，Q16 m/s²，默认 2571632 ≈ 4g；
+ * 最终 a_cmd 仍夹到 C_K3_HOLD_ACC_LIMIT_Q16（2g）。
+ * 控制代码用当前实际总 PWM 线性化。 */
 #ifndef C_K3_HOLD_VZ_P
 #define C_K3_HOLD_VZ_P                  4       /* 垂速 P，s^-1 */
 #endif
 #define C_K3_HOLD_VZ_I_NUM              1       /* 垂速 I 分子 */
 #define C_K3_HOLD_VZ_I_DIV              (10 * FLIGHT_LOOP_HZ)
 #define C_K3_HOLD_HOVER_I_LIMIT_Q16     2571632 /* Q16 m/s²，约 4g 状态行程 */
-#define C_K3_HOLD_VZ_I_LIMIT_Q16        65536   /* 锁存回退用，约 1 m/s² */
 
 /* 共用安全限幅：加速度指令 Q16 m/s²，1285816 ≈ 2g；
  * 用于 P 项初始化和 a_cmd 最终限幅。 */
@@ -419,26 +394,39 @@
 /* Q16 加速度换 PWM 的分母，约 2×9.81×65536；共用。 */
 #define C_K3_HOLD_PWM_SCALE             1285816
 
-/* 气压估计截止频率（可直接填小数 Hz）：
- *   高度 C_BARO64_K3_HEIGHT_FC_HZ，默认 0.05305165 Hz；按
- *     τ=1/(2πf_c) 编译期换算为 3000 ms，只用于 K3/电机诊断高度。
- *   垂速 C_BARO64_VZ_FC_HZ，默认 0.07957747 Hz；换算 2000 ms，两版共用。
- *   纯 64 Hz 诊断高度仍用 C_BARO64_HEIGHT_TAU_MS=500 ms（保持原响应）。
- * 截止频率在编译期折算成整数毫秒；逐样本只用整数
- * alpha = dt/(tau+dt)，不引入软浮点。
+/* 修正/交回/输出：
+ * 修正变化率每控制拍最多 1 个推力单位；第二次按键或气压失效后
+ * 每拍走 4 个单位平滑交回手动；内部总油门限幅 ±1000。 */
+#define C_K3_HOLD_TRIM_STEP             1
+#define C_K3_HOLD_RETURN_STEP           4
+#define C_K3_HOLD_OUT_LIMIT             1000
+/* K3 候选诊断帧 K6 的发送周期，ms。 */
+#define C_K3_HOLD_TELEM_MS              200
+
+/* ==================== K3 200 Hz 估计链 ====================
+ * 只用于 C_BARO64_K3_200。压力仍 64 Hz；每个控制拍：
+ *   HB → 10 Hz 高度低通 → 相邻拍高度差分 → 3 Hz 垂速低通。
+ * 两个 Hz 是唯一调参入口；Baro200Est_Init 按 200 Hz 数字 -3 dB
+ * 定义在启动时生成 Q16 alpha，逐拍只用整数。
+ * 默认：10 Hz → 17546，3 Hz → 5890。改 Hz 后重新编译即生效。
  */
-#ifndef C_BARO64_K3_HEIGHT_FC_HZ
-#define C_BARO64_K3_HEIGHT_FC_HZ        (0.05305165f)
+#ifndef C_BARO64_K3_200_HEIGHT_FC_HZ
+#define C_BARO64_K3_200_HEIGHT_FC_HZ    (10.0f)
 #endif
-#ifndef C_BARO64_VZ_FC_HZ
-#define C_BARO64_VZ_FC_HZ               (0.07957747f)
+#ifndef C_BARO64_K3_200_VZ_FC_HZ
+#define C_BARO64_K3_200_VZ_FC_HZ        (3.0f)
 #endif
 
-/* 纯 P 回退候选（C_BARO64_K3_CAND）：
- * 高度误差 Q16 米除以 P_DIV 得到推力修正；P_DIV=819 对应历史 K3 台架
- * 简单 P 的保守初值：1 m 约 80 个推力单位。垂速只用于记录；阻尼以
- * 毫秒时间常数配置，0 表示关闭，初值 0。 */
-#define C_K3_HOLD_P_DIV                 819
-#define C_K3_HOLD_VZ_DAMP_MS            0
+/* ==================== 64 Hz B6/电机诊断 ====================
+ * 独立诊断仍使用 Baro64Est 的 64 Hz 高度/垂速：默认高度 0.05305165 Hz
+ * （约 3000 ms）、垂速 0.07957747 Hz（约 2000 ms）。这些参数只用于
+ * B6 帧和电机诊断，不再作为 K3 控制反馈。
+ */
+#ifndef C_BARO64_B6_HEIGHT_FC_HZ
+#define C_BARO64_B6_HEIGHT_FC_HZ        (0.05305165f)
+#endif
+#ifndef C_BARO64_B6_VZ_FC_HZ
+#define C_BARO64_B6_VZ_FC_HZ            (0.07957747f)
+#endif
 
 #endif /* FLIGHT_TUNING_H */

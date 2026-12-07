@@ -8,26 +8,25 @@ K3_TUNING_HEADERS := \
 	../../../../demo/vendor/Robin_24G_Car/flight/FlightTuning.h \
 	../../../../demo/vendor/Robin_24G_Car/flight/FlightConfig.h
 
-# BHL200 诊断源文件是后加的；IDE 自动生成的 subdir.mk 可能还没收录它，
-# 会出现 FlightLoop 引用 BaroBhlDiag_* 但链接缺对象。这里持久补入
-# BaroBhlDiag.o 和编译规则；若 IDE 已生成该对象，则用 filter 跳过，
-# 避免链接时重复。只对 Car 构建目录生效。
-BHL_DIAG_OBJ := ./vendor/Robin_24G_Car/flight/diagnostics/BaroBhlDiag.o
-ifeq ($(filter $(BHL_DIAG_OBJ),$(OBJS)),)
-OBJS += $(BHL_DIAG_OBJ)
+# K3 200 Hz 估计器是后加的；IDE 自动生成的 subdir.mk 可能还没收录它。
+# 这里持久补入 Baro200Est.o，并在 FlightTuning.h 变化时先重新生成 Q16 头。
+BARO200_ALPHA_HDR := ../../../../demo/vendor/Robin_24G_Car/flight/estimation/Baro200Alpha.h
+BARO200_OBJ := ./vendor/Robin_24G_Car/flight/estimation/Baro200Est.o
+ifeq ($(filter $(BARO200_OBJ),$(OBJS)),)
+OBJS += $(BARO200_OBJ)
 endif
-# 规则放在 filter 外：即使 IDE 已把对象列进 OBJS 但没有生成编译规则，
-# 这里也保证 BaroBhlDiag.o 能被编出来；若 IDE 也生成了规则，本规则
-# 会覆盖同目标配方，make 可能提示一次 overriding recipe，但链接只一份。
-$(BHL_DIAG_OBJ): ../../../../demo/vendor/Robin_24G_Car/flight/diagnostics/BaroBhlDiag.c
+$(BARO200_ALPHA_HDR): ../../../../demo/vendor/Robin_24G_Car/flight/FlightTuning.h ../../../../../tools/gen_baro200_alpha.py
+	@echo 'Generating: $@'
+	python ../../../../../tools/gen_baro200_alpha.py --flight-tuning ../../../../demo/vendor/Robin_24G_Car/flight/FlightTuning.h --out $@
+$(BARO200_OBJ): ../../../../demo/vendor/Robin_24G_Car/flight/estimation/Baro200Est.c $(BARO200_ALPHA_HDR)
 	@echo 'Building file: $<'
 	@echo 'Invoking: TC32 Compiler'
-	tc32-elf-gcc -ffunction-sections -fdata-sections -I../../../../chip/tc122x/drivers -I../../../../demo/vendor/toy_common -I../../../../demo/vendor/common/tc122x/calibration -I../../../../demo/vendor/common/common -I../../../../demo/vendor/Robin_24G_Car -I../../../../demo/vendor/Robin_24G_Car/flight -I../../../../demo/vendor/Robin_24G_Car/flight/measurement -I../../../../demo/vendor/Robin_24G_Car/flight/estimation -I../../../../demo/vendor/Robin_24G_Car/flight/control -I../../../../demo/vendor/Robin_24G_Car/app -I../../../../demo/vendor/Robin_24G_Car/board -I../../../../demo/vendor/Robin_24G_Car/flight/diagnostics -I../../../../common -DMCU_CORE_TC122X=1 -DBOOTLOADER_ENABLE=1 -DFPGA=0 -DFLASH_ENABLE=1 -DROBIN_24G_CAR=1 -DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_BHL200_DIAG=1 -DC_BARO64_EST_DIAG=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1 -Wall -O2 -fpack-struct -fshort-enums -finline-small-functions -std=gnu99 -fshort-wchar -fms-extensions -c -o"$@" "$<"
+	tc32-elf-gcc -ffunction-sections -fdata-sections -I../../../../chip/tc122x/drivers -I../../../../demo/vendor/toy_common -I../../../../demo/vendor/common/tc122x/calibration -I../../../../demo/vendor/common/common -I../../../../demo/vendor/Robin_24G_Car -I../../../../demo/vendor/Robin_24G_Car/flight -I../../../../demo/vendor/Robin_24G_Car/flight/measurement -I../../../../demo/vendor/Robin_24G_Car/flight/estimation -I../../../../demo/vendor/Robin_24G_Car/flight/control -I../../../../demo/vendor/Robin_24G_Car/app -I../../../../demo/vendor/Robin_24G_Car/board -I../../../../demo/vendor/Robin_24G_Car/flight/diagnostics -I../../../../common -DMCU_CORE_TC122X=1 -DBOOTLOADER_ENABLE=1 -DFPGA=0 -DFLASH_ENABLE=1 -DROBIN_24G_CAR=1 -DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_K3_200=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1 -Wall -O2 -fpack-struct -fshort-enums -finline-small-functions -std=gnu99 -fshort-wchar -fms-extensions -c -o"$@" "$<"
 	@echo 'Finished building: $<'
 	@echo ' '
 
 # 生成的 ELF 依赖列表在 include 本文件之前就已经展开；OBJS 后加的对象
 # 不会自动成为链接前置条件。显式把 BHL 对象挂到 ELF 目标上，保证先编译。
-TC_PLATFORM_SDK_122X.elf: $(BHL_DIAG_OBJ)
+TC_PLATFORM_SDK_122X.elf: $(BARO200_OBJ)
 
 $(OBJS): $(K3_TUNING_HEADERS)

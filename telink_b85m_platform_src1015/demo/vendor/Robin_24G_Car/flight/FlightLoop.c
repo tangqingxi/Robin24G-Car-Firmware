@@ -1,10 +1,14 @@
-#include "FlightLoop.h"\n#include <string.h>
+#include "FlightLoop.h"
+#include <string.h>
 #include "FlightConfig.h"
 #if C_BARO_RATE_DIAG
 #include "BaroRateDiag.h"
 #endif
 #if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 #include "Baro64Est.h"
+#endif
+#if C_BARO64_K3_ANY
+#include "Baro200Est.h"
 #endif
 #if C_BARO64_MOTOR_DIAG
 #include "BaroMotorDiag.h"
@@ -771,6 +775,16 @@ static void flight_baro_step(void)
 #if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 			Baro64Est_OnSample(clock_time(), &sample);
 #endif
+#if C_BARO64_K3_ANY
+			{
+				s32 hb_q16;
+
+				// K3 反馈只取同一 B6 零点的未滤波 HB；高度/垂速在 200 Hz 估计器里。
+				Baro64Est_GetQ16(&hb_q16, NULL, NULL);
+				Baro200Est_OnSample(sample.tick, sample.sequence, hb_q16,
+									Baro64Est_GetFlags());
+			}
+#endif
 #if C_BARO64_BHL_DIAG || C_BARO64_BHL200_DIAG
 			{
 				s32 hb_q16;
@@ -975,8 +989,12 @@ void FlightLoop_Init(void)
 	BaroRateDiag_Init(clock_time());
 #endif
 #if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
-	// 64 Hz 纯气压估计只消费 BaroMeasure 的新序号。
+	// 64 Hz B6/诊断估计只消费 BaroMeasure 的新序号。
 	Baro64Est_Init(clock_time());
+#endif
+#if C_BARO64_K3_ANY
+	// K3 200 Hz 估计链：64 Hz HB 入队，200 Hz 每拍更新。
+	Baro200Est_Init();
 #endif
 #if C_BARO64_BHL_DIAG || C_BARO64_BHL200_DIAG
 	// BHL 低通诊断与 B6 共用零点/HB，输出只走 UART。
@@ -1344,9 +1362,11 @@ void FlightLoop_Process(void)
 		u8 k3_baro_ok;
 		s32 k3_out;
 
-		// 用当前控制拍 tick 判断气压样本是否有效/过期，覆盖 tick 回绕。
-		k3_baro_ok = Baro64Est_GetControl(now, &k3_h_q16, &k3_vz_q16,
-										  &k3_baro_tick);
+		// 每拍先用最近 HB 推进 10 Hz 高度 + 3 Hz 垂速，再让 K3
+		// 读取同拍结果；气压年龄仍按当前控制拍判断。
+		Baro200Est_Step(now);
+		k3_baro_ok = Baro200Est_GetControl(now, &k3_h_q16, &k3_vz_q16,
+										   &k3_baro_tick);
 		(void)k3_baro_tick;
 		k3_out = K3Hold_Update(&s_k3_hold, s_k3_key_press,
 							   s_fl.safety.armed,

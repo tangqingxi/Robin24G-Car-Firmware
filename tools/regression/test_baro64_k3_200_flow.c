@@ -1,5 +1,5 @@
 /*
- * 64 Hz 纯气压 K3 定高候选的全链主机回归（主机侧，正常飞控入口）。
+ * K3 200 Hz 全链主机回归（主机侧，正常飞控入口）。
  *
  * 通过真实 FlightLoop_Process / RcInput / FlightSafety / MotorMixer 走一遍：
  *   1. 8 s 气压零点后，非中位油门和已有垂速时按 K3 切入；
@@ -20,6 +20,7 @@
 #include "FlightSafety.h"
 #include "K3Hold.h"
 #include "Baro64Est.h"
+#include "Baro200Est.h"
 #include "RcInput.h"
 #include "AttitudeControl.h"
 #include "RateControl.h"
@@ -207,62 +208,67 @@ int main(void)
 
 	/* 8 s 静置零点。 */
 	run(1750);
-	if (!Baro64Est_GetControl(g_now, &h, &vz, &tick)) fail("zero not ready");
+	if (!Baro200Est_GetControl(g_now, &h, &vz, &tick)) fail("zero not ready");
 	if (h < -50 || h > 50) fail("zero height not near 0");
 
-	/* 解锁，然后切到非中位油门 150。 */
+	/* 解锁，然后切到中位油门 0。 */
 	rc_packet(-307, FLIGHT_EVENT_UNLOCK);
 	step1();
 	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
 	if (!armed) fail("not armed");
-	rc_packet(150, 0);
+	rc_packet(0, 0);
 	step1();
-	if (!pwm_equal(thrust_of(150))) fail("manual throttle pwm");
+	if (!pwm_equal(thrust_of(0))) fail("manual throttle pwm");
 
 	/* 制造向上垂速：压力阶跃升高约 0.43 m，再运行 0.6 s。 */
 	entry_pa = g_baro_pa;
 	g_baro_pa = entry_pa - 50;
-	run_keepalive(120, 150, 0);
-	if (!Baro64Est_GetControl(g_now, &h, &vz, &tick)) fail("baro lost before entry");
+	run_keepalive(120, 0, 0);
+	if (!Baro200Est_GetControl(g_now, &h, &vz, &tick)) fail("baro lost before entry");
 	if (vz <= 0) fail("vz not positive before entry");
 
 	/* 非中位油门、有垂速时按 K3：首拍输出与切入前一致。 */
 	entry_pwm = pwm0();
-	rc_packet(150, FLIGHT_EVENT_DEMO);
+	rc_packet(0, FLIGHT_EVENT_DEMO);
 	step1();
 	st = FlightLoop_K3TestState();
 	if (st->mode != K3_HOLD_ACTIVE) fail("k3 did not enter");
 	entry_h = st->target_h_q16;
-	if (st->base_throttle != 150 || st->trim != 0) fail("entry latch");
+	if (st->base_throttle != 0 || st->trim != 0) fail("entry latch");
 	if (!pwm_equal((u16)entry_pwm)) fail("first frame throttle jump");
 
 	/* 长按：重复同一个按键沿不应再次触发。 */
-	run_keepalive(60, 150, FLIGHT_EVENT_DEMO);
+	run_keepalive(60, 0, FLIGHT_EVENT_DEMO);
 	if (st->mode != K3_HOLD_ACTIVE || st->enter_count != 1)
 		fail("long press retriggered");
 
 	/* 目标高度只锁一次：改变气压后目标保持不变。 */
 	g_baro_pa = entry_pa - 120;
-	run_keepalive(120, 150, FLIGHT_EVENT_DEMO);
+	run_keepalive(120, 0, FLIGHT_EVENT_DEMO);
 	if (st->target_h_q16 != entry_h) fail("target relocked");
 
 	/* 下降到目标以下：修正为正，输出加推力。 */
 	g_baro_pa = entry_pa + 300;
-	run_keepalive(300, 150, 0);
+	run_keepalive(600, 0, 0);
 	if (st->trim <= 0) fail("low does not add thrust");
-#if !C_BARO64_K3_CASCADE_HOVER166
-	// 悬停候选的定高基础是 166，不能再用切入手动 PWM 比较绝对值；
-	// 方向由上面的 trim 符号核对。
-	if (pwm0() <= thrust_of(150)) fail("low pwm not increased");
-#endif
+	if (pwm0() <= thrust_of(0)) fail("low pwm not increased");
+
+	/* 先归零 K3 积分/目标，再单独验证“高于目标减推力”，避免低侧
+	 * 积分残留掩盖高压侧的符号。 */
+	rc_packet(0, FLIGHT_EVENT_DEMO);
+	step1();
+	if (st->mode != K3_HOLD_RETURN) fail("reset return failed");
+	run_keepalive(120, 0, 0);
+	if (st->mode != K3_HOLD_OFF) fail("reset did not finish");
+	rc_packet(0, FLIGHT_EVENT_DEMO);
+	step1();
+	if (st->mode != K3_HOLD_ACTIVE) fail("high re-enter failed");
 
 	/* 上升到目标以上：修正为负，输出减推力。 */
 	g_baro_pa = entry_pa - 500;
-	run_keepalive(300, 150, 0);
+	run_keepalive(600, 0, 0);
 	if (st->trim >= 0) fail("high does not reduce thrust");
-#if !C_BARO64_K3_CASCADE_HOVER166
-	if (pwm0() >= thrust_of(150)) fail("high pwm not reduced");
-#endif
+	if (pwm0() >= thrust_of(0)) fail("high pwm not reduced");
 
 	/* 第二次按键：立即停止修正，平滑交回手动。 */
 	rc_packet(150, FLIGHT_EVENT_DEMO);

@@ -1,5 +1,5 @@
 /*
- * 新版 K3 中位定高 / 杆量控垂速主机回归。
+ * K3 200 Hz 中位定高 / 杆量控垂速控制律主机回归。
  *
  * 覆盖：切入总油门连续、按当拍 P 初始化积分、中位锁高一次、
  * 离中高度误差不参与、满杆升降目标、回中锁新高度且只锁一次、
@@ -15,8 +15,8 @@
 #include "FlightTuning.h"
 #include "MotorMixer.h"
 
-#if !C_BARO64_K3_CASCADE_HOVER166
-#error "本回归必须用 -DC_BARO64_K3_CASCADE_HOVER166=1 构建"
+#if !C_BARO64_K3_200
+#error "本回归必须用 -DC_BARO64_K3_200=1 构建"
 #endif
 
 volatile unsigned char uart_send_end = 1;
@@ -54,14 +54,18 @@ static s32 stick_down_q16(void)
 	return (C_K3_HOLD_STICK_VZ_DOWN_MM_S * 65536 + 500) / 1000;
 }
 
+/* 历史锁存 K3 的 100/50 mm/s 目标只作为“当前已不再限幅”的对照值。 */
+#define K3_OLD_CENTER_VZ_UP_MM_S    100
+#define K3_OLD_CENTER_VZ_DOWN_MM_S  50
+
 static s32 center_up_q16(void)
 {
-	return (C_K3_HOLD_VZ_UP_MM_S * 65536 + 500) / 1000;
+	return (K3_OLD_CENTER_VZ_UP_MM_S * 65536 + 500) / 1000;
 }
 
 static s32 center_down_q16(void)
 {
-	return (C_K3_HOLD_VZ_DOWN_MM_S * 65536 + 500) / 1000;
+	return (K3_OLD_CENTER_VZ_DOWN_MM_S * 65536 + 500) / 1000;
 }
 
 static s32 update(K3Hold *a, u8 key, s32 h_mm, s32 vz_mm_s, s32 manual)
@@ -143,14 +147,14 @@ int main(void)
 	(void)update(&a, 0, -10000, 0, 0);
 	printf("center large up target=%d mm/s old_limit=%d flags=0x%02X\n",
 		   K3Hold_GetTargetVzUpQ16(&a) * 1000 / 65536,
-		   C_K3_HOLD_VZ_UP_MM_S, K3Hold_GetLimitFlags(&a));
+		   K3_OLD_CENTER_VZ_UP_MM_S, K3Hold_GetLimitFlags(&a));
 	if (K3Hold_GetTargetVzUpQ16(&a) <= center_up_q16()
 		|| (K3Hold_GetLimitFlags(&a) & 0x03u))
 		return fail("center up limit still active");
 	(void)update(&a, 0, 10000, 0, 0);
 	printf("center large down target=%d mm/s old_limit=%d flags=0x%02X\n",
 		   K3Hold_GetTargetVzUpQ16(&a) * 1000 / 65536,
-		   C_K3_HOLD_VZ_DOWN_MM_S, K3Hold_GetLimitFlags(&a));
+		   K3_OLD_CENTER_VZ_DOWN_MM_S, K3Hold_GetLimitFlags(&a));
 	if (K3Hold_GetTargetVzUpQ16(&a) >= -center_down_q16()
 		|| (K3Hold_GetLimitFlags(&a) & 0x03u))
 		return fail("center down limit still active");

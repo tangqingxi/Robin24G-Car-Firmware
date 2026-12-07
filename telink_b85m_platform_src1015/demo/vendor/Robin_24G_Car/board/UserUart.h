@@ -76,9 +76,7 @@ typedef struct{
 // BHL 帧最坏约 100 字节，也留 128 字节；其余 64 Hz 版本保持 96 字节。
 #if C_GROUND_UART_DIAG
 #define UART_DATA_LEN    160
-#elif (defined(C_BARO64_K3_CASCADE) && C_BARO64_K3_CASCADE) \
-	|| (defined(C_BARO64_K3_CASCADE_HOVER166) \
-		&& C_BARO64_K3_CASCADE_HOVER166) \
+#elif (defined(C_BARO64_K3_200) && C_BARO64_K3_200) \
 	|| (defined(C_BARO64_BHL_DIAG) && C_BARO64_BHL_DIAG) \
 	|| (defined(C_BARO64_BHL200_DIAG) && C_BARO64_BHL200_DIAG)
 #define UART_DATA_LEN    128

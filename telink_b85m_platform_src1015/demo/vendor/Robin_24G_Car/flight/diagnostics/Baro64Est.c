@@ -23,14 +23,15 @@ extern unsigned int clock_time(void);
 	((s32)(1000.0f / (6.283185307179586f * (fc_hz)) + 0.5f))
 
 #if C_BARO64_K3_ANY || C_BARO64_MOTOR_DIAG
-/* K3/电机诊断高度用 Hz 参数；纯诊断高度仍用固定 500 ms。 */
+/* B6/电机诊断高度用 Hz 参数；纯 B6 诊断高度仍用固定 500 ms。
+ * 新 K3 控制反馈已改走 Baro200Est，不再使用这里的 64 Hz 高度/垂速。 */
 static const s32 s_height_tau_ms =
-	B64_TAU_MS(C_BARO64_K3_HEIGHT_FC_HZ);
+	B64_TAU_MS(C_BARO64_B6_HEIGHT_FC_HZ);
 #else
 static const s32 s_height_tau_ms = C_BARO64_HEIGHT_TAU_MS;
 #endif
 /* 垂速两版共用同一截止频率参数。 */
-static const s32 s_vz_tau_ms = B64_TAU_MS(C_BARO64_VZ_FC_HZ);
+static const s32 s_vz_tau_ms = B64_TAU_MS(C_BARO64_B6_VZ_FC_HZ);
 
 /* Q16 定点：高度 1 LSB = 1/65536 m ≈ 0.0153 mm；垂速 1 LSB ≈ 0.0153 mm/s。
  * 0.1 Pa 对应 8.5 mm，即 Q16 下 557.056；拆成整数和小数两部分，避免
@@ -254,16 +255,6 @@ void Baro64Est_GetQ16(s32 *hb_q16, s32 *h_q16, s32 *vz_q16)
 	if (hb_q16) *hb_q16 = s_hb_q16;
 	if (h_q16) *h_q16 = s_h_q16;
 	if (vz_q16) *vz_q16 = s_vz_q16;
-}
-
-u8 Baro64Est_GetControl(u32 now, s32 *h_q16, s32 *vz_q16, u32 *sample_tick)
-{
-	if (h_q16) *h_q16 = s_h_q16;
-	if (vz_q16) *vz_q16 = s_vz_q16;
-	if (sample_tick) *sample_tick = s_last_tick;
-	if (!s_zero_ready || !s_have_sample) return 0;
-	// 用当前控制拍与最后一条压力样本 tick 的无符号差判断年龄，覆盖回绕。
-	return ((u32)(now - s_last_tick) <= B64_MAX_AGE_TICKS) ? 1u : 0u;
 }
 
 void Baro64Est_Init(u32 now)

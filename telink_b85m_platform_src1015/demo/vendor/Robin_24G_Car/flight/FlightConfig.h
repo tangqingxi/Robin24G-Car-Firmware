@@ -137,36 +137,15 @@
 #define C_BARO64_BHL200_DIAG 0
 #endif
 
-// 64 Hz 纯气压 K3 定高候选：正常飞控入口，复用 K3 按键上升沿和同一套
-// 温补压力估计，高度低通 3000 ms、垂速 2000 ms；定高输出进入混控后
-// 仍由 FlightSafety 处理。默认关闭，独立构建时用 -DC_BARO64_K3_CAND=1。
-// 该版本是限幅高度 P 的纯 P 回退候选。
-#ifndef C_BARO64_K3_CAND
-#define C_BARO64_K3_CAND 0
+// 200 Hz K3：唯一保留的中位定高/杆量控垂速控制律。
+// 64 Hz 温补压力只产生 HB；200 Hz 控制拍里每 5 ms 更新 10 Hz 高度低通，
+// 再用相邻控制拍高度差分更新唯一 3 Hz 垂速低通，K3Hold_Update 读取
+// 同拍高度/垂速。默认 IDE 构建使用 -DC_BARO64_K3_200=1。
+#ifndef C_BARO64_K3_200
+#define C_BARO64_K3_200 0
 #endif
-
-// 64 Hz 纯气压 K3 P–PI 串级定高候选：共享上面的 K3 按键流程、气压估计
-// 和滤波，控制律为高度—垂速串级，垂速内环 P=3、I=0.10 s^-2。
-// 定高基础油门沿用切入时锁存的手动油门。独立构建时用
-// -DC_BARO64_K3_CASCADE=1。
-#ifndef C_BARO64_K3_CASCADE
-#define C_BARO64_K3_CASCADE 0
-#endif
-
-// 64 Hz 纯气压 K3 悬停 166 串级候选：控制律和参数同 P–PI，但定高期间的
-// 基础油门固定为 C_K3_HOLD_HOVER_PWM（默认 166），切入手动油门只用于
-// 生成逐步归零的过渡偏置。独立构建时用
-// -DC_BARO64_K3_CASCADE_HOVER166=1。
-#ifndef C_BARO64_K3_CASCADE_HOVER166
-#define C_BARO64_K3_CASCADE_HOVER166 0
-#endif
-
-// 两个串级候选共享的公共路径。
-#define C_BARO64_K3_CASCADE_ANY \
-	(C_BARO64_K3_CASCADE || C_BARO64_K3_CASCADE_HOVER166)
-// 任一 K3 候选都需要的公共路径：估计器、按键沿和控制模块。
-#define C_BARO64_K3_ANY \
-	(C_BARO64_K3_CAND || C_BARO64_K3_CASCADE_ANY)
+// 任一 K3 路径（当前仅 200 Hz）需要的公共路径。
+#define C_BARO64_K3_ANY C_BARO64_K3_200
 
 // 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
 #define FLIGHT_PERIOD_TICKS        (CLOCK_SYS_CLOCK_HZ / FLIGHT_LOOP_HZ)
@@ -236,21 +215,19 @@
 #error "C_BARO64_BHL200_VZ_HEIGHT_CH 只能是 0(5Hz)/1(10Hz)/2(20Hz)"
 #endif
 
-// K3 候选只走正常飞控入口和 64 Hz 温补气压；与旧 K3、AutoAlt、VF 诊断
-// 以及纯气压诊断镜像互斥，保证每条路径独立可回归。
+// K3 只走正常飞控入口和 64 Hz 温补压力；与 AutoAlt、旧 K3、BHL/BHL200
+// 诊断、电机诊断和 VF 诊断互斥，保证每条路径独立可回归。
 #if C_BARO64_K3_ANY \
 	&& (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN \
 		|| C_BARO_SAMPLE_HZ != 64 || C_BARO_OSR != 8)
-#error "K3 候选只允许 64 Hz/OSR8 正常飞控气压路径"
+#error "K3 只允许 64 Hz/OSR8 正常飞控气压路径"
 #endif
 #if C_BARO64_K3_ANY \
 	&& (C_AUTO_ALT || C_TWO_STAGE_K3 || C_BARO64_EST_DIAG \
+		|| C_BARO64_BHL_DIAG || C_BARO64_BHL200_DIAG \
+		|| C_BARO64_MOTOR_DIAG || C_HEIGHT_EST_MOTOR_DIAG \
 		|| (defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG))
-#error "K3 候选不能与 AutoAlt、旧 K3、VF 诊断或纯气压诊断镜像同时开启"
-#endif
-#if (C_BARO64_K3_CAND + C_BARO64_K3_CASCADE \
-	 + C_BARO64_K3_CASCADE_HOVER166) > 1
-#error "K3 纯 P、锁存油门 P–PI 和悬停 166 候选只能三选一"
+#error "K3 不能与 AutoAlt、旧 K3、BHL/BHL200、电机诊断或 VF 诊断同时开启"
 #endif
 
 #endif /* FLIGHT_CONFIG_H */
