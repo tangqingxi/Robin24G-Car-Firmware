@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "generated_at": "2026-12-07",
-  "source_commit_latest": "4384e6f636568f5da80efb8944ddbee5d7b84674",
+  "source_commit_latest": "a25173a4efe7f07b763da6e25b46bfb98a2e5d64",
   "current": {
     "flight_baseline": {
       "role": "当前实飞基线（唯一日常）",
@@ -22,7 +22,7 @@
       "board_test": "归档 fb28cc3 镜像有实飞记录；本镜像未在本轮烧录。"
     },
     "k3_hover166": {
-      "role": "新版 K3 中位定高（目标垂速不限幅）/杆量控垂速（hover166 版本包，待板测）",
+      "role": "历史 K3：64 Hz 悬停 166 中位定高（已归档，不再默认）",
       "file": "versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin",
       "bytes": 33572,
       "sha256": "F1B0EB6E8E4628E9803B3A9D548AFE64DAF2E07C3F2D8CFFFF9EA0D64C269358",
@@ -70,7 +70,7 @@
       "previous_166_05s_git_ref": "d20fdd8:firmware_delivery/versions/hover166/"
     },
     "k3_cascade_pi": {
-      "role": "K3 锁存油门 P–PI 回退候选",
+      "role": "历史回退：K3 锁存油门 P–PI（已归档）",
       "file": "versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin",
       "bytes": 33220,
       "sha256": "7AB64926B362B6398C565C82B9033D8B1B97445DD236E9FED3A8B9030E7403D2",
@@ -326,6 +326,49 @@
       "host_regression": "通过：baro64_bhl200 ch0/ch1/ch2（压力样本间高度+垂速 5 ms 推进、200 Hz 阶跃顺序、三档高度 −3 dB 0.7100/0.7100/0.6900、20 cm/s 匀速抬升方向为正、valid/恢复/垂速清零、tx_drop、帧 52 B）及完整 run_key_regression.ps1；BHL64 用例按交付系数 25036/39182/51118，工作区 BHL64 调参保留。",
       "tc32_build": "通过；BIN 32452 B、ELF 160595 B、map 302618 B，BSS 2134 B，BIN 末 0xBEC4，余 12604 B；独立构建与包内文件一致。",
       "board_test": "待用户烧录 0x4000、COM14 采集和实飞/抬放验证；离线首选 5 Hz（延迟 13.3 ms，静置波动 17.54 cm，较原始降 6.8%），最终以板上数据决定 K3 档位。"
+    },
+    "k3_200": {
+      "role": "当前 K3 代码基准/默认 IDE：200 Hz 中位定高/杆量控垂速（10 Hz 高度/3 Hz 垂速）",
+      "file": "versions/baro64_k3_200/Robin_24G_Car_baro64_k3_200.bin",
+      "bytes": 34628,
+      "sha256": "F393CF7C507B61FBB4947183E45F38A697478C9FE2249308D05CE6DA19518CA9",
+      "elf": "versions/baro64_k3_200/Robin_24G_Car_baro64_k3_200.elf",
+      "elf_bytes": 163584,
+      "elf_sha256": "0EE187315C60C7A5740629F84CA8B568EBC7E456CDA43D70ED6CF34A1D819AF6",
+      "map": "versions/baro64_k3_200/Robin_24G_Car_baro64_k3_200.map",
+      "map_bytes": 303560,
+      "map_sha256": "05F78104A668719AA8CD371E3C621AB1E7117223C115927F73F6832385007384",
+      "doc": "versions/baro64_k3_200/BARO64_K3_200.md",
+      "flash_address": "0x4000",
+      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_K3_200=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1",
+      "source_commit": "a25173a4efe7f07b763da6e25b46bfb98a2e5d64",
+      "source_note": "从 a25173a 构建。64 Hz 压力只供 HB；200 Hz 每拍 10 Hz 高度、实际 dt 差分、3 Hz 垂速，K3Hold_Update 读同拍。FlightTuning 的 10/3 Hz 是唯一入口，构建期 gen_baro200_alpha.py 生成 Q16 17546/5890，逐拍定点；IDE makefile.targets 自动重跑生成器。旧纯 P/锁存 P–PI/±40/旧 64 Hz K3 反馈和相关测试已清理；旧 K3 包标历史。",
+      "key_params": {
+        "height_fc_hz": 10.0,
+        "vz_fc_hz": 3.0,
+        "height_alpha_q16": 17546,
+        "vz_alpha_q16": 5890,
+        "control_hz": 200,
+        "pressure_hz": 64,
+        "pressure_osr": 8,
+        "stick_vz_up_mm_s": 1500,
+        "stick_vz_down_mm_s": 500,
+        "center_deadband": 30,
+        "height_p_q16": 9830,
+        "vz_p": 4,
+        "vz_i_div": "10*FLIGHT_LOOP_HZ",
+        "hover_i_limit_q16": 2571632,
+        "acc_limit_q16": 1285816,
+        "trim_step": 1,
+        "return_step": 4,
+        "out_limit": 1000,
+        "telem_ms": 200,
+        "b6_height_fc_hz": 0.05305165,
+        "b6_vz_fc_hz": 0.07957747
+      },
+      "host_regression": "通过：baro200_est（Q16 17546/5890、相邻压力帧 5 ms、10 Hz 高度 -3 dB、3 Hz 垂速约 -3.4 dB、跳拍实际 dt、恢复/年龄）、k3_200（中位锁高、1500/500、回中/饱和/K6）、baro64_k3_200_flow（真实 FlightLoop 8 s 零点、首帧、方向、返回、气压过期、失联/急停）及完整 run_key_regression.ps1。",
+      "tc32_build": "通过；BIN 34628 B、ELF 163584 B、map 303560 B；text 34128、data 408、bss 2230；BIN 末 0xC744，0x4000 下余 10428 B。IDE 默认 K3 Clean+Build 也通过，IDE BIN 34628 B SHA 90E1295A...。",
+      "board_test": "待用户烧录 0x4000、地面静止/抬放/回中验证；板上确认 K6/B6 高度垂速和 K3 闭环后再定参数。"
     }
   },
   "history": [

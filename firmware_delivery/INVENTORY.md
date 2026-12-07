@@ -16,7 +16,33 @@
 | 主机回归 / TC32 | 历史记录通过；本轮未重建 |
 | 板测 | 归档 fb28cc3 镜像有实飞记录；本镜像未在本轮烧录 |
 
-## 本轮候选：新版 K3 中位定高/杆量控垂速（hover166 版本包，待板测）
+## 当前 K3：200 Hz 中位定高/杆量控垂速（10 Hz 高度 / 3 Hz 垂速）
+
+```text
+versions/baro64_k3_200/Robin_24G_Car_baro64_k3_200.bin
+versions/baro64_k3_200/Robin_24G_Car_baro64_k3_200.elf
+versions/baro64_k3_200/Robin_24G_Car_baro64_k3_200.map
+versions/baro64_k3_200/BARO64_K3_200.md
+```
+
+| 项目 | 值 |
+|---|---|
+| 定位 | 当前 K3 代码基准和默认 IDE 构建；替代 64 Hz hover166 |
+| 源码 | `a25173a`（K3 接 200 Hz 估计链 + 旧版本清理） |
+| 构建开关 | `-DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_K3_200=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1` |
+| 字节数 | BIN 34628 / ELF 163584 / map 303560 |
+| SHA256 | BIN `F393CF7C507B61FBB4947183E45F38A697478C9FE2249308D05CE6DA19518CA9`；ELF `0EE187315C60C7A5740629F84CA8B568EBC7E456CDA43D70ED6CF34A1D819AF6`；map `05F78104A668719AA8CD371E3C621AB1E7117223C115927F73F6832385007384` |
+| 烧录地址 | `0x4000`（BIN 末 `0xC744`，应用区剩余 10428 字节） |
+| 反馈链 | 64 Hz HB → 200 Hz 每拍 10 Hz 高度 → 相邻拍差分/实际 dt → 唯一 3 Hz 垂速 → K3Hold_Update 同拍读取 |
+| Hz 入口 | `FlightTuning.h`：`C_BARO64_K3_200_HEIGHT_FC_HZ=10.0f`、`C_BARO64_K3_200_VZ_FC_HZ=3.0f`；构建期生成 Q16 17546/5890（`Baro200Alpha.h`），逐拍定点 |
+| K3 参数 | 中位死区 30；中位 H_P=9830；离中满杆 1500/500 mm/s；共用 VZ P=4、I=0.10 s⁻²；积分 4g 状态、a_cmd 2g；修正 1/拍、交回 4/拍、输出 ±1000；目标垂速中位不再 100/50 限幅 |
+| 独立诊断 | B6/电机诊断参数移至 `C_BARO64_B6_HEIGHT_FC_HZ`/`C_BARO64_B6_VZ_FC_HZ`；BHL64/BHL200 诊断包不变 |
+| 主机回归 | 通过：`baro200_est`（Q16、相邻压力帧 5 ms、10/3 Hz 频响、跳拍、恢复/年龄）、`k3_200`、`baro64_k3_200_flow`、完整 `run_key_regression.ps1` |
+| TC32 | 通过；text 34128、data 408、bss 2230；无软浮点符号 |
+| IDE | `TC_PLATFORM_SDK_122X`/`Robin_24G_Car_Flash` 已切 `C_BARO64_K3_200=1`；Clean+Build BIN 34628 字节 SHA `90E1295AB92209DA59A8535DE7AA67CFC07C61D3D5A806C21FEE7509EC410D3C` |
+| 板测 | 待用户烧录；地面静止、抬放/回中、K6/B6 高度垂速和闭环确认 |
+
+## 历史：64 Hz 悬停 166 中位定高（hover166 版本包，已归档）
 
 ```text
 versions/hover166/Robin_24G_Car_baro64_k3_cascade_hover166.bin
@@ -44,7 +70,7 @@ versions/hover166/BARO64_K3_CASCADE_HOVER166.md
 | 166 基准 2 秒版 | `git show a9f2f36:firmware_delivery/versions/hover166/`（源码 `a22e651`） |
 | 旧快过渡版 | `git show 3dd0c49:firmware_delivery/versions/hover166/`（4 单位/拍） |
 
-## 回退：K3 锁存油门 P–PI
+## 历史回退：K3 锁存油门 P–PI（已归档）
 
 ```text
 versions/cascade_pi/Robin_24G_Car_baro64_k3_cascade_pi.bin
