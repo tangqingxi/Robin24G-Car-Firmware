@@ -112,6 +112,27 @@
  * K3/电机诊断高度改由下方 K3 区域的 C_BARO64_K3_HEIGHT_FC_HZ 换算；
  * 垂速两版共用 C_BARO64_VZ_FC_HZ（默认 0.07957747 Hz → 2000 ms）。 */
 #define C_BARO64_HEIGHT_TAU_MS          500
+
+/* ==================== 64 Hz BHL 气压低通诊断 ====================
+ * 只用于 C_BARO64_BHL_DIAG；3 个通道名义 5/10/20 Hz。
+ * Q16 alpha 按数字一阶低通在标称 fs=64 Hz 的 -3 dB 点预计算：
+ *   w = 2π f_c / 64
+ *   b = 2 - cos(w) - sqrt((2 - cos(w))^2 - 1)
+ *   alpha = 1 - b
+ * 20 Hz 接近奈奎斯特，必须用数字域结果，不能套模拟 tau 近似。
+ * 改截止频率后按上式重算 Q16，再填下面三个宏；BaroBhlDiag.c 逐样本
+ * 只用整数 alpha。可直接运行的换算：
+ *   python -c "import math; fs=64; [print(f, round((1-(2-math.cos(w)-math.sqrt((2-math.cos(w))**2-1)))*65536)) for f in (5,10,20) for w in [2*math.pi*f/fs]]"
+ */
+#ifndef C_BARO64_BHL_ALPHA5_Q16
+#define C_BARO64_BHL_ALPHA5_Q16         25036
+#endif
+#ifndef C_BARO64_BHL_ALPHA10_Q16
+#define C_BARO64_BHL_ALPHA10_Q16        39182
+#endif
+#ifndef C_BARO64_BHL_ALPHA20_Q16
+#define C_BARO64_BHL_ALPHA20_Q16        51118
+#endif
 #define C_BARO64_TELEM_MS               100
 #define C_BARO64_MIN_ZERO_SAMPLES       32u
 /* 飞控温补温度源：0=最新有效温度，1=最近 3 次有效温度平均。 */

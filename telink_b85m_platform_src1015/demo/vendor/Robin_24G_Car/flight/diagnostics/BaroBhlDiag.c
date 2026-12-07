@@ -5,18 +5,13 @@
 #include "UserUart.h"
 
 /*
+ * 三路 Q16 alpha 统一放在 FlightTuning.h 的“64 Hz BHL 气压低通诊断”区：
+ *   C_BARO64_BHL_ALPHA5_Q16 / 10 / 20。
  * 标称 fs=64 Hz，数字一阶低通 -3 dB 点：
- *   |H(e^jw)| = alpha / |1-(1-alpha)e^-jw| = 1/sqrt(2)
  *   w = 2*pi*fc/fs
- *   b = 2 - cos(w) - sqrt((2-cos(w))^2 - 1)
- *   alpha = 1 - b
- * 以下 Q16 值由该式预计算并四舍五入：
- *   5 Hz -> 25036，10 Hz -> 39182，20 Hz -> 51118。
- * 20 Hz 距 64 Hz 奈奎斯特较近，不能用低频模拟近似。
+ *   alpha = 1 - (2 - cos(w) - sqrt((2-cos(w))^2 - 1))
+ * FlightTuning.h 的注释给出换算命令；逐样本只用整数 alpha。
  */
-#define BHL_ALPHA5_Q16    25036
-#define BHL_ALPHA10_Q16   39182
-#define BHL_ALPHA20_Q16   51118
 
 #define BHL_FLAG_ZERO     0x01u
 #define BHL_FLAG_VALID    0x02u
@@ -212,11 +207,11 @@ void BaroBhlDiag_OnSample(u32 sample_tick, u32 seq, s32 pressure_01pa,
 	} else {
 		// 每个新压力样本更新一次；Q16 系数和余数保持跨拍连续。
 		s_h5_q16 += bhl_q16_step(hb_q16 - s_h5_q16,
-								 BHL_ALPHA5_Q16, &s_rem5);
+								 C_BARO64_BHL_ALPHA5_Q16, &s_rem5);
 		s_h10_q16 += bhl_q16_step(hb_q16 - s_h10_q16,
-								  BHL_ALPHA10_Q16, &s_rem10);
+								  C_BARO64_BHL_ALPHA10_Q16, &s_rem10);
 		s_h20_q16 += bhl_q16_step(hb_q16 - s_h20_q16,
-								  BHL_ALPHA20_Q16, &s_rem20);
+								  C_BARO64_BHL_ALPHA20_Q16, &s_rem20);
 	}
 
 	bhl_send(seq, sample_tick, pressure_01pa, valid);

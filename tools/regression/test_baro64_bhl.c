@@ -219,7 +219,9 @@ static int test_sine_gain(s32 fc_hz, int which)
 
 int main(void)
 {
-	printf("BHL Q16 alpha: 5Hz=25036 10Hz=39182 20Hz=51118\n");
+	printf("BHL Q16 alpha: 5Hz=%d 10Hz=%d 20Hz=%d\n",
+		   C_BARO64_BHL_ALPHA5_Q16, C_BARO64_BHL_ALPHA10_Q16,
+		   C_BARO64_BHL_ALPHA20_Q16);
 	if (test_frame_and_step()) return 1;
 	if (test_tx_drop()) return 1;
 	if (test_worst_length()) return 1;
