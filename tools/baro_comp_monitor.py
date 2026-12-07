@@ -518,6 +518,7 @@ class HeightEstPlot:
         self.records = []
         self._baseline_state = "collecting"
         self._baseline_source = None
+        self._pm_seen = False
         self._baseline_candidates = []
         self._p0_01pa = None
         self.mode = None
@@ -673,9 +674,10 @@ class HeightEstPlot:
     def _update_baseline(self, rec):
         """起始连续停桨段锁存基准。
 
-        有 PM 时只用 PM 自己的板端样本时间和同源 PWM；纯 B6 会话才用 B6。
-        候选按 rel_s 排序，不受混合帧到达顺序影响。已锁存后不再改写；
-        若 PM 在 B6 定值后才出现，则重置并按 PM 重新判定。
+        本轮一旦收到有效 PM，就固定用 PM 的板端样本时间和同源 PWM；
+        B6 不再参与基准判定。纯 B6 会话保留 B6 回退。
+        进入 locked/missing 后直接返回，避免长采持续累积候选；
+        仅允许 B6 暂定后首次收到有效 PM 时切换到 PM 一次。
         """
         if rec.get("kind") not in ("PM", "B6"):
             return
@@ -683,31 +685,36 @@ class HeightEstPlot:
         pwm = self._pwm_avg(rec)
         if p is None or pwm is None:
             return
+        kind = rec["kind"]
+
+        # 最终状态：只有 B6 暂定后首次收到有效 PM 才允许切到 PM。
+        if self._baseline_state in ("locked", "missing"):
+            if (not self._pm_seen and self._baseline_source == "B6"
+                    and kind == "PM"):
+                self._pm_seen = True
+                self._baseline_state = "collecting"
+                self._baseline_source = None
+                self._baseline_candidates = []
+            else:
+                return
+
+        if kind == "PM":
+            if not self._pm_seen:
+                # B6 暂定候选作废，进入 PM 模式。
+                self._pm_seen = True
+                self._baseline_candidates = []
+        elif self._pm_seen:
+            # PM 模式下 B6 不参与基准判定。
+            return
+
         self._baseline_candidates.append(
-            (rec["rel_s"], rec["kind"], p, pwm))
-
-        pm = [c for c in self._baseline_candidates if c[1] == "PM"]
-        source = "PM" if pm else "B6"
-        chosen = pm if source == "PM" else [
-            c for c in self._baseline_candidates if c[1] == "B6"]
+            (rec["rel_s"], kind, p, pwm))
+        source = "PM" if self._pm_seen else "B6"
+        chosen = [c for c in self._baseline_candidates if c[1] == source]
         chosen.sort(key=lambda x: x[0])
-
-        if self._baseline_state == "locked":
-            if self._baseline_source == source:
-                return
-            # PM 比 B6 晚到时，按 PM 重新建立基准。
-            self._baseline_state = "collecting"
-            self._p0_01pa = None
-            self._baseline_source = None
-        elif self._baseline_state == "missing":
-            if self._baseline_source == source:
-                return
-            self._baseline_state = "collecting"
-            self._baseline_source = None
-
         if not chosen:
             return
-        if source == "B6" and not pm:
+        if source == "B6":
             if chosen[-1][0] - chosen[0][0] < self.BASELINE_PM_WAIT_S:
                 return
         self._baseline_source = source

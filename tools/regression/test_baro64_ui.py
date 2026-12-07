@@ -335,9 +335,24 @@ def test_baseline_mixed_arrival():
     plot.build()
     plot._refresh()
     assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "PM" and plot._pm_seen
     assert plot._p0_01pa == 1000000
     assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
     assert "基准缺失" not in plot.status.get_text()
+    assert plot._baseline_candidates == []
+
+    # 锁定后连续交错运行档 B6/PM，逐次刷新：基准和候选都不能变。
+    for i in range(4):
+        w.queue.put(_b6_rec(0.020 + i * 0.010, 999800 + i, 190, i + 1))
+        w.queue.put(_pm_rec(0.025 + i * 0.010, 3 + i, 190,
+                            1000165, -140))
+        plot._refresh()
+        assert plot._baseline_state == "locked"
+        assert plot._baseline_source == "PM" and plot._pm_seen
+        assert plot._p0_01pa == 1000000
+        assert plot._baseline_candidates == []
+        assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+        assert "基准缺失" not in plot.status.get_text()
     plot.timer.stop()
 
     # 场景 2：PM 0 ms、B6 10 ms、PM 5 ms、PM 15 ms；
@@ -351,10 +366,50 @@ def test_baseline_mixed_arrival():
     plot2.build()
     plot2._refresh()
     assert plot2._baseline_state == "locked"
+    assert plot2._baseline_source == "PM" and plot2._pm_seen
     assert plot2._p0_01pa == 1000050
     assert abs(plot2.l_vz.get_ydata()[-1] - 16.5) < 1e-9
     assert "基准缺失" not in plot2.status.get_text()
+    assert plot2._baseline_candidates == []
+
+    for i in range(4):
+        w2.queue.put(_b6_rec(0.020 + i * 0.010, 999800 + i, 190, i + 1))
+        w2.queue.put(_pm_rec(0.025 + i * 0.010, 4 + i, 190,
+                             1000215, -140))
+        plot2._refresh()
+        assert plot2._baseline_state == "locked"
+        assert plot2._baseline_source == "PM" and plot2._pm_seen
+        assert plot2._p0_01pa == 1000050
+        assert plot2._baseline_candidates == []
+        assert abs(plot2.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+        assert "基准缺失" not in plot2.status.get_text()
     plot2.timer.stop()
+
+
+def test_baseline_no_candidate_growth():
+    """PM 锁定后追加 2048 条 PM，候选列表不增长。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+    w = _PMWorker()
+    w.queue.put(_pm_rec(0.000, 1, 0, 1000000))
+    w.queue.put(_pm_rec(0.015, 2, 60, 1000165, -140))
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_candidates == []
+    seq = 2
+    for i in range(2048):
+        w.queue.put(_pm_rec(0.020 + i * 0.005, seq + 1, 190, 1000100))
+        seq += 1
+    w.queue.put(_pm_rec(10.30, seq + 1, 60, 1000165, -140))
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "PM" and plot._pm_seen
+    assert plot._p0_01pa == 1000000
+    assert plot._baseline_candidates == []
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准缺失" not in plot.status.get_text()
+    plot.timer.stop()
 
 
 def test_b6_baseline():
@@ -641,6 +696,7 @@ def main():
     test_pm_mixed_csv()
     test_pressure_baseline_lock()
     test_baseline_mixed_arrival()
+    test_baseline_no_candidate_growth()
     test_b6_baseline()
     test_k6_csv()
     test_k6_cascade_csv()
