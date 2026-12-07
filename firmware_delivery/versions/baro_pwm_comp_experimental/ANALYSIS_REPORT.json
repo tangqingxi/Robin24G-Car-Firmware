@@ -1,0 +1,388 @@
+{
+  "fit_files": [
+    "data/logs/baro_comp_20261207_132307.csv",
+    "data/logs/baro_comp_20261207_133439.csv",
+    "data/logs/baro_comp_20261207_133010.csv"
+  ],
+  "validate_files": [
+    "data/logs/baro_comp_20261206_204024.csv"
+  ],
+  "fit_levels": [
+    60,
+    140,
+    190,
+    330
+  ],
+  "table_01pa": [
+    [
+      0.0,
+      0.0
+    ],
+    [
+      60.0,
+      41.9
+    ],
+    [
+      140.0,
+      125.6
+    ],
+    [
+      190.0,
+      164.5
+    ],
+    [
+      330.0,
+      217.7
+    ]
+  ],
+  "table_rounded_01pa": [
+    [
+      0,
+      0
+    ],
+    [
+      60,
+      42
+    ],
+    [
+      140,
+      126
+    ],
+    [
+      190,
+      165
+    ],
+    [
+      330,
+      218
+    ]
+  ],
+  "fit_segments": [
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 60.0,
+      "delta_01pa": 41.9,
+      "hb_mm": 356.2,
+      "t0": 32.79,
+      "t1": 34.97
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 60.0,
+      "delta_01pa": 43.7,
+      "hb_mm": 371.7,
+      "t0": 44.66,
+      "t1": 60.69
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 60.0,
+      "delta_01pa": 60.0,
+      "hb_mm": 509.7,
+      "t0": 61.5,
+      "t1": 67.45
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 113.0,
+      "delta_01pa": 137.7,
+      "hb_mm": 1170.2,
+      "t0": 68.49,
+      "t1": 69.84
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 119.0,
+      "delta_01pa": 140.4,
+      "hb_mm": 1193.2,
+      "t0": 70.8,
+      "t1": 76.98
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 121.0,
+      "delta_01pa": 61.3,
+      "hb_mm": 521.1,
+      "t0": 78.22,
+      "t1": 86.22
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 123.0,
+      "delta_01pa": 78.6,
+      "hb_mm": 668.3,
+      "t0": 86.74,
+      "t1": 88.68
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 190.0,
+      "delta_01pa": 153.1,
+      "hb_mm": 1301.2,
+      "t0": 89.73,
+      "t1": 112.51
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 330.0,
+      "delta_01pa": 217.7,
+      "hb_mm": 1850.4,
+      "t0": 112.67,
+      "t1": 115.78
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 190.0,
+      "delta_01pa": 138.1,
+      "hb_mm": 1173.7,
+      "t0": 115.87,
+      "t1": 119.17
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 127.0,
+      "delta_01pa": 85.5,
+      "hb_mm": 726.6,
+      "t0": 119.86,
+      "t1": 134.01
+    },
+    {
+      "file": "baro_comp_20261207_132307.csv",
+      "pwm": 190.0,
+      "delta_01pa": 175.9,
+      "hb_mm": 1495.5,
+      "t0": 134.07,
+      "t1": 183.51
+    },
+    {
+      "file": "baro_comp_20261207_133439.csv",
+      "pwm": 60.0,
+      "delta_01pa": 24.8,
+      "hb_mm": 210.5,
+      "t0": 44.87,
+      "t1": 47.19
+    },
+    {
+      "file": "baro_comp_20261207_133439.csv",
+      "pwm": 149.0,
+      "delta_01pa": 142.1,
+      "hb_mm": 1207.9,
+      "t0": 48.55,
+      "t1": 49.36
+    },
+    {
+      "file": "baro_comp_20261207_133439.csv",
+      "pwm": 190.0,
+      "delta_01pa": 212.2,
+      "hb_mm": 1803.5,
+      "t0": 50.2,
+      "t1": 51.0
+    },
+    {
+      "file": "baro_comp_20261207_133439.csv",
+      "pwm": 140.0,
+      "delta_01pa": 127.2,
+      "hb_mm": 1081.3,
+      "t0": 52.5,
+      "t1": 62.67
+    },
+    {
+      "file": "baro_comp_20261207_133439.csv",
+      "pwm": 140.0,
+      "delta_01pa": 82.7,
+      "hb_mm": 702.9,
+      "t0": 63.25,
+      "t1": 64.32
+    },
+    {
+      "file": "baro_comp_20261207_133439.csv",
+      "pwm": 140.0,
+      "delta_01pa": 124.0,
+      "hb_mm": 1054.0,
+      "t0": 65.82,
+      "t1": 71.26
+    },
+    {
+      "file": "baro_comp_20261207_133439.csv",
+      "pwm": 190.0,
+      "delta_01pa": 181.1,
+      "hb_mm": 1539.3,
+      "t0": 71.64,
+      "t1": 167.46
+    },
+    {
+      "file": "baro_comp_20261207_133010.csv",
+      "pwm": 60.0,
+      "delta_01pa": -7.8,
+      "hb_mm": -66.7,
+      "t0": 77.09,
+      "t1": 79.23
+    },
+    {
+      "file": "baro_comp_20261207_133010.csv",
+      "pwm": 190.0,
+      "delta_01pa": 141.6,
+      "hb_mm": 1203.5,
+      "t0": 79.79,
+      "t1": 98.4
+    }
+  ],
+  "validation": [
+    {
+      "file": "baro_comp_20261206_204024.csv",
+      "has_temperature": false,
+      "segments": [
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 60.0,
+          "delta_01pa": 20.1,
+          "pred_01pa": 41.9,
+          "resid_01pa": -21.8,
+          "hb_raw_mm": 170.7,
+          "hb_resid_mm": -185.5
+        },
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 60.0,
+          "delta_01pa": 1.6,
+          "pred_01pa": 41.9,
+          "resid_01pa": -40.3,
+          "hb_raw_mm": 13.8,
+          "hb_resid_mm": -342.4
+        },
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 190.0,
+          "delta_01pa": 153.1,
+          "pred_01pa": 164.5,
+          "resid_01pa": -11.4,
+          "hb_raw_mm": 1301.8,
+          "hb_resid_mm": -96.6
+        },
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 60.0,
+          "delta_01pa": 48.4,
+          "pred_01pa": 41.9,
+          "resid_01pa": 6.5,
+          "hb_raw_mm": 411.2,
+          "hb_resid_mm": 55.0
+        },
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 190.0,
+          "delta_01pa": 164.0,
+          "pred_01pa": 164.5,
+          "resid_01pa": -0.5,
+          "hb_raw_mm": 1394.0,
+          "hb_resid_mm": -4.3
+        },
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 60.0,
+          "delta_01pa": 32.0,
+          "pred_01pa": 41.9,
+          "resid_01pa": -9.9,
+          "hb_raw_mm": 272.4,
+          "hb_resid_mm": -83.8
+        },
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 190.0,
+          "delta_01pa": 109.7,
+          "pred_01pa": 164.5,
+          "resid_01pa": -54.8,
+          "hb_raw_mm": 932.8,
+          "hb_resid_mm": -465.5
+        },
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 60.0,
+          "delta_01pa": -13.9,
+          "pred_01pa": 41.9,
+          "resid_01pa": -55.8,
+          "hb_raw_mm": -118.1,
+          "hb_resid_mm": -474.3
+        },
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 60.0,
+          "delta_01pa": 14.2,
+          "pred_01pa": 41.9,
+          "resid_01pa": -27.7,
+          "hb_raw_mm": 120.4,
+          "hb_resid_mm": -235.8
+        },
+        {
+          "file": "baro_comp_20261206_204024.csv",
+          "pwm": 190.0,
+          "delta_01pa": 135.7,
+          "pred_01pa": 164.5,
+          "resid_01pa": -28.8,
+          "hb_raw_mm": 1153.6,
+          "hb_resid_mm": -244.7
+        }
+      ],
+      "transitions": [
+        {
+          "t": 69.26,
+          "raw_peak_m_s": 0.794,
+          "comp_peak_m_s": 0.677
+        },
+        {
+          "t": 90.05,
+          "raw_peak_m_s": 1.894,
+          "comp_peak_m_s": 1.331
+        },
+        {
+          "t": 93.75,
+          "raw_peak_m_s": 2.218,
+          "comp_peak_m_s": 1.221
+        },
+        {
+          "t": 96.16,
+          "raw_peak_m_s": 1.945,
+          "comp_peak_m_s": 0.93
+        },
+        {
+          "t": 98.16,
+          "raw_peak_m_s": 2.28,
+          "comp_peak_m_s": 1.096
+        },
+        {
+          "t": 102.35,
+          "raw_peak_m_s": 2.051,
+          "comp_peak_m_s": 0.767
+        },
+        {
+          "t": 111.65,
+          "raw_peak_m_s": 2.506,
+          "comp_peak_m_s": 1.175
+        },
+        {
+          "t": 112.77,
+          "raw_peak_m_s": 1.906,
+          "comp_peak_m_s": 1.175
+        },
+        {
+          "t": 123.64,
+          "raw_peak_m_s": 1.91,
+          "comp_peak_m_s": 1.428
+        },
+        {
+          "t": 125.8,
+          "raw_peak_m_s": 1.562,
+          "comp_peak_m_s": 0.768
+        },
+        {
+          "t": 161.92,
+          "raw_peak_m_s": 2.954,
+          "comp_peak_m_s": 1.178
+        }
+      ],
+      "max_raw_peak_m_s": 2.954,
+      "max_comp_peak_m_s": 1.428
+    }
+  ],
+  "temperature": "PM 日志无温度列，未拟合温度项"
+}

@@ -56,6 +56,15 @@ Clean + Build。
   气压诊断的路径与 Git 恢复方法。
 - `firmware_baseline/` 保持出厂原始镜像，不随日常构建覆盖。
 
+## 试验固件（仅 feat/baro-pwm-compensation）
+
+| 用途 | 镜像 | 说明 |
+|---|---|---|
+| 桨风压力补偿试验 | [Robin_24G_Car_Flash.bin](versions/baro_pwm_comp_experimental/Robin_24G_Car_Flash.bin) | [BARO_PWM_COMP_EXPERIMENTAL.md](versions/baro_pwm_comp_experimental/BARO_PWM_COMP_EXPERIMENTAL.md) |
+
+试验固件用 `-DC_BARO_PWM_COMP=1` 构建；main 上的 `flight_baseline` 仍为
+补偿关闭的正式基线。
+
 ## 校验
 
 ```powershell

@@ -107,17 +107,19 @@ static void flight_state_reset(void)
 }
 
 #if C_FLIGHT_BARO_EN
-// 64 Hz 温补压力只用于建立零点和 HB；K3 的 200 Hz 高度/垂速由
-// BaroVerticalEstimate 在控制拍里更新。
+// 64 Hz 温补压力先做桨风压力补偿，再建立零点和 HB；
+// 200 Hz 高度/垂速由 BaroVerticalEstimate 在控制拍里更新。
 static void flight_baro_step(void)
 {
 	u32 now = clock_time();
 	BaroMeasureSample sample;
+	u16 pwm[4];
 
 	if (BaroMeasure_Service(now, s_fl.next_tick)) {
 		if (BaroMeasure_GetSample(now, &sample)) {
-			BaroHb_OnSample(now, &sample);
-#if C_FLIGHT_BARO_EN
+			// 用当前安全层输出后的四路实际 PWM 做补偿，第一版取平均值。
+			FlightSafety_GetPwm(&s_fl.safety, pwm);
+			BaroHb_OnSample(now, &sample, pwm);
 			{
 				s32 hb_q16;
 
@@ -125,7 +127,6 @@ static void flight_baro_step(void)
 				BaroVerticalEstimate_OnSample(sample.tick, sample.sequence, hb_q16,
 									BaroHb_GetFlags());
 			}
-#endif
 		}
 	}
 	BaroHb_Service(now);

@@ -7,9 +7,10 @@
 /*
  * 64 Hz 温补气压零点与 HB。
  *
- * 只消费 BaroMeasure 的新有效温补样本：开机静置建立零点，之后把
- * 温补压力差换算成未滤波 HB。高度/垂速闭环由 BaroVerticalEstimate 提供；
- * 本模块不再维护 B6 专用的旧高度和垂速滤波。
+ * 只消费 BaroMeasure 的新有效温补样本：先用 BaroPwmComp 做桨风压力补偿，
+ * 再建立开机零点并换算未滤波 HB。取零和运行时使用同一压力口径。
+ * 高度/垂速闭环由 BaroVerticalEstimate 提供；本模块不再维护 B6 专用的
+ * 旧高度和垂速滤波。
  * 内部 Q16 SI（m），B6 输出时再转整 mm。
  */
 
@@ -20,7 +21,8 @@
 #define BARO_HB_FLAG_RECOVER   0x08u
 
 void BaroHb_Init(void);
-void BaroHb_OnSample(u32 now, const BaroMeasureSample *sample);
+void BaroHb_OnSample(u32 now, const BaroMeasureSample *sample,
+					 const u16 pwm[4]);
 /* 每个控制拍调用一次；用于在无新样本时标记过期。 */
 void BaroHb_Service(u32 now);
 
