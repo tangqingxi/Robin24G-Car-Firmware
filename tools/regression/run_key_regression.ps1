@@ -202,6 +202,8 @@ try {
         '-DC_BARO64_MOTOR_DIAG=1', '-DC_BARO_SAMPLE_HZ=64',
         '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
 
+    # BHL64 交付包仍使用 25036/39182/51118；工作区 BHL64 调参改动
+    # 保留，不作为本包回归的判据。BHL200 用新系数单独回归。
     Invoke-Case 'baro64_bhl' @(
         (Join-Path $Here 'test_baro64_bhl.c'),
         (Join-Path $Diagnostics 'BaroBhlDiag.c')
@@ -209,7 +211,40 @@ try {
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
         '-DC_BARO64_EST_DIAG=1', '-DC_BARO64_BHL_DIAG=1',
         '-DC_BARO_SAMPLE_HZ=64', '-DFLIGHT_TUNING_GROUP=1',
+        '-DC_BARO64_BHL_ALPHA5_Q16=25036',
+        '-DC_BARO64_BHL_ALPHA10_Q16=39182',
+        '-DC_BARO64_BHL_ALPHA20_Q16=51118',
         '-fpack-struct')
+
+    Invoke-Case 'baro64_bhl200' @(
+        (Join-Path $Here 'test_baro64_bhl200.c'),
+        (Join-Path $Diagnostics 'BaroBhlDiag.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
+        '-DC_BARO64_EST_DIAG=1', '-DC_BARO64_BHL200_DIAG=1',
+        '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
+        '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
+
+    # 同一份固件只维护一份垂速；三档高度各跑一遍，每遍重新初始化。
+    Invoke-Case 'baro64_bhl200_ch1' @(
+        (Join-Path $Here 'test_baro64_bhl200.c'),
+        (Join-Path $Diagnostics 'BaroBhlDiag.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
+        '-DC_BARO64_EST_DIAG=1', '-DC_BARO64_BHL200_DIAG=1',
+        '-DC_BARO64_BHL200_VZ_HEIGHT_CH=1',
+        '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
+        '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
+
+    Invoke-Case 'baro64_bhl200_ch2' @(
+        (Join-Path $Here 'test_baro64_bhl200.c'),
+        (Join-Path $Diagnostics 'BaroBhlDiag.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
+        '-DC_BARO64_EST_DIAG=1', '-DC_BARO64_BHL200_DIAG=1',
+        '-DC_BARO64_BHL200_VZ_HEIGHT_CH=2',
+        '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
+        '-DFLIGHT_TUNING_GROUP=1', '-fpack-struct')
 
     $fcFlags = @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_BARO64_K3_CAND=1', '-DC_FLIGHT_CONTROL_EN=1',

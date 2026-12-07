@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""64 Hz 气压低通 BHL 串口监视器。
+"""气压低通 BHL 串口监视器（64 Hz 高度 / 200 Hz 高度+单路垂速）。
 
 界面固定五行：
   1. HB / 5 Hz / 10 Hz / 20 Hz 四路高度叠加；
@@ -34,7 +34,8 @@ except ImportError:
 
 BHL_CSV_FIELDS = [
     "recv_s", "recv_epoch", "rel_s", "seq", "pressure_tick", "p_01pa",
-    "hb_cm", "h5_cm", "h10_cm", "h20_cm", "valid", "tx_drop", "gap",
+    "hb_cm", "h5_cm", "h10_cm", "h20_cm",
+    "vz_cm_s", "vz_ch", "valid", "tx_drop", "gap",
 ]
 
 COLORS = {
@@ -42,6 +43,7 @@ COLORS = {
     "h5": "#1f77b4",
     "h10": "#ff7f0e",
     "h20": "#d62728",
+    "vz": "#6a3d9a",
 }
 LABELS = {
     "hb": "HB 未滤波",
@@ -49,20 +51,38 @@ LABELS = {
     "h10": "10 Hz 低通",
     "h20": "20 Hz 低通",
 }
+VZ_CH_NAMES = {0: "5 Hz", 1: "10 Hz", 2: "20 Hz"}
 
 
 def parse_bhl_line(line):
-    """解析 BHL,seq,pressure_tick,p_01pa,hb_cm,h5_cm,h10_cm,h20_cm,valid,tx_drop。"""
+    """解析 BHL 帧。
+
+    64 Hz 高度帧 10 字段：
+      BHL,seq,pressure_tick,p_01pa,hb_cm,h5_cm,h10_cm,h20_cm,valid,tx_drop
+    200 Hz 单路垂速帧 12 字段：
+      BHL,...,h20_cm,vz_cm_s,vz_ch,valid,tx_drop
+    没有 vz 的旧帧仍兼容，vz_cm_s/vz_ch 记为 None。
+    """
     p = line.strip().split(",")
-    if len(p) != 10 or p[0] != "BHL":
+    if p[0] != "BHL" or len(p) not in (10, 12):
         return None
     try:
         seq = int(p[1])
         tick = int(p[2], 16)
         pressure = int(p[3])
         hb, h5, h10, h20 = (int(v) for v in p[4:8])
-        valid = int(p[8])
-        drop = int(p[9])
+        if len(p) == 12:
+            vz = int(p[8])
+            vz_ch = int(p[9])
+            valid = int(p[10])
+            drop = int(p[11])
+            if vz_ch not in VZ_CH_NAMES:
+                return None
+        else:
+            vz = None
+            vz_ch = None
+            valid = int(p[8])
+            drop = int(p[9])
     except ValueError:
         return None
     if not (0 <= tick <= 0xFFFFFFFF) or seq < 0:
@@ -72,6 +92,7 @@ def parse_bhl_line(line):
     return {
         "seq": seq, "pressure_tick": tick, "p_01pa": pressure,
         "hb_cm": hb, "h5_cm": h5, "h10_cm": h10, "h20_cm": h20,
+        "vz_cm_s": vz, "vz_ch": vz_ch,
         "valid": valid, "tx_drop": drop,
     }
 
@@ -159,7 +180,7 @@ class BhlWorker(threading.Thread):
 
 
 class BhlPlot:
-    """五子图：四路叠加 + HB/5/10/20 Hz 分图。"""
+    """六子图：高度四路叠加 + HB/5/10/20 Hz + 单路垂速。"""
 
     PLOT_MS = 100
 
@@ -180,10 +201,11 @@ class BhlPlot:
                                            "Noto Sans CJK SC", "DejaVu Sans"]
         plt.rcParams["axes.unicode_minus"] = False
         self.fig, self.axes = plt.subplots(
-            5, 1, sharex=True, figsize=(12.8, 12.0))
+            6, 1, sharex=True, figsize=(13.0, 13.6))
         self.fig.canvas.manager.set_window_title(
             "Robin_24G_Car BHL 气压低通诊断")
-        self.ax_all, self.ax_hb, self.ax_h5, self.ax_h10, self.ax_h20 = self.axes
+        (self.ax_all, self.ax_hb, self.ax_h5, self.ax_h10,
+         self.ax_h20, self.ax_vz) = self.axes
         self.l_all = {}
         self.l_sep = {}
         for key in ("hb", "h5", "h10", "h20"):
@@ -197,6 +219,8 @@ class BhlPlot:
             [], [], color=COLORS["h10"], lw=1.2)[0]
         self.l_sep["h20"] = self.ax_h20.plot(
             [], [], color=COLORS["h20"], lw=1.2)[0]
+        self.l_vz = self.ax_vz.plot(
+            [], [], color=COLORS["vz"], lw=1.2)[0]
         self.ax_all.set_title("四路气压高度叠加（同一 HB 输入）")
         self.ax_all.set_ylabel("高度 (cm，向上为正)")
         self.ax_all.legend(loc="upper right", fontsize=9, framealpha=0.6)
@@ -207,10 +231,13 @@ class BhlPlot:
             ax.set_ylabel("高度 (cm，向上为正)")
             ax.grid(True, alpha=0.3)
         self.ax_all.grid(True, alpha=0.3)
-        self.ax_h20.set_xlabel("板端相对时间 (s，pressure_tick)")
+        self.ax_vz.set_title("垂速（当前选中高度通道）")
+        self.ax_vz.set_ylabel("垂速 (cm/s，向上为正)")
+        self.ax_vz.grid(True, alpha=0.3)
+        self.ax_vz.set_xlabel("板端相对时间 (s，pressure_tick)")
         self.status = self.fig.text(0.01, 0.005, "等待 BHL…", fontsize=9)
         self.fig.subplots_adjust(left=0.09, right=0.98, top=0.94,
-                                 bottom=0.06, hspace=0.45)
+                                 bottom=0.06, hspace=0.52)
         self.fig.canvas.mpl_connect("close_event", self._on_close)
         self.timer = self.fig.canvas.new_timer(interval=self.PLOT_MS)
         self.timer.add_callback(self._refresh)
@@ -230,6 +257,11 @@ class BhlPlot:
         return ([r["rel_s"] for r in self.records],
                 [r[key] for r in self.records])
 
+    def _series_vz(self):
+        points = [(r["rel_s"], r["vz_cm_s"]) for r in self.records
+                  if r.get("vz_cm_s") is not None]
+        return ([p[0] for p in points], [p[1] for p in points])
+
     def _refresh(self):
         self._drain()
         if not self.records:
@@ -238,6 +270,8 @@ class BhlPlot:
             xs, ys = self._series(key + "_cm")
             self.l_all[key].set_data(xs, ys)
             self.l_sep[key].set_data(xs, ys)
+        xs_vz, ys_vz = self._series_vz()
+        self.l_vz.set_data(xs_vz, ys_vz)
         now = self.records[-1]["rel_s"]
         x0 = max(0.0, now - self.window)
         for ax in self.axes:
@@ -245,8 +279,17 @@ class BhlPlot:
             ax.relim()
             ax.autoscale_view(scalex=False, scaley=True)
         last = self.records[-1]
+        ch = last.get("vz_ch")
+        if ch is None:
+            self.ax_vz.set_title("垂速（本帧无 vz）")
+        else:
+            self.ax_vz.set_title(
+                f"垂速（选中 {VZ_CH_NAMES.get(ch, '?')} 高度）")
+        vz = last.get("vz_cm_s")
+        vz_text = "无" if vz is None else f"{vz} cm/s"
         msg = (f"seq={last['seq']} valid={last['valid']} "
-               f"tx_drop={last['tx_drop']} 记录 {self.worker.records} 条 "
+               f"vz={vz_text} tx_drop={last['tx_drop']} "
+               f"记录 {self.worker.records} 条 "
                f"seq_gap={self.worker.seq_gaps} 丢失={self.worker.seq_lost}")
         if self.worker.error:
             msg += f"  串口错误：{self.worker.error}"

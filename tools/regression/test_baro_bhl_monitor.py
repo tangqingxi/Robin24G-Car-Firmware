@@ -46,6 +46,15 @@ def test_parse():
     assert (rec["hb_cm"], rec["h5_cm"], rec["h10_cm"], rec["h20_cm"]) == (
         10, 11, 12, 13)
     assert rec["valid"] == 1 and rec["tx_drop"] == 0
+    assert rec["vz_cm_s"] is None and rec["vz_ch"] is None
+
+    rec2 = parse_bhl_line(
+        "BHL,8,00002000,1013260,20,21,22,23,-7,2,1,0")
+    assert rec2["vz_cm_s"] == -7 and rec2["vz_ch"] == 2
+    assert rec2["valid"] == 1 and rec2["tx_drop"] == 0
+
+    assert parse_bhl_line(
+        "BHL,9,00003000,1013260,20,21,22,23,0,3,1,0") is None
     assert parse_bhl_line("BHL,1,2,3") is None
     assert parse_bhl_line("B6,1,2,3") is None
 
@@ -69,6 +78,7 @@ def test_worker_csv():
         rows = list(reader)
     assert [r["seq"] for r in rows] == ["1", "2", "4"]
     assert rows[0]["hb_cm"] == "10" and rows[0]["h20_cm"] == "13"
+    assert rows[0]["vz_cm_s"] == "" and rows[0]["vz_ch"] == ""
     assert rows[2]["valid"] == "0" and rows[2]["tx_drop"] == "2"
     assert rows[1]["gap"] == "0" and rows[2]["gap"] == "1"
     assert float(rows[0]["rel_s"]) == 0.0
@@ -97,21 +107,26 @@ def test_plot_layout():
     for i, line in enumerate((
             "BHL,1,00001000,1013250,10,11,12,13,1,0",
             "BHL,2,00002000,1013260,20,21,22,23,1,0",
-            "BHL,4,00003000,1013270,30,31,32,33,0,2")):
+            "BHL,4,00003000,1013270,30,31,32,33,0,2",
+            "BHL,5,00004000,1013280,40,41,42,43,-9,0,1,0")):
         rec = parse_bhl_line(line)
         rec["rel_s"] = i * 0.5
         w.queue.put(rec)
     plot._refresh()
-    assert len(plot.axes) == 5
+    assert len(plot.axes) == 6
     assert len(plot.ax_all.lines) == 4
     assert "cm" in plot.ax_all.get_ylabel()
     assert "cm" in plot.ax_h20.get_ylabel()
-    assert plot.ax_h20.get_xlabel()
+    assert "cm/s" in plot.ax_vz.get_ylabel()
+    assert plot.ax_vz.get_xlabel()
+    assert "5 Hz" in plot.ax_vz.get_title()
     _, hb = plot.l_all["hb"].get_data()
     _, h20 = plot.l_all["h20"].get_data()
-    assert hb[-1] == 30.0 and h20[-1] == 33.0
+    assert hb[-1] == 40.0 and h20[-1] == 43.0
     _, sep_h5 = plot.l_sep["h5"].get_data()
-    assert sep_h5[-1] == 31.0
+    assert sep_h5[-1] == 41.0
+    _, vz = plot.l_vz.get_data()
+    assert vz[-1] == -9.0
     plot.timer.stop()
 
 
@@ -119,7 +134,7 @@ def main():
     test_parse()
     test_worker_csv()
     test_plot_layout()
-    print("PASS baro bhl monitor: parse, cm, CSV, gaps, five subplots")
+    print("PASS baro bhl monitor: parse 10/12, cm, CSV, gaps, six subplots, single vz")
     return 0
 
 

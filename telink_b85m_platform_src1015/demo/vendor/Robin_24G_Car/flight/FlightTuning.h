@@ -125,13 +125,51 @@
  *   python -c "import math; fs=64; [print(f, round((1-(2-math.cos(w)-math.sqrt((2-math.cos(w))**2-1)))*65536)) for f in (5,10,20) for w in [2*math.pi*f/fs]]"
  */
 #ifndef C_BARO64_BHL_ALPHA5_Q16
-#define C_BARO64_BHL_ALPHA5_Q16         25036
+#define C_BARO64_BHL_ALPHA5_Q16         11650
 #endif
 #ifndef C_BARO64_BHL_ALPHA10_Q16
-#define C_BARO64_BHL_ALPHA10_Q16        39182
+#define C_BARO64_BHL_ALPHA10_Q16        16616
 #endif
 #ifndef C_BARO64_BHL_ALPHA20_Q16
-#define C_BARO64_BHL_ALPHA20_Q16        51118
+#define C_BARO64_BHL_ALPHA20_Q16        25036
+#endif
+
+/* ==================== 200 Hz 高度低通诊断 ====================
+ * 只用于 C_BARO64_BHL200_DIAG；压力仍 64 Hz，滤波在 200 Hz 循环里
+ * 每 5 ms 用最近 HB 推进一步。三路 5/10/20 Hz 的 Q16 alpha 按同一个
+ * 数字一阶低通 -3 dB 定义在 fs=200 Hz 预计算：
+ *   w = 2π f_c / 200
+ *   b = 2 - cos(w) - sqrt((2 - cos(w))^2 - 1)
+ *   alpha = 1 - b
+ * 对应关系：
+ *   5 Hz  -> 9509  (0.145089)
+ *   10 Hz -> 17546 (0.267731)
+ *   20 Hz -> 29877 (0.455887)
+ * 逐拍只用 Q16 整数。改截止频率后重算：
+ *   python -c "import math; fs=200; [print(f, round((1-(2-math.cos(w)-math.sqrt((2-math.cos(w))**2-1)))*65536)) for f in (5,10,20) for w in [2*math.pi*f/fs]]"
+ * 离线对比基准沿用当前 K3 高度截止 C_BARO64_K3_HEIGHT_FC_HZ=0.05305165 Hz。
+ */
+#ifndef C_BARO64_BHL200_ALPHA5_Q16
+#define C_BARO64_BHL200_ALPHA5_Q16      9509
+#endif
+#ifndef C_BARO64_BHL200_ALPHA10_Q16
+#define C_BARO64_BHL200_ALPHA10_Q16     17546
+#endif
+#ifndef C_BARO64_BHL200_ALPHA20_Q16
+#define C_BARO64_BHL200_ALPHA20_Q16     29877
+#endif
+/* 200 Hz 候选的三路垂速低通共用截止频率，单独可调。
+ * 默认 0.07957747 Hz ≈ τ=2 s；板端按实际控制拍 dt 用
+ * α = dt/(τ+dt) 生成 Q16，跳拍时自动用实际间隔。
+ * 首试三档都用该值，方便只比较高度滤波档位的影响。 */
+#ifndef C_BARO64_BHL200_VZ_FC_HZ
+#define C_BARO64_BHL200_VZ_FC_HZ        (0.07957747f)
+#endif
+/* 200 Hz 候选只维护一份垂速状态：三路高度都更新，选以下一路做差分。
+ * 0=5 Hz，1=10 Hz，2=20 Hz；默认 5 Hz。
+ * 离线比较多档垂速时，分别用 0/1/2 各跑一遍，每遍重新初始化垂速滤波。 */
+#ifndef C_BARO64_BHL200_VZ_HEIGHT_CH
+#define C_BARO64_BHL200_VZ_HEIGHT_CH   0
 #endif
 #define C_BARO64_TELEM_MS               100
 #define C_BARO64_MIN_ZERO_SAMPLES       32u

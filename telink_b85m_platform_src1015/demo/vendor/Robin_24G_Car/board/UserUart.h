@@ -79,7 +79,8 @@ typedef struct{
 #elif (defined(C_BARO64_K3_CASCADE) && C_BARO64_K3_CASCADE) \
 	|| (defined(C_BARO64_K3_CASCADE_HOVER166) \
 		&& C_BARO64_K3_CASCADE_HOVER166) \
-	|| (defined(C_BARO64_BHL_DIAG) && C_BARO64_BHL_DIAG)
+	|| (defined(C_BARO64_BHL_DIAG) && C_BARO64_BHL_DIAG) \
+	|| (defined(C_BARO64_BHL200_DIAG) && C_BARO64_BHL200_DIAG)
 #define UART_DATA_LEN    128
 #else
 #define UART_DATA_LEN    96

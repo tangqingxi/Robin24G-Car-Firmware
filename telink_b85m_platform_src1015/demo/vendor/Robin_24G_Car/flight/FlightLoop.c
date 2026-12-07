@@ -9,7 +9,7 @@
 #if C_BARO64_MOTOR_DIAG
 #include "BaroMotorDiag.h"
 #endif
-#if C_BARO64_BHL_DIAG
+#if C_BARO64_BHL_DIAG || C_BARO64_BHL200_DIAG
 #include "BaroBhlDiag.h"
 #endif
 #if C_BARO64_K3_ANY
@@ -771,7 +771,7 @@ static void flight_baro_step(void)
 #if C_BARO64_EST_DIAG || C_BARO64_K3_ANY
 			Baro64Est_OnSample(clock_time(), &sample);
 #endif
-#if C_BARO64_BHL_DIAG
+#if C_BARO64_BHL_DIAG || C_BARO64_BHL200_DIAG
 			{
 				s32 hb_q16;
 
@@ -978,7 +978,7 @@ void FlightLoop_Init(void)
 	// 64 Hz 纯气压估计只消费 BaroMeasure 的新序号。
 	Baro64Est_Init(clock_time());
 #endif
-#if C_BARO64_BHL_DIAG
+#if C_BARO64_BHL_DIAG || C_BARO64_BHL200_DIAG
 	// BHL 低通诊断与 B6 共用零点/HB，输出只走 UART。
 	BaroBhlDiag_Init();
 #endif
@@ -1626,6 +1626,11 @@ void FlightLoop_Process(void)
 		K3Hold_Service(&s_k3_hold, clock_time(), pwm);
 #endif
 	}
+#endif
+#if C_BARO64_BHL200_DIAG
+	// 200 Hz 版：每个控制拍用最近 HB 推进一步三路滤波；新样本在本拍
+	// 首次参与后发送该样本的 BHL 帧。与 B6 共用非阻塞 UART。
+	BaroBhlDiag_Step(clock_time());
 #endif
 #if C_BARO_RATE_DIAG
 	// 本拍所有控制、气压和遥测结束后统计整拍余量；遥测发送时间也计入。

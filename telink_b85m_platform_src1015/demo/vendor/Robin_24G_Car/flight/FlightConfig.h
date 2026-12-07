@@ -130,6 +130,13 @@
 #define C_BARO64_BHL_DIAG 0
 #endif
 
+// 200 Hz 高度低通诊断：压力仍 64 Hz，BHL 帧仍按压力样本发送；
+// 5/10/20 Hz 三路滤波在 200 Hz 飞控循环里每 5 ms 用最近 HB 推进一步。
+// 与 64 Hz BHL 诊断共用框/监视器，但独立构建、互斥。
+#ifndef C_BARO64_BHL200_DIAG
+#define C_BARO64_BHL200_DIAG 0
+#endif
+
 // 64 Hz 纯气压 K3 定高候选：正常飞控入口，复用 K3 按键上升沿和同一套
 // 温补压力估计，高度低通 3000 ms、垂速 2000 ms；定高输出进入混控后
 // 仍由 FlightSafety 处理。默认关闭，独立构建时用 -DC_BARO64_K3_CAND=1。
@@ -207,8 +214,26 @@
 #if C_BARO64_BHL_DIAG \
 	&& (C_BARO64_K3_ANY || C_AUTO_ALT || C_TWO_STAGE_K3 \
 		|| C_BARO64_MOTOR_DIAG || C_HEIGHT_EST_MOTOR_DIAG \
+		|| C_BARO64_BHL200_DIAG \
 		|| (defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG))
 #error "BHL 气压低通诊断必须使用手动油门，不能与 K3/AutoAlt/其他诊断同开"
+#endif
+#if C_BARO64_BHL200_DIAG \
+	&& (!C_FLIGHT_CONTROL_EN || !C_FLIGHT_BARO_EN \
+		|| !C_BARO64_EST_DIAG || C_BARO_SAMPLE_HZ != 64 || C_BARO_OSR != 8)
+#error "200 Hz BHL 诊断只允许 64 Hz/OSR8 的 B6 正常飞控诊断"
+#endif
+#if C_BARO64_BHL200_DIAG \
+	&& (C_BARO64_BHL_DIAG || C_BARO64_K3_ANY || C_AUTO_ALT \
+		|| C_TWO_STAGE_K3 || C_BARO64_MOTOR_DIAG \
+		|| C_HEIGHT_EST_MOTOR_DIAG \
+		|| (defined(C_VERTICAL_FILTER_DIAG) && C_VERTICAL_FILTER_DIAG))
+#error "200 Hz BHL 诊断必须使用手动油门，且不能与 64 Hz BHL/K3/AutoAlt/其他诊断同开"
+#endif
+#if C_BARO64_BHL200_DIAG \
+	&& (C_BARO64_BHL200_VZ_HEIGHT_CH < 0 \
+		|| C_BARO64_BHL200_VZ_HEIGHT_CH > 2)
+#error "C_BARO64_BHL200_VZ_HEIGHT_CH 只能是 0(5Hz)/1(10Hz)/2(20Hz)"
 #endif
 
 // K3 候选只走正常飞控入口和 64 Hz 温补气压；与旧 K3、AutoAlt、VF 诊断
