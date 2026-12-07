@@ -130,18 +130,15 @@ def parse_est_line(line):
 
 
 def parse_k3_line(line):
-    """K6 诊断帧，支持纯 P（17 列）、锁存油门串级（20 列）和
-    悬停 166 串级（22 列）三种格式。
+    """K6 遥测帧。当前固件使用 22 列；17/20 列旧格式只为读取历史 CSV。
 
-    纯 P：
-      K6,tick,seq,mode,exit,reject,flags,target_mm,h_mm,vz_mm_s,
-      trim,base_thr,req_thr,pwm0..3
-    锁存油门串级：
+    当前格式：
       K6,tick,seq,mode,exit,reject,flags,target_mm,target_vz_up_mm_s,
-      h_mm,vz_mm_s,trim,base_thr,base_pwm,req_thr,limit_flags,pwm0..3
-    悬停 166 串级：在上面的 limit_flags 后增加 hover_pwm 和 offset，
-      再接 pwm0..3。
-    串级目标垂速在固件里已转成向上为正，与 B6/界面一致。
+      h_mm,vz_mm_s,trim,base_thr,base_pwm,req_thr,limit_flags,
+      base_pwm_copy,offset,pwm0..3
+    limit_flags 的 bit6=0x40 表示离中杆量控垂速，允许与 bit2/bit3/bit4/bit5
+    组合，所以校验上限为 0x7F。
+    目标垂速在固件里已转成向上为正，与 B6/界面一致。
     """
     p = line.strip().split(",")
     if p[0] != "K6" or len(p) not in (17, 20, 22):
@@ -197,7 +194,7 @@ def parse_k3_line(line):
            "k3_req_thr": req,
            "pwm0": pwm[0], "pwm1": pwm[1], "pwm2": pwm[2], "pwm3": pwm[3]}
     if len(p) >= 20:
-        if (not (0 <= base_pwm <= 1000) or not (0 <= limit <= 0x3F)):
+        if (not (0 <= base_pwm <= 1000) or not (0 <= limit <= 0x7F)):
             return None
         # K6 的目标垂速已由固件转成向上为正，与 B6/界面一致。
         rec["k3_target_vz_up_mm_s"] = target_vz

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-verify_hashes.py 的退出码口径自测。
+"""verify_hashes.py 的退出码口径自测。
 
 覆盖：
   1. 本地烧录副本缺失：干净检出仍可验证交付镜像。
-  2. 通用构建产物可随编译变化，具名烧录副本必须与交付件一致。
-  3. 交付维护镜像被改动时返回失败。
+  2. 烧录副本必须与交付 baseline 一致。
+  3. 辅助固件被改动时返回失败。
+  4. 当前 baseline 的 ELF 或 map 被改动时返回失败。
 
 用法（在仓库根目录）：
   python firmware_delivery/test_verify_hashes.py
@@ -28,7 +28,7 @@ BASELINE = REPO / "firmware_baseline"
 
 class VerifyHashesTest(unittest.TestCase):
     def _make_tree(self, tmp):
-        """复制交付目录和基线，构造一个独立的临时仓库根"""
+        """复制交付目录和基线，构造一个独立的临时仓库根。"""
         root = Path(tmp)
         shutil.copytree(DELIVERY, root / "firmware_delivery")
         shutil.copytree(BASELINE, root / "firmware_baseline")
@@ -50,28 +50,27 @@ class VerifyHashesTest(unittest.TestCase):
             self.assertIn("参考-缺失", result.stdout)
             self.assertIn("交付镜像全部通过", result.stdout)
 
-    def test_burn_copies_use_delivery_hashes(self):
+    def test_burn_copy_must_match_baseline(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._make_tree(tmp)
             delivery = root / "firmware_delivery"
-            manifest = json.loads((delivery / "manifest.json").read_text(encoding="utf-8"))
+            manifest = json.loads(
+                (delivery / "manifest.json").read_text(encoding="utf-8"))
             burn = manifest["burn"]
             burn_dir = root / burn["dir"]
             burn_dir.mkdir(parents=True)
-            for key in burn["copies"]:
-                shutil.copy2(delivery / manifest["current"][key]["file"], burn_dir)
-            (burn_dir / "Robin_24G_Car_Flash.bin").write_bytes(b"\x00")
+            entry = manifest["current"]["flight_baseline"]
+            name = Path(entry["file"]).name
+            shutil.copy2(delivery / entry["file"], burn_dir / name)
             result = self._run(root)
             self.assertEqual(result.returncode, 0, result.stdout)
-            self.assertIn("交付镜像全部通过", result.stdout)
 
-            name = Path(manifest["current"]["flight_baseline"]["file"]).name
             (burn_dir / name).write_bytes(b"\x00")
             result = self._run(root)
             self.assertEqual(result.returncode, 1, result.stdout)
-            self.assertIn("[FAIL] 当前实飞基线", result.stdout)
+            self.assertIn("[FAIL]", result.stdout)
 
-    def test_changed_daily_image_fails(self):
+    def test_changed_auxiliary_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._make_tree(tmp)
             target = (root / "firmware_delivery" / "auxiliary"
@@ -87,8 +86,9 @@ class VerifyHashesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = self._make_tree(tmp)
             delivery = root / "firmware_delivery"
-            manifest = json.loads((delivery / "manifest.json").read_text(encoding="utf-8"))
-            entry = manifest["current"]["k3_hover166"]
+            manifest = json.loads(
+                (delivery / "manifest.json").read_text(encoding="utf-8"))
+            entry = manifest["current"]["flight_baseline"]
             for key in ("elf", "map"):
                 target = delivery / entry[key]
                 original = target.read_bytes()

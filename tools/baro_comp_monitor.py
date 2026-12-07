@@ -48,9 +48,6 @@ HEIGHT_CSV_FIELDS = [
 ]
 
 GAP_S = 0.35
-# 板端 tick 为 24 MHz；压力样本年龄按 B6 发送 tick 与 pressure_tick 的差换算。
-BOARD_TICKS_PER_MS = 24000
-BARO_MAX_AGE_MS = 2500
 CSV_KEYS = [k for k in HEIGHT_CSV_FIELDS
             if k not in ("recv_s", "recv_epoch", "rel_s", "kind", "tick",
                          "seq", "gap")]
@@ -392,8 +389,8 @@ class HeightEstWorker(threading.Thread):
         self.last_be = None
         self.last_bc = None
         self.last_bf = None
-        self.last_pm = None
         self.last_mk = None
+        self.last_k6 = None
         self.error = ""
         self.start_wall = time.time()
         self._buf = b""
@@ -434,10 +431,10 @@ class HeightEstWorker(threading.Thread):
             self.last_bc = rec
         elif kind == "BF":
             self.last_bf = rec
-        elif kind == "PM":
-            self.last_pm = rec
         elif kind == "MK":
             self.last_mk = rec
+        elif kind == "K6":
+            self.last_k6 = rec
         row = {k: "" for k in HEIGHT_CSV_FIELDS}
         row.update({"recv_s": rec["recv_s"], "recv_epoch": rec["recv_epoch"],
                     "rel_s": rec["rel_s"], "kind": kind,
@@ -519,15 +516,15 @@ class HeightEstPlot:
         plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei",
                                            "Noto Sans CJK SC", "DejaVu Sans"]
         plt.rcParams["axes.unicode_minus"] = False
-        self.fig, (self.ax_pressure, self.ax_top, self.ax_bottom) = plt.subplots(
+        self.fig, (self.ax_est, self.ax_top, self.ax_bottom) = plt.subplots(
             3, 1, sharex=True, figsize=(12.8, 9.6))
         self.fig.canvas.manager.set_window_title(
             "Robin_24G_Car 高度/气压监视器")
-        # 三张图共用板端时间轴：压力在上，HB/h 居中，垂速在下。
-        self.l_pressure = self.ax_pressure.plot(
+        # 三张图共用板端时间轴：估计高度在上，HB 居中，垂速在下。
+        self.l_est_height = self.ax_est.plot(
             [], [], color="#2ca02c", lw=1.1)[0]
-        # 电机诊断 PM 帧的四路实际 PWM 画在压力图的右轴，共用板端时间轴。
-        self.ax_pwm = self.ax_pressure.twinx()
+        # 电机诊断 PM 帧的四路实际 PWM 画在估计高度图的右轴。
+        self.ax_pwm = self.ax_est.twinx()
         self.l_pwm = [
             self.ax_pwm.plot([], [], color=color, lw=0.9)[0]
             for color in ("#17becf", "#bcbd22", "#e377c2", "#7f7f7f")
@@ -543,20 +540,17 @@ class HeightEstPlot:
                       self.ax_top.plot([], [], color="#ff7f0e", lw=1.0)[0],
                       self.ax_top.plot([], [], color="#d62728", lw=1.1)[0]]
         self.l_vz = self.ax_bottom.plot([], [], color="#9467bd", lw=1.2)[0]
-        for ax_obj in (self.ax_pressure, self.ax_top, self.ax_bottom):
+        for ax_obj in (self.ax_est, self.ax_top, self.ax_bottom):
             ax_obj.grid(True, alpha=0.3)
         self.status = self.fig.text(0.01, 0.008, "等待数据…", fontsize=9)
-        self.fig.subplots_adjust(left=0.09, right=0.98, top=0.93,
+        self.fig.subplots_adjust(left=0.09, right=0.92, top=0.93,
                                  bottom=0.08, hspace=0.28)
-        # 压力刻度保留绝对数值，不使用 1e5 偏移或科学计数。
-        self.ax_pressure.ticklabel_format(
-            axis="y", style="plain", useOffset=False)
         # 保存三行布局和旧帧模式的两行布局；用元组复制，避免被 set_position 改写。
         self._pos3 = [tuple(ax.get_position().bounds) for ax in
-                      (self.ax_pressure, self.ax_top, self.ax_bottom)]
-        pos_p, pos_t, pos_b = self._pos3
-        gap = pos_p[1] - (pos_t[1] + pos_t[3])
-        height = (pos_p[1] + pos_p[3] - pos_b[1] - gap) / 2.0
+                      (self.ax_est, self.ax_top, self.ax_bottom)]
+        pos_est, pos_t, pos_b = self._pos3
+        gap = pos_est[1] - (pos_t[1] + pos_t[3])
+        height = (pos_est[1] + pos_est[3] - pos_b[1] - gap) / 2.0
         self._pos2 = [
             [pos_t[0], pos_b[1] + height + gap, pos_t[2], height],
             [pos_t[0], pos_b[1], pos_t[2], height],
@@ -576,17 +570,17 @@ class HeightEstPlot:
             if len(self.records) > 30000:
                 del self.records[:8000]
 
-    def _set_pressure_row(self, show):
-        """B6 模式显示压力行；旧帧模式恢复原先的两行布局。"""
+    def _set_estimate_row(self, show):
+        """64 Hz 模式显示估计高度行；旧帧模式使用两行布局。"""
         if show:
-            if not self.ax_pressure.get_visible():
-                self.ax_pressure.set_visible(True)
+            if not self.ax_est.get_visible():
+                self.ax_est.set_visible(True)
                 for ax_obj, pos in zip(
-                        (self.ax_pressure, self.ax_top, self.ax_bottom),
+                        (self.ax_est, self.ax_top, self.ax_bottom),
                         self._pos3):
                     ax_obj.set_position(pos)
-        elif self.ax_pressure.get_visible():
-            self.ax_pressure.set_visible(False)
+        elif self.ax_est.get_visible():
+            self.ax_est.set_visible(False)
             if self.ax_pwm.get_visible():
                 self.ax_pwm.set_visible(False)
             for ax_obj, pos in zip((self.ax_top, self.ax_bottom), self._pos2):
@@ -594,23 +588,17 @@ class HeightEstPlot:
 
     def _configure(self, mode):
         self.mode = mode
-        self._set_pressure_row(mode == "baro64")
+        self._set_estimate_row(mode == "baro64")
         if mode == "baro64":
-            self.ax_pressure.set_ylabel("温补压力 (Pa，绝对)")
-            self.ax_pressure.set_title(
-                "64 Hz 气压：温补压力 / 四路实际 PWM / HB / 滤波高度与垂速"
-                "（无效、缺帧或压力过期处断线）")
-            self.ax_pressure.legend([self.l_pressure], ["温补压力"],
-                                    loc="upper right", fontsize=8,
-                                    framealpha=0.6)
+            self.ax_est.set_ylabel("闭环高度 h (K6, m，向上为正)")
+            self.ax_est.set_title("K6 闭环高度/垂速与 B6 HB")
             self.ax_top.set_title("")
-            self.ax_top.set_ylabel("相对高度 (m，向上为正)")
-            self.ax_bottom.set_ylabel("滤波垂速 vz (m/s，向上为正)")
+            self.ax_top.set_ylabel("气压 HB (B6, m，向上为正)")
+            self.ax_bottom.set_ylabel("闭环垂速 vz (K6, m/s，向上为正)")
             self.ax_bottom.set_xlabel("板端相对时间 (s)")
-            self.ax_top.legend([self.lines[0], self.lines[1]],
-                               ["HB 气压高度", "h 滤波高度"],
-                               loc="upper right", fontsize=8,
-                               framealpha=0.6)
+            legend = self.ax_top.get_legend()
+            if legend is not None:
+                legend.remove()
         elif mode == "ab":
             self.ax_top.set_ylabel("相对高度 (m，向上为正)")
             self.ax_bottom.set_ylabel("融合垂速 vz (m/s，向上为正)")
@@ -639,59 +627,30 @@ class HeightEstPlot:
                                loc="lower center", bbox_to_anchor=(0.5, 1.005),
                                ncol=2, frameon=False, fontsize=9)
 
-    def _b6_series(self, key):
+    def _k6_series(self, key):
+        """取 K6 闭环高度或垂速；只在 mode=1（接管）时画，按序号断线。"""
         xs, ys, prev = [], [], None
         for rec in self.records:
-            if rec["kind"] != "B6":
+            if rec["kind"] != "K6":
                 continue
             x = rec["rel_s"]
             if prev is not None and (rec["seq"] != prev["seq"] + 1
                                      or x - prev["rel_s"] > GAP_S):
                 xs.append(x)
                 ys.append(float("nan"))
-            flags = rec.get("est_flags", 0)
-            ys.append(rec[key] / 1000.0
-                      if flags & 0x02 and rec.get(key) is not None
+            value = rec.get(key)
+            ys.append(value / 1000.0
+                      if rec.get("k3_mode") == 1 and value is not None
                       else float("nan"))
             xs.append(x)
             prev = rec
         return xs, ys
 
-    def _pressure_series(self):
-        """B6 温补压力 p_01pa/10；置零前也显示，缺帧、缺值或过期断线。"""
+    def _baro64_series(self, kind, key):
+        """取 B6 的高度，按有效标志和序号断线。"""
         xs, ys, prev = [], [], None
         for rec in self.records:
-            if rec["kind"] != "B6":
-                continue
-            x = rec["rel_s"]
-            if prev is not None and (rec["seq"] != prev["seq"] + 1
-                                     or x - prev["rel_s"] > GAP_S):
-                xs.append(x)
-                ys.append(float("nan"))
-            p = rec.get("p_01pa")
-            ptick = rec.get("pressure_tick")
-            tick = rec.get("tick")
-            flags = rec.get("est_flags", 0)
-            fresh = True
-            if ptick is None:
-                fresh = False
-            elif tick is not None:
-                age = (tick - ptick) & 0xFFFFFFFF
-                # 压力时间戳越过发送 tick 的回绕边界时按刚更新处理。
-                if age > 0x80000000:
-                    age = 0
-                fresh = age <= BARO_MAX_AGE_MS * BOARD_TICKS_PER_MS
-            show = p is not None and not (flags & 0x04) and fresh
-            ys.append(p / 10.0 if show else float("nan"))
-            xs.append(x)
-            prev = rec
-        return xs, ys
-
-    def _pm_est_series(self, key):
-        """PM 帧里与 B6 同源的 HB/高度/垂速；bit1 有效才画。"""
-        xs, ys, prev = [], [], None
-        for rec in self.records:
-            if rec["kind"] != "PM":
+            if rec["kind"] != kind:
                 continue
             x = rec["rel_s"]
             if prev is not None and (rec["seq"] != prev["seq"] + 1
@@ -699,46 +658,10 @@ class HeightEstPlot:
                 xs.append(x)
                 ys.append(float("nan"))
             flags = rec.get("est_flags", 0)
-            ys.append(rec[key] / 1000.0
-                      if flags & 0x02 and rec.get(key) is not None
+            value = rec.get(key)
+            ys.append(value / 1000.0
+                      if (flags & 0x06) == 0x02 and value is not None
                       else float("nan"))
-            xs.append(x)
-            prev = rec
-        return xs, ys
-
-    def _pm_pressure_series(self):
-        """PM 帧的温补压力 p_01pa/10，过期处断线。"""
-        xs, ys, prev = [], [], None
-        for rec in self.records:
-            if rec["kind"] != "PM":
-                continue
-            x = rec["rel_s"]
-            if prev is not None and (rec["seq"] != prev["seq"] + 1
-                                     or x - prev["rel_s"] > GAP_S):
-                xs.append(x)
-                ys.append(float("nan"))
-            p = rec.get("p_01pa")
-            flags = rec.get("est_flags", 0)
-            show = p is not None and not (flags & 0x04)
-            ys.append(p / 10.0 if show else float("nan"))
-            xs.append(x)
-            prev = rec
-        return xs, ys
-
-    def _pm_pwm_series(self, idx):
-        """PM 帧的四路实际 PWM，按同一板端时间轴画。"""
-        xs, ys, prev = [], [], None
-        key = f"pwm{idx}"
-        for rec in self.records:
-            if rec["kind"] != "PM":
-                continue
-            x = rec["rel_s"]
-            if prev is not None and (rec["seq"] != prev["seq"] + 1
-                                     or x - prev["rel_s"] > GAP_S):
-                xs.append(x)
-                ys.append(float("nan"))
-            v = rec.get(key)
-            ys.append(float(v) if v is not None else float("nan"))
             xs.append(x)
             prev = rec
         return xs, ys
@@ -787,7 +710,7 @@ class HeightEstPlot:
         if not self.records:
             return
         kinds = {r["kind"] for r in self.records}
-        if kinds & {"B6", "BR", "BE", "BC", "BF", "PM"}:
+        if kinds & {"B6", "K6", "BR", "BE", "BC", "BF"}:
             mode = "baro64"
         elif kinds & {"BH", "BI"}:
             mode = "ab"
@@ -798,64 +721,35 @@ class HeightEstPlot:
         if self.mode != mode:
             self._configure(mode)
         now = self.records[-1]["rel_s"]
-        has_pm = any(r["kind"] == "PM" for r in self.records)
         if mode != "baro64":
-            self.l_pressure.set_data([], [])
+            self.l_est_height.set_data([], [])
             if self.ax_pwm.get_visible():
                 self.ax_pwm.set_visible(False)
         if mode == "baro64":
-            br = self.worker.last_br
-            bc = self.worker.last_bc
             b6 = self.worker.last_b6
-            if has_pm:
-                self.ax_pwm.set_visible(True)
-                self.ax_pwm.set_ylim(0, 420)
-                self.l_pressure.set_data(*self._pm_pressure_series())
-                for line, key in zip(self.lines[:2], ("hb_mm", "h_mm")):
-                    line.set_data(*self._pm_est_series(key))
-                self.lines[2].set_data([], [])
-                self.l_vz.set_data(*self._pm_est_series("vz_mm_s"))
-                for line, idx in zip(self.l_pwm, range(4)):
-                    line.set_data(*self._pm_pwm_series(idx))
-                pm = self.worker.last_pm
-                fl = pm.get("est_flags", 0) if pm else 0
-                hz = f"{br['rate_x100'] / 100:.2f} Hz" if br else "等待 BR"
-                over = bc["over5"] if bc else "?"
-                missed = bc["missed"] if bc else "?"
-                msg = (f"PM {self.worker.counts.get('PM', 0)} 帧 "
-                       f"drop={pm['pm_drop'] if pm else '?'} "
-                       f"armed={pm['pm_armed'] if pm else '?'} "
-                       f"ready={int((fl & 3) == 3)} "
+            k6 = self.worker.last_k6
+            self.lines[0].set_data(*self._baro64_series("B6", "hb_mm"))
+            for line in self.lines[1:]:
+                line.set_data([], [])
+            self.l_est_height.set_data(*self._k6_series("k3_h_mm"))
+            self.l_vz.set_data(*self._k6_series("k3_vz_mm_s"))
+            self.ax_pwm.set_visible(False)
+            fl = b6.get("est_flags", 0) if b6 else 0
+            if k6:
+                msg = (f"B6 ready={int((fl & 3) == 3)} "
                        f"zero={int(bool(fl & 1))} "
                        f"valid={int(bool(fl & 2))} "
-                       f"expired={int(bool(fl & 4))} "
-                       f"MK {self.worker.counts.get('MK', 0)}  "
-                       f"实际 {hz} over5={over} missed={missed}")
+                       f"expired={int(bool(fl & 4))}  "
+                       f"K6 mode={k6.get('k3_mode', '?')} "
+                       f"limit=0x{(k6.get('k3_limit_flags') or 0):02X} "
+                       f"target_vz={k6.get('k3_target_vz_up_mm_s', '?')} mm/s")
+            elif b6:
+                msg = (f"B6 ready={int((fl & 3) == 3)} "
+                       f"zero={int(bool(fl & 1))} "
+                       f"valid={int(bool(fl & 2))} "
+                       f"expired={int(bool(fl & 4))}  等待 K6…")
             else:
-                if self.ax_pwm.get_visible():
-                    self.ax_pwm.set_visible(False)
-                self.l_pressure.set_data(*self._pressure_series())
-                for line, key in zip(self.lines, ("hb_mm", "h_mm")):
-                    line.set_data(*self._b6_series(key))
-                self.lines[2].set_data([], [])
-                self.l_vz.set_data(*self._b6_series("vz_mm_s"))
-                if b6:
-                    fl = b6.get("est_flags", 0)
-                    hz = f"{br['rate_x100'] / 100:.2f} Hz" if br else "等待 BR"
-                    over = bc["over5"] if bc else "?"
-                    missed = bc["missed"] if bc else "?"
-                    msg = (f"B6 ready={int((fl & 3) == 3)} "
-                           f"zero={int(bool(fl & 1))} "
-                           f"valid={int(bool(fl & 2))} "
-                           f"expired={int(bool(fl & 4))}  实际 {hz} "
-                           f"over5={over} missed={missed}")
-                elif br or bc:
-                    hz = f"{br['rate_x100'] / 100:.2f} Hz" if br else "等待 BR"
-                    over = bc["over5"] if bc else "?"
-                    missed = bc["missed"] if bc else "?"
-                    msg = f"统计帧已到，等待 B6… 实际 {hz} over5={over} missed={missed}"
-                else:
-                    msg = "等待 B6 / BR / BC…"
+                msg = "等待 B6 / K6…"
         elif mode == "ab":
             for line, (key, bit) in zip(
                     self.lines, (("hb_mm", 0x08), ("h_fused_mm", 0x01),
@@ -892,12 +786,12 @@ class HeightEstPlot:
         for rec in self.records:
             if rec["kind"] != "MK":
                 continue
-            for ax_obj in (self.ax_pressure, self.ax_top, self.ax_bottom):
+            for ax_obj in (self.ax_est, self.ax_top, self.ax_bottom):
                 self.marker_lines.append(
                     ax_obj.axvline(rec["rel_s"], color="#666666",
                                    linestyle="--", linewidth=0.8))
         x0 = max(0.0, now - self.window)
-        for ax_obj in (self.ax_pressure, self.ax_top, self.ax_bottom):
+        for ax_obj in (self.ax_est, self.ax_top, self.ax_bottom):
             ax_obj.set_xlim(x0, max(x0 + self.window, now))
             ax_obj.relim()
             ax_obj.autoscale_view(scalex=False, scaley=True)
@@ -919,6 +813,13 @@ class HeightEstPlot:
     def run(self):
         self.build()
         try:
+            if os.environ.get("BARO_COMP_HEADLESS"):
+                # 主机回归：Agg 的 show() 会立即返回，这里等待采集时长，
+                # 确保模拟串口和 CSV 写完再退出。
+                deadline = time.time() + (self.duration or 0.2)
+                while time.time() < deadline:
+                    time.sleep(0.01)
+                return
             self.plt.show()
         finally:
             if not self._closed:
@@ -1267,9 +1168,10 @@ def run_baro_comp(args, serial_source, pick_port):
     source = serial_source(port_name, args.baud)
     q = queue.Queue(maxsize=8000)
     worker = HeightEstWorker(source, csv_path, q, args.duration)
-    print(f"数据源：{port_name}（B6 / BH/BI / 旧 BC1）")
+    print(f"数据源：{port_name}（B6 + K6；旧 PM/BH/BI/BC1 仅作兼容）")
     print(f"高度/气压 CSV：{csv_path}")
-    print("提示：收到 B6 时上图 HB/h、下图 vz；界面打开即采集，关窗保存。")
+    print("提示：B6 提供温补压力和 HB，K6 提供闭环高度/垂速；"
+          "上图 K6 高度、中图 B6 HB、下图 K6 垂速；打开即采集，关窗保存。")
     worker.start()
     plot = HeightEstPlot(worker, csv_path, args.window, args.duration)
     try:
@@ -1284,6 +1186,5 @@ def run_baro_comp(args, serial_source, pick_port):
         except Exception:
             pass
     print(f"高度/气压 CSV：{csv_path}（{worker.records} 条，"
-          f"B6 {worker.counts.get('B6', 0)}，BH {worker.counts.get('BH', 0)}，"
-          f"BI {worker.counts.get('BI', 0)}，BR {worker.counts.get('BR', 0)}，"
+          f"B6 {worker.counts.get('B6', 0)}，K6 {worker.counts.get('K6', 0)}，"
           f"无法识别 {worker.bad} 行）")

@@ -13,9 +13,9 @@ COM14 采集仍按原流程保存到 `data/logs/baro_comp_<时间>.csv`；采集
 
 - **条件**：固定机身，64 Hz 温补压力、8 s 静置零点；约 73.5 cm
   地面↔桌面抬放；约 111.5–123.3 s 和 134.8–145.0 s 两次电机转动。
-- **固件**：原始 B6 来自
-  `firmware_delivery/versions/baro64_est_diag/`（64 Hz 纯诊断，
-  高度 τ=500 ms）；回放分析使用 K3 候选估计器（高度 τ=3000 ms、
+- **固件**：原始 B6 来自旧 `firmware_delivery/versions/baro64_est_diag/`
+  （64 Hz 纯诊断，高度 τ=500 ms；该包已从活动目录移除，可按 Git 历史
+  恢复）；回放分析使用 K3 候选估计器（高度 τ=3000 ms、
   垂速 τ=2000 ms，见 `docs/HANDOFF_BARO64.md`）。
 - **原始数据**：
   `data/experiments/20261205_baro64_lift/raw/baro_comp_20261205_230831.csv`
@@ -113,9 +113,9 @@ COM14 采集仍按原流程保存到 `data/logs/baro_comp_<时间>.csv`；采集
 
 - **条件**：固定机身，64 Hz 温补压力、8 s 静置零点；约 73.5 cm
   地面↔桌面抬放；原始 CSV 159 s，B6 1514 条、BR 158 条。
-- **固件**：原始 B6 来自 `firmware_delivery/versions/baro64_est_diag/`
-  （64 Hz 纯诊断，高度 τ=500 ms）；回放分析使用 K3 候选估计器
-  （高度 τ=3000 ms、垂速 τ=2000 ms）。
+- **固件**：原始 B6 来自旧 `firmware_delivery/versions/baro64_est_diag/`
+  （64 Hz 纯诊断，高度 τ=500 ms；该包已从活动目录移除，可按 Git 历史
+  恢复）；回放分析使用 K3 候选估计器（高度 τ=3000 ms、垂速 τ=2000 ms）。
 - **原始数据**：
   `data/experiments/20261206_baro64_lift/raw/baro_comp_20261206_140530.csv`
   （SHA256

@@ -66,6 +66,7 @@ def test_worker_csv():
     assert b6[0]["hb_mm"] == "850" and b6[0]["h_mm"] == "800"
     assert b6[0]["vz_mm_s"] == "100"
     assert b6[0]["pwm0"] == "120" and b6[0]["pwm3"] == "123"
+    assert b6[0]["p_01pa"] == "999900"
     assert b6[0]["pressure_tick"] == "4294967295"
     assert b6[0]["dt_ms"] == "15" and b6[0]["est_flags"] == "3"
     assert b6[1]["hb_mm"] == "-100"
@@ -120,18 +121,31 @@ def test_close_save():
     tmp.rmdir()
 
 
+def _b6_line(tick, seq, hb, flags=3):
+    return (f"B6,{tick:08X},{seq},120,121,122,123,{hb},0,0,"
+            f"999900,{tick:08X},15,{flags}\n")
+
+
+def _k6_line(tick, seq, mode, limit, h_mm, vz_mm_s, target_vz=0):
+    return (f"K6,{tick:08X},{seq},{mode},0,0,11,0,{target_vz},"
+            f"{h_mm},{vz_mm_s},8,150,258,158,{limit},258,0,"
+            f"258,258,258,258\n")
+
+
 def test_direction_and_break():
+    """K6 闭环 h/vz 与 B6 HB 分开画，K6 序号缺口或非接管时断线。"""
     os.environ["BARO_COMP_HEADLESS"] = "1"
 
     class W:
         def __init__(self):
             self.queue = queue.Queue()
             self.error = ""
-            self.counts = {"B6": 4, "BR": 1, "BC": 1}
+            self.counts = {"B6": 3, "K6": 3}
             self.bad = 0
-            self.last_b6 = None
-            self.last_br = {"rate_x100": 6400}
-            self.last_bc = {"over5": 0, "missed": 0}
+            self.last_b6 = {"est_flags": 3}
+            self.last_k6 = None
+            self.last_k6 = {"k3_mode": 1, "k3_limit_flags": 0x40,
+                            "k3_target_vz_up_mm_s": 100}
 
         def stop(self):
             pass
@@ -140,60 +154,91 @@ def test_direction_and_break():
             pass
 
     w = W()
-    # 只来统计帧时，界面进入 baro64 模式并等待 B6。
-    w.queue.put({"kind": "BR", "rel_s": 0.0, "seq": 1,
-                 "rate_x100": 6400})
-    w.queue.put({"kind": "BC", "rel_s": 0.0, "seq": 1,
-                 "over5": 0, "missed": 0})
+    w.queue.put({"kind": "B6", "rel_s": 0.0, "seq": 1,
+                 "est_flags": 3, "hb_mm": 850})
+    w.queue.put({"kind": "K6", "rel_s": 0.01, "seq": 1, "k3_mode": 1,
+                 "k3_limit_flags": 0x40, "k3_h_mm": 800,
+                 "k3_vz_mm_s": 100, "k3_target_vz_up_mm_s": 100})
+    w.queue.put({"kind": "B6", "rel_s": 0.1, "seq": 2,
+                 "est_flags": 3, "hb_mm": -100})
+    w.queue.put({"kind": "K6", "rel_s": 0.11, "seq": 2, "k3_mode": 1,
+                 "k3_limit_flags": 0x4C, "k3_h_mm": -90,
+                 "k3_vz_mm_s": -20, "k3_target_vz_up_mm_s": -20})
+    # K6 序号缺口：该点及前后应断线。
+    w.queue.put({"kind": "B6", "rel_s": 0.3, "seq": 4,
+                 "est_flags": 4, "hb_mm": 900})
+    w.queue.put({"kind": "K6", "rel_s": 0.31, "seq": 4, "k3_mode": 2,
+                 "k3_limit_flags": 0, "k3_h_mm": 880,
+                 "k3_vz_mm_s": 50, "k3_target_vz_up_mm_s": 0})
     plot = HeightEstPlot(w, "unused.csv", window=5.0)
     plot.build()
     plot._refresh()
-    assert plot.mode == "baro64"
-    assert "等待 B6" in plot.status.get_text()
-    plot.timer.stop()
-
-    w.queue.put({"kind": "B6", "rel_s": 0.0, "seq": 1,
-                 "est_flags": 3, "hb_mm": 850, "h_mm": 800,
-                 "vz_mm_s": 100})
-    w.queue.put({"kind": "B6", "rel_s": 0.1, "seq": 2,
-                 "est_flags": 3, "hb_mm": -100, "h_mm": -90,
-                 "vz_mm_s": -20})
-    w.queue.put({"kind": "B6", "rel_s": 0.3, "seq": 4,
-                 "est_flags": 4, "hb_mm": 900, "h_mm": 880,
-                 "vz_mm_s": 50})
-    w.queue.put({"kind": "B6", "rel_s": 0.4, "seq": 5,
-                 "est_flags": 2, "hb_mm": -200, "h_mm": -180,
-                 "vz_mm_s": -30})
-    plot._drain()
-    # 直接刷新时 last_b6 由 worker 维护；合成测试手动补上。
-    w.last_b6 = {"est_flags": 2}
-    plot._refresh()
     _, hb = plot.lines[0].get_data()
-    _, h = plot.lines[1].get_data()
+    _, h = plot.l_est_height.get_data()
     _, vz = plot.l_vz.get_data()
+    # HB 来自 B6；h/vz 来自 K6，而不是 B6。
     assert hb[0] == 0.85 and hb[1] == -0.1
     assert h[0] == 0.8 and h[1] == -0.09
     assert vz[0] == 0.1 and vz[1] == -0.02
     assert math.isnan(hb[2]) and math.isnan(h[2]) and math.isnan(vz[2])
-    assert math.isnan(hb[3]) and math.isnan(h[3]) and math.isnan(vz[3])
-    assert hb[4] == -0.2 and h[4] == -0.18
-    assert "valid=1" in plot.status.get_text()
+    assert math.isnan(h[3]) and math.isnan(vz[3])
+    assert "K6 mode=1" in plot.status.get_text()
+    assert "limit=0x40" in plot.status.get_text()
     plot.timer.stop()
 
 
-def test_pressure_plot():
-    """B6 压力曲线：Pa 换算、置零前显示、缺值/缺帧/过期断线、共用时间轴。"""
-    os.environ["BARO_COMP_HEADLESS"] = "1"
+def test_mixed_b6_k6_csv():
+    """混合 B6/K6 输入：离中 0x40 组合标志能进 CSV，图用 K6 闭环值。"""
+    tmp = Path(tempfile.gettempdir()) / (
+        f"mixed_ui_{os.getpid()}_{time.time_ns()}")
+    tmp.mkdir()
+    path = tmp / "mixed.csv"
+    chunks = [
+        _b6_line(0xFFFFFFFF, 1, 850).encode(),
+        _k6_line(0xFFFFFFFF, 1, 1, 0x40, 800, 100, 100).encode(),
+        _b6_line(0xFFFFFFFE, 2, -100).encode(),
+        _k6_line(0xFFFFFFFE, 2, 1, 0x4C, -90, -20, -20).encode(),
+    ]
+
+    class Source:
+        def __init__(self):
+            self.i = 0
+
+        def read(self):
+            if self.i < len(chunks):
+                chunk = chunks[self.i]
+                self.i += 1
+                return chunk
+            time.sleep(0.01)
+            return b""
+
+        def close(self):
+            pass
+
+    worker = HeightEstWorker(Source(), str(path), queue.Queue(),
+                             duration=0.3)
+    worker.start()
+    worker.join(timeout=3.0)
+    assert not worker.is_alive()
+    assert worker.counts["B6"] == 2 and worker.counts["K6"] == 2
+    with open(path, newline="", encoding="utf-8-sig") as fp:
+        rows = list(csv.DictReader(fp))
+    k6 = [r for r in rows if r["kind"] == "K6"]
+    assert [r["k3_limit_flags"] for r in k6] == ["64", "76"]
+    assert [r["k3_h_mm"] for r in k6] == ["800", "-90"]
+    assert [r["k3_vz_mm_s"] for r in k6] == ["100", "-20"]
 
     class W:
         def __init__(self):
-            self.queue = queue.Queue()
+            self.queue = worker.queue
             self.error = ""
-            self.counts = {"B6": 6}
+            self.counts = worker.counts
             self.bad = 0
+            recs = [r for r in rows if r["kind"] == "B6"]
             self.last_b6 = {"est_flags": 3}
-            self.last_br = {"rate_x100": 6400}
-            self.last_bc = {"over5": 0, "missed": 0}
+            self.last_k6 = None
+            self.last_k6 = {"k3_mode": 1, "k3_limit_flags": 0x4C,
+                            "k3_target_vz_up_mm_s": -20}
 
         def stop(self):
             pass
@@ -201,55 +246,18 @@ def test_pressure_plot():
         def join(self, timeout=None):
             pass
 
-    w = W()
-    base = 1000000
-    recs = [
-        # 置零前 flags=0 也要显示压力。
-        {"kind": "B6", "rel_s": 0.0, "seq": 1, "tick": base,
-         "pressure_tick": base - 1000, "p_01pa": 1004728,
-         "est_flags": 0, "hb_mm": 0, "h_mm": 0, "vz_mm_s": 0},
-        {"kind": "B6", "rel_s": 0.1, "seq": 2, "tick": base + 240000,
-         "pressure_tick": base + 230000, "p_01pa": 1004730,
-         "est_flags": 0, "hb_mm": 0, "h_mm": 0, "vz_mm_s": 0},
-        # 缺压力值。
-        {"kind": "B6", "rel_s": 0.2, "seq": 3, "tick": base + 480000,
-         "pressure_tick": base + 470000, "p_01pa": None,
-         "est_flags": 0, "hb_mm": 0, "h_mm": 0, "vz_mm_s": 0},
-        # 缺帧且带过期标志。
-        {"kind": "B6", "rel_s": 0.3, "seq": 5, "tick": base + 720000,
-         "pressure_tick": base + 710000, "p_01pa": 1004740,
-         "est_flags": 4, "hb_mm": 0, "h_mm": 0, "vz_mm_s": 0},
-        # 压力样本超过 2500 ms 未更新。
-        {"kind": "B6", "rel_s": 0.4, "seq": 6, "tick": base + 960000,
-         "pressure_tick": base + 960000 - 61000000, "p_01pa": 1004750,
-         "est_flags": 3, "hb_mm": 0, "h_mm": 0, "vz_mm_s": 0},
-        {"kind": "B6", "rel_s": 0.5, "seq": 7, "tick": base + 1200000,
-         "pressure_tick": base + 1200000 - 1000, "p_01pa": 1004760,
-         "est_flags": 3, "hb_mm": 0, "h_mm": 0, "vz_mm_s": 0},
-    ]
-    for rec in recs:
-        w.queue.put(rec)
-    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot = HeightEstPlot(W(), "unused.csv", window=5.0)
     plot.build()
     plot._refresh()
-    _, pressure = plot.l_pressure.get_data()
-    assert pressure[0] == 100472.8
-    assert pressure[1] == 100473.0
-    assert math.isnan(pressure[2])          # 缺值断线
-    assert math.isnan(pressure[3])          # 缺帧断线
-    assert math.isnan(pressure[4])          # 过期标志断线
-    assert math.isnan(pressure[5])          # 压力样本过期断线
-    assert pressure[6] == 100476.0
-    # 三张图横向数据完全对齐。
-    assert list(plot.l_pressure.get_xdata()) == list(
-        plot.lines[0].get_xdata())
-    assert plot.ax_pressure.get_xlim() == plot.ax_top.get_xlim()
-    assert plot.ax_top.get_xlim() == plot.ax_bottom.get_xlim()
-    # 纵轴自动缩放到绝对压力，刻度不使用 1e5 偏移。
-    y0, y1 = plot.ax_pressure.get_ylim()
-    assert y0 > 100000 and y1 > y0
-    assert plot.ax_pressure.yaxis.get_major_formatter().get_useOffset() is False
+    _, hb = plot.lines[0].get_data()
+    _, h = plot.l_est_height.get_data()
+    _, vz = plot.l_vz.get_data()
+    assert hb[0] == 0.85 and hb[1] == -0.1
+    assert h[0] == 0.8 and h[1] == -0.09
+    assert vz[0] == 0.1 and vz[1] == -0.02
     plot.timer.stop()
+    path.unlink()
+    tmp.rmdir()
 
 
 def test_k6_csv():
@@ -410,6 +418,7 @@ def test_legacy_layout():
             self.counts = {"BH": 1}
             self.bad = 0
             self.last_b6 = None
+            self.last_k6 = None
             self.last_br = None
             self.last_bc = None
 
@@ -427,19 +436,19 @@ def test_legacy_layout():
     plot.build()
     plot._refresh()
     assert plot.mode == "ab"
-    assert not plot.ax_pressure.get_visible()
+    assert not plot.ax_est.get_visible()
     # 两行布局应该占满三行原来的高度，而不是留下空白的顶部。
     assert abs(plot.ax_top.get_position().y1
                - (plot._pos3[0][1] + plot._pos3[0][3])) < 1e-9
-    # 之后收到 B6 时要恢复三行布局，压力行重新出现。
+    # 之后收到 B6 时要恢复三行布局，估计高度行重新出现。
     w.queue.put({"kind": "B6", "rel_s": 0.1, "seq": 1, "tick": 1000,
                  "pressure_tick": 900, "p_01pa": 1004728, "est_flags": 3,
                  "hb_mm": 0, "h_mm": 0, "vz_mm_s": 0})
     w.last_b6 = {"est_flags": 3}
     plot._refresh()
-    assert plot.mode == "baro64" and plot.ax_pressure.get_visible()
+    assert plot.mode == "baro64" and plot.ax_est.get_visible()
     assert ([tuple(ax.get_position().bounds) for ax in
-             (plot.ax_pressure, plot.ax_top, plot.ax_bottom)]
+             (plot.ax_est, plot.ax_top, plot.ax_bottom)]
             == [tuple(pos) for pos in plot._pos3])
     plot.timer.stop()
 
@@ -451,13 +460,13 @@ def main():
     test_worker_csv()
     test_close_save()
     test_direction_and_break()
-    test_pressure_plot()
+    test_mixed_b6_k6_csv()
     test_k6_csv()
     test_k6_cascade_csv()
     test_k6_hover_csv()
     test_legacy_layout()
-    print("PASS baro64 ui: stats-first wait, B6 sign, invalid break, "
-          "pressure Pa/break/axis, K6 fields, CSV fields, old BH/BI/BC1 parse")
+    print("PASS telemetry ui: B6 HB + K6 closed-loop h/vz, 0x40 flags, "
+          "mixed CSV, gaps, K6 fields, old BH/BI/BC1 parse")
     return 0
 
 

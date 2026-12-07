@@ -1,32 +1,35 @@
-# IDE 增量构建补充规则。
-# 该文件位于配置目录之外，Clean 后由 IDE 重新生成的 Makefile 仍会通过
-# “-include ../makefile.targets” 引入本文件。
-#
-# FlightTuning.h / FlightConfig.h 变化时，让所有对象重新编译，避免
-# 只改调参宏却沿用旧对象。路径相对 Robin_24G_Car_Flash 构建目录。
-K3_TUNING_HEADERS := \
-	../../../../demo/vendor/Robin_24G_Car/flight/FlightTuning.h \
-	../../../../demo/vendor/Robin_24G_Car/flight/FlightConfig.h
+# IoT Studio 重新生成的 Makefile 通过 ../makefile.targets 引入本文件。
+ifneq ($(filter Robin_24G_Car_Flash.bin,$(FLASH_IMAGE)),)
+FLIGHT_DIR := ../../../../demo/vendor/Robin_24G_Car/flight
+TUNING_HDR := $(FLIGHT_DIR)/FlightTuning.h
+VERTICAL_ALPHA_HDR := $(FLIGHT_DIR)/estimation/BaroVerticalAlpha.h
+VERTICAL_ALPHA_GEN := ../../../../../tools/gen_vertical_alpha.py
+VERTICAL_EST_OBJ := ./vendor/Robin_24G_Car/flight/estimation/BaroVerticalEstimate.o
 
-# K3 200 Hz 估计器是后加的；IDE 自动生成的 subdir.mk 可能还没收录它。
-# 这里持久补入 Baro200Est.o，并在 FlightTuning.h 变化时先重新生成 Q16 头。
-BARO200_ALPHA_HDR := ../../../../demo/vendor/Robin_24G_Car/flight/estimation/Baro200Alpha.h
-BARO200_OBJ := ./vendor/Robin_24G_Car/flight/estimation/Baro200Est.o
-ifeq ($(filter $(BARO200_OBJ),$(OBJS)),)
-OBJS += $(BARO200_OBJ)
-endif
-$(BARO200_ALPHA_HDR): ../../../../demo/vendor/Robin_24G_Car/flight/FlightTuning.h ../../../../../tools/gen_baro200_alpha.py
+# 修改高度截止频率时先生成 Q16 系数，再编译估计器；
+# 调参宏变化后重编全部飞控对象。
+$(VERTICAL_ALPHA_HDR): $(TUNING_HDR) $(VERTICAL_ALPHA_GEN)
 	@echo 'Generating: $@'
-	python ../../../../../tools/gen_baro200_alpha.py --flight-tuning ../../../../demo/vendor/Robin_24G_Car/flight/FlightTuning.h --out $@
-$(BARO200_OBJ): ../../../../demo/vendor/Robin_24G_Car/flight/estimation/Baro200Est.c $(BARO200_ALPHA_HDR)
-	@echo 'Building file: $<'
-	@echo 'Invoking: TC32 Compiler'
-	tc32-elf-gcc -ffunction-sections -fdata-sections -I../../../../chip/tc122x/drivers -I../../../../demo/vendor/toy_common -I../../../../demo/vendor/common/tc122x/calibration -I../../../../demo/vendor/common/common -I../../../../demo/vendor/Robin_24G_Car -I../../../../demo/vendor/Robin_24G_Car/flight -I../../../../demo/vendor/Robin_24G_Car/flight/measurement -I../../../../demo/vendor/Robin_24G_Car/flight/estimation -I../../../../demo/vendor/Robin_24G_Car/flight/control -I../../../../demo/vendor/Robin_24G_Car/app -I../../../../demo/vendor/Robin_24G_Car/board -I../../../../demo/vendor/Robin_24G_Car/flight/diagnostics -I../../../../common -DMCU_CORE_TC122X=1 -DBOOTLOADER_ENABLE=1 -DFPGA=0 -DFLASH_ENABLE=1 -DROBIN_24G_CAR=1 -DC_FLIGHT_CONTROL_EN=1 -DC_BARO64_K3_200=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1 -DFLIGHT_TUNING_GROUP=1 -Wall -O2 -fpack-struct -fshort-enums -finline-small-functions -std=gnu99 -fshort-wchar -fms-extensions -c -o"$@" "$<"
-	@echo 'Finished building: $<'
-	@echo ' '
+	python "$(VERTICAL_ALPHA_GEN)" --flight-tuning "$(TUNING_HDR)" --out "$@"
 
-# 生成的 ELF 依赖列表在 include 本文件之前就已经展开；OBJS 后加的对象
-# 不会自动成为链接前置条件。显式把 BHL 对象挂到 ELF 目标上，保证先编译。
-TC_PLATFORM_SDK_122X.elf: $(BARO200_OBJ)
+$(VERTICAL_EST_OBJ): $(VERTICAL_ALPHA_HDR) $(FLIGHT_DIR)/estimation/BaroFit.h
+$(OBJS): $(TUNING_HDR) $(FLIGHT_DIR)/FlightConfig.h ../.cproject
 
-$(OBJS): $(K3_TUNING_HEADERS)
+TC_PLATFORM_SDK_122X.elf: ../.cproject
+
+# 用同一批对象和同一组链接参数重新链接一次，生成可追溯的 map。
+# 重新链接的 ELF 只用于取 map，不覆盖正式 ELF；构建后可对比字节。
+FLIGHT_MAP := Robin_24G_Car_Flash.map
+FLIGHT_MAP_ELF := vertical_map_check.elf
+
+$(FLIGHT_MAP): TC_PLATFORM_SDK_122X.elf
+	@echo 'Invoking: TC32 linker (map)'
+	tc32-elf-ld --gc-sections -L../../../../chip/tc122x/drivers/lib -T ../boot.link -Map="$(FLIGHT_MAP)" -o "$(FLIGHT_MAP_ELF)" $(OBJS) $(USER_OBJS) $(LIBS)
+	-rm -f "$(FLIGHT_MAP_ELF)"
+
+post-build: $(FLIGHT_MAP)
+
+clean: clean-flight-map
+clean-flight-map:
+	-rm -f "$(FLIGHT_MAP)" "$(FLIGHT_MAP_ELF)"
+endif

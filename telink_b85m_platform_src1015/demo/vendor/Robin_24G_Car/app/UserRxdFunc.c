@@ -16,32 +16,10 @@
 #include "UserPwm.h"
 #include <UserUart.h>
 #include "UserEuler.h"
-// 气压/高度诊断也要用 FlightConfig 里的时钟常量；飞控或诊断构建都包含。
-#if (C_FLIGHT_CONTROL_EN) || C_BARO_RAW_UART_DIAG || C_BARO_COMP_UART_DIAG \
-	|| C_HEIGHT_EST_UART_DIAG
+// FlightConfig 提供维护/联调开关和飞控时钟常量。
 #include "FlightConfig.h"
-#endif
 #if (C_FLIGHT_CONTROL_EN)
 #include "FlightLoop.h"
-#include "GroundDiag.h"
-#if C_BARO_BDT_DIAG
-#include "BaroBdt.h"
-#endif
-#if C_BARO_TEMP_BDT_DIAG
-#include "BaroTempBdt.h"
-#endif
-#if C_BARO_FIXED_BDT_DIAG
-#include "BaroFixedBdt.h"
-#endif
-#endif
-#if C_BARO_RAW_UART_DIAG
-#include "BaroRawUart.h"
-#endif
-#if C_BARO_COMP_UART_DIAG
-#include "BaroCompUart.h"
-#endif
-#if C_HEIGHT_EST_UART_DIAG
-#include "HeightEstUart.h"
 #endif
 #include "my_t3488.h"
 #include "User_IIC.h"
@@ -728,18 +706,6 @@ void UserPowOnStart(void)
 	InitalRam();		//初始化用户变量
 //	GetUsb5VinStatus();
 	GetBatteryVoltage();	//测出电源电压
-#if C_BARO_RAW_UART_DIAG
-	// 原始气压台架诊断：清零采集状态，进入主循环后立即配置传感器。
-	BaroRawUart_Init();
-#endif
-#if C_BARO_COMP_UART_DIAG
-	// 原始气压/温补对照诊断：清零状态，进入主循环后立即配置传感器。
-	BaroCompUart_Init();
-#endif
-#if C_HEIGHT_EST_UART_DIAG
-	// 高度估计台架诊断：清零状态，进入主循环后初始化传感器和估计器。
-	HeightEstUart_Init();
-#endif
 	// 电机 PWM 由 FlightLoop 初始化时通过 FlightSafety_InitPwm 建立；
 	// 台架/六轴校准入口不启动电机。
 }
@@ -1681,47 +1647,9 @@ void User_main_loop_process(void)
 {
 	wd_32k_feed();
 
-#if C_HEIGHT_EST_UART_DIAG
-	// 独立台架入口：200 Hz 姿态/垂直加速度/两级互补滤波 + 高度遥测。
-	// 不进入飞控、遥控或混控，电机保持停转。
-	HeightEstUart_Process();
-	return;
-#endif
-
-#if C_BARO_COMP_UART_DIAG
-	// 独立台架入口：原始气压与定点温补逐样本对照。
-	// 不进入飞控、遥控解码、姿态初始化或高度估计，电机保持停转。
-	BaroCompUart_Process();
-	return;
-#endif
-
-#if C_BARO_RAW_UART_DIAG
-	// 独立台架入口：只做原始气压采样和串口发送。
-	// 不进入飞控、遥控解码、姿态初始化或高度估计，电机保持停转。
-	BaroRawUart_Process();
-	return;
-#endif
-
 #if (C_FLIGHT_CONTROL_EN)
-	// 200Hz 到点先采样/控制，射频中断在后台收包。
+	// 200 Hz 到点先采样/控制，射频中断在后台收包。
 	FlightLoop_Process();
-	// 正常飞行基线没有板载日志；仅在 C_GROUND_UART_DIAG=1 的诊断构建中，
-	// 紧跟控制拍调用 10Hz 非阻塞地面 UART 输出，忙时允许丢诊断帧。
-#if C_GROUND_UART_DIAG
-	GroundDiag_Process();
-#endif
-#if C_BARO_BDT_DIAG
-	// 气压诊断在 200Hz 控制拍之外执行；采样期间只写 RAM。
-	BaroBdt_Process();
-#endif
-#if C_BARO_TEMP_BDT_DIAG
-	// 气压+温度双通道诊断同样在控制拍之外执行。
-	BaroTempBdt_Process();
-#endif
-#if C_BARO_FIXED_BDT_DIAG
-	// 定点温补诊断在控制拍之外执行。
-	BaroFixedBdt_Process();
-#endif
 	d24_rx_main_loop();
 	TimeBaseGenerate();
 	car_work();

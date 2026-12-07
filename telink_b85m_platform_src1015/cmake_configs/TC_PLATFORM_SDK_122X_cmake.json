@@ -332,7 +332,6 @@
         "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/flight/control",
         "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/app",
         "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/board",
-        "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/flight/diagnostics",
         "-I${CMAKE_CURRENT_SOURCE_DIR}/common",
         "-DMCU_CORE_TC122X=1",
         "-DBOOTLOADER_ENABLE=1",
@@ -344,7 +343,12 @@
         "-ffunction-sections",
         "-fdata-sections",
         "-fshort-wchar",
-        "-fms-extensions"
+        "-fms-extensions",
+        "-DC_FLIGHT_BARO_EN=1",
+        "-DC_BARO_SAMPLE_HZ=64",
+        "-DC_BARO_OSR=8",
+        "-DC_BARO_TEMP_SAMPLE_HZ=1",
+        "-DC_BARO_TEMP_OSR=1"
       ],
       "linker_script": "",
       "linker_options": [
@@ -420,7 +424,6 @@
         "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/flight/control",
         "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/app",
         "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/board",
-        "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/flight/diagnostics",
         "-I${CMAKE_CURRENT_SOURCE_DIR}/common",
         "-DMCU_CORE_TC122X=1",
         "-DFPGA=1",
@@ -505,7 +508,6 @@
         "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/flight/control",
         "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/app",
         "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/board",
-        "-I${CMAKE_CURRENT_SOURCE_DIR}/demo/vendor/Robin_24G_Car/flight/diagnostics",
         "-I${CMAKE_CURRENT_SOURCE_DIR}/common",
         "-DMCU_CORE_TC122X=1",
         "-DFPGA=0",

@@ -68,17 +68,10 @@ typedef struct{
  unsigned char Reserve[2];
 }uart_rxdata_t;
 
-// 地面诊断默认关闭；构建时用 -DC_GROUND_UART_DIAG=1 启用。
-#ifndef C_GROUND_UART_DIAG
-#define C_GROUND_UART_DIAG 0
-#endif
-// 地面诊断的 YAW 文本需要 160 字节；K3 串级 K6 帧约 100 字节，留 128 字节；
-// BHL 帧最坏约 100 字节，也留 128 字节；其余 64 Hz 版本保持 96 字节。
-#if C_GROUND_UART_DIAG
-#define UART_DATA_LEN    160
-#elif (defined(C_BARO64_K3_200) && C_BARO64_K3_200) \
-	|| (defined(C_BARO64_BHL_DIAG) && C_BARO64_BHL_DIAG) \
-	|| (defined(C_BARO64_BHL200_DIAG) && C_BARO64_BHL200_DIAG)
+// 标准机载飞控的 B6/K6 帧约 100 字节，缓冲留 128 字节；
+// 其他维护/台架镜像保持 96 字节。
+#if defined(C_FLIGHT_CONTROL_EN) && C_FLIGHT_CONTROL_EN \
+	&& defined(C_FLIGHT_BARO_EN) && C_FLIGHT_BARO_EN
 #define UART_DATA_LEN    128
 #else
 #define UART_DATA_LEN    96
@@ -101,6 +94,9 @@ void UartSensorFrameSend(const s16 acc[3], const s16 gyr[3], const s16 bias[3], 
 //---- 通用"尝试发送"：TX 空闲才写缓冲并启动 DMA，忙则返回 0（不等待）----
 // 供性能统计帧使用：统计发送必须是非阻塞的，且不能打断正在发送的帧。
 u8 UartTrySend(unsigned char *dat, unsigned char len);
+
+/* 主循环可在空闲时直接组帧，组完后立即调用 UartTrySend；中间不能调用其他发送接口。 */
+unsigned char *UartIdleTxBuffer(void);
 
 // 最近一次启动 UART 发送的 tick：性能统计帧据此错开六轴帧的发送窗口
 extern volatile u32 g_uart_tx_start_tick;

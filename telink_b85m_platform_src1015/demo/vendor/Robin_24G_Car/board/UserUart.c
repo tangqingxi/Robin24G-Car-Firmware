@@ -154,7 +154,7 @@ void UartPrintData(u32 PrintDat)
 }
 
 //********************************************************************
-// 高速调试报文发送（历史调试接口，当前飞控由 FlightLoop/GroundDiag 使用 UART）：
+// 高速调试报文发送（历史调试接口，当前飞控由 FlightLoop 使用 UART）：
 //	本 UART 的 TX 是"单缓冲 + DMA"机制：必须等上一次发送完成后才能
 //	覆盖缓冲，否则 DMA 还在发送的帧会被新数据从中间截断。
 //	这里带超时保护：等不到空闲就放弃本帧，绝不阻塞控制节拍。
@@ -181,6 +181,11 @@ void UartDbgSend(unsigned char *dat, unsigned char len)
 //	用途：性能统计帧（每秒一帧）。统计发送必须非阻塞，否则会拖慢主循环
 //	或打断正在发送的六轴帧；丢弃次数由调用方累计。
 //********************************************************************
+unsigned char *UartIdleTxBuffer(void)
+{
+	return uart_send_end ? T_txdata_user.data : 0;
+}
+
 u8 UartTrySend(unsigned char *dat, unsigned char len)
 {
 	unsigned char i;
@@ -188,7 +193,9 @@ u8 UartTrySend(unsigned char *dat, unsigned char len)
 	if(len > UART_DATA_LEN) return 0;		// 超过实际缓冲区长度：丢弃
 	if(!uart_send_end) return 0;			// 上一帧还在发：丢弃本帧
 
-	for(i = 0; i < len; i++) T_txdata_user.data[i] = dat[i];
+	if (dat != T_txdata_user.data) {
+		for (i = 0; i < len; i++) T_txdata_user.data[i] = dat[i];
+	}
 	T_txdata_user.len = len;
 	uart_send_end = 0;
 	uart_send_dma(UART0, (unsigned char *)&T_txdata_user);

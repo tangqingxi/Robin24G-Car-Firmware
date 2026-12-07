@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""按 manifest 核验当前交付、回退、诊断、历史、归档、基线和烧录副本。
+"""按 manifest 核验当前 baseline、辅助固件、历史和归档镜像。
 
-每个版本条目可包含 BIN，以及可选的配套 ELF 和 map；三者都会核对字节数
-和 SHA256。只读文件，不烧录、不修改镜像。运行：
+当前 baseline 同时核对 BIN、ELF 和 map；辅助固件、历史和归档条目按条目
+里声明的文件核对。只读文件，不烧录、不修改镜像。运行：
     python firmware_delivery/verify_hashes.py
 """
 import hashlib
@@ -44,7 +44,7 @@ def check(path: Path, entry: dict, role: str | None = None) -> bool:
 
 
 def check_version(entry: dict) -> bool:
-    """核对一个版本条目的 BIN、可选 ELF 和可选 map。"""
+    """核对一个条目的 BIN、可选 ELF 和可选 map。"""
     ok = check(DELIVERY / entry["file"], entry)
     role = entry.get("role", Path(entry["file"]).name)
     if entry.get("elf"):
@@ -61,8 +61,12 @@ def main() -> int:
     current = manifest["current"]
     ok = True
 
-    print("== 当前交付、回退、诊断和辅助固件 ==")
-    for key, entry in current.items():
+    print("== 当前唯一飞控 baseline ==")
+    for entry in current.values():
+        ok &= check_version(entry)
+
+    print("== 辅助固件 ==")
+    for entry in manifest.get("auxiliary", []):
         ok &= check_version(entry)
 
     print("== 历史镜像 ==")
@@ -81,16 +85,33 @@ def main() -> int:
         if entry["file"].endswith(".bin"):
             ok &= check(original_dir / entry["target"] / entry["file"], entry)
 
-    print("== 常用烧录目录具名副本 ==")
-    burn = manifest["burn"]
-    copies = [(ROOT / burn["dir"] / Path(current[key]["file"]).name,
-               current[key], key)
-              for key in burn["copies"]]
-    if any(path.exists() for path, _, _ in copies):
-        for path, entry, key in copies:
-            ok &= check(path, entry, current[key].get("role", key))
-    else:
-        print("[参考-缺失] 本地没有具名副本，可从当前交付目录取镜像。")
+    print("== IDE 烧录目录副本 ==")
+    burn = manifest.get("burn", {})
+    burn_dir = ROOT / burn.get("dir", "")
+    checked = False
+    for key in burn.get("copies", []):
+        entry = current.get(key)
+        if not entry:
+            continue
+        path = burn_dir / Path(entry["file"]).name
+        if path.is_file():
+            ok &= check(path, entry, entry.get("role", key) + "（烧录目录）")
+            checked = True
+    # IDE 构建目录的 ELF 和 map 名称与交付件不同，存在时也核对。
+    base = next(iter(current.values()), None)
+    if base and burn_dir.is_dir():
+        elf = burn_dir / "TC_PLATFORM_SDK_122X.elf"
+        if elf.is_file() and base.get("elf_sha256"):
+            sub = {"bytes": base["elf_bytes"], "sha256": base["elf_sha256"]}
+            ok &= check(elf, sub, "IDE ELF（烧录目录）")
+            checked = True
+        mp = burn_dir / Path(base.get("map", "")).name
+        if mp.is_file() and base.get("map_sha256"):
+            sub = {"bytes": base["map_bytes"], "sha256": base["map_sha256"]}
+            ok &= check(mp, sub, "IDE map（烧录目录）")
+            checked = True
+    if not checked:
+        print("[参考-缺失] 本地没有 IDE 烧录目录副本，可直接使用交付目录镜像。")
 
     print("\n交付镜像全部通过" if ok else "\n交付镜像存在不一致，请先核对再烧录。")
     return 0 if ok else 1

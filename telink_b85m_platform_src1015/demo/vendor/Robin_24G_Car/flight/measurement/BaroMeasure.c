@@ -98,9 +98,8 @@ void BaroMeasure_Init(u32 now)
 	// 温度频率/过采样按整组配置，温补复用最新有效温度。
 	LPC2623_rateset(TEMPERATURE_SENSOR, C_BARO_TEMP_SAMPLE_HZ, C_BARO_TEMP_OSR);
 	LPC2623_start_continuous(CONTINUOUS_P_AND_T);
-#if C_BARO_RATE_DIAG \
-	&& (!defined(FLIGHT_HOST_TEST) || defined(C_BARO_CFG_HOST_TEST))
-	// 通过 LPC2623 所在的 s2 回读；逐项保存成功标志，失败值固定为 0xFF。
+#if defined(C_BARO_CFG_HOST_TEST)
+	// 仅主机配置回归回读；逐项保存成功标志，失败值固定为 0xFF。
 	s_prs_cfg = 0xFF;
 	s_tmp_cfg = 0xFF;
 	s_meas_cfg = 0xFF;

@@ -1,5 +1,9 @@
 # 泡沫飞机高度估计交接
 
+> 本文是 2026-12-05 的旧交接记录。当前机载飞控已改为标准垂向链路：
+> BaroMeasure → BaroHb → BaroVerticalEstimate → VerticalControl；
+> `flight/diagnostics` 已移除。旧分析保留作历史参考，路径以当前交付为准。
+
 ## 目前从哪里接手
 
 - 仓库是 `E:\泡沫纸飞机\code`，当前分支 `fix`。2026-12-05 交接时本地 HEAD 为 `0fe2224`，领先 `origin/fix` 101 个提交。当前 64 Hz 固件、界面和目录整理包含大量未提交内容。先查看 `git status`，在当前工作区接手，保留用户及已有 agent 的改动和原始日志。
@@ -28,9 +32,11 @@
 ## 复现入口
 
 - 飞控源码根目录为 `telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/`，参数集中在 `FlightTuning.h`，功能开关在 `FlightConfig.h`。
-- 当前诊断 BIN 为 [Robin_24G_Car_baro64_est_diag.bin](../firmware_delivery/versions/baro64_est_diag/Robin_24G_Car_baro64_est_diag.bin)，烧录地址 `0x4000`。交接时旧版 32,756 字节，SHA256 `C65CD5B2C46060088B2AFF51E924C1585F410C7CFC5AF2CD93605D549CE50061`。之前按现工作区重建，BIN 与 ELF 均逐字节一致。
-- 构建命令为 `python tools/build_tc32_flight.py --define=-DC_BARO_RATE_DIAG=1 --define=-DC_BARO64_EST_DIAG=1 --define=-DC_FLIGHT_BARO_EN=1 --define=-DC_BARO_SAMPLE_HZ=64 --define=-DFLIGHT_TUNING_GROUP=1`。详见 [BARO64_EST_DIAG.md](../firmware_delivery/versions/baro64_est_diag/BARO64_EST_DIAG.md)。
-- 主机入口为 `tools/regression/test_baro64_est.c`、`test_baro64_ui.py` 及 `run_key_regression.ps1`。界面入口为 `tools/uart_sensor_monitor.py`，B6 联合采集实现位于 `tools/baro_comp_monitor.py`。
+- 本文的 64 Hz 纯诊断包已从活动交付目录移除，需要旧镜像时按 Git 历史
+  恢复 `firmware_delivery/versions/baro64_est_diag/`。当前机载飞控
+  baseline 见 [FLIGHT_BASELINE.md](../firmware_delivery/versions/flight_baseline/FLIGHT_BASELINE.md)。
+- 旧诊断构建命令为 `python tools/build_tc32_flight.py --define=-DC_BARO_RATE_DIAG=1 --define=-DC_BARO64_EST_DIAG=1 --define=-DC_FLIGHT_BARO_EN=1 --define=-DC_BARO_SAMPLE_HZ=64 --define=-DFLIGHT_TUNING_GROUP=1`；仅作历史复现参考。
+- 主机入口为 `tools/regression/test_baro64_est.c`、`test_baro64_ui.py` 及 `run_key_regression.ps1`。界面入口为 `python tools\uart_sensor_monitor.py --baro-comp --port COM14`，B6/K6 联合采集实现位于 `tools/baro_comp_monitor.py`。
 
 ## 用户的工作习惯
 
@@ -38,5 +44,5 @@
 - 用户说“写 agent 指令”时，给一段可以直接复制的指令，并按当轮授权行动。实际交接给新 agent 时，把能复现的证据和验收条件一起带上。所有新增或修改的代码注释必须用中文。
 - 参数集中管理，调参看 `FlightTuning.h`。改一个验证量时保持其他配置一致。纯气压版内部按 SI 尺度定点计算，串口维持既有单位和协议。
 - 先用现有日志和实际 C 代码缩小问题，能在电脑上查到的寄存器路径、方向和回零问题先在烧录前验证。明确区分主机结果、TC32 构建结果和板测。台架数据没有外部真值时注明动作窗口和高差的依据。
-- 用户自己烧录和操作飞机。用现有 COM14 实时界面，命令为 `python "E:\泡沫纸飞机\code\tools\uart_sensor_monitor.py" --baro-comp --port COM14`。打开即采集，按自己的节奏做地面与约 73.5 cm 桌面之间的抬放，做完关窗保存。采用实际 PWM 边沿识别电机启停。用户无需精确计时、重复同一失败实验或另开命令行记录工具。
+- 用户自己烧录和操作飞机。用现有 COM14 采集，命令为 `python tools\uart_sensor_monitor.py --baro-comp --port COM14`。打开即采集，按自己的节奏做地面与约 73.5 cm 桌面之间的抬放，做完关窗保存。采用实际 PWM 边沿识别电机启停。用户无需精确计时、重复同一失败实验或另开命令行记录工具。
 - `firmware_delivery` 根目录只放日常 baseline；当前试验件按用途放 `firmware_delivery/versions/`，辅助件放 `auxiliary/`，历史件放 `history/` 或 `archive/`。同一试验留一个当前可用镜像，历史从 Git 或现有归档追溯。保护 baseline、遥控器和独立的 166 油门候选，以及原始日志。

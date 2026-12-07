@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把拆分后的飞控模块加入 TC32 生成的 subdir.mk（构建目录被 .gitignore 忽略）。
+"""把拆分后的机载飞控模块加入 TC32 生成的 subdir.mk（构建目录被 .gitignore 忽略）。
 
 用法：
   python tools/patch_flight_build.py <Robin_24G_Car_Flash>/vendor/Robin_24G_Car/subdir.mk
@@ -16,37 +16,22 @@ MODULES = [
     # 飞控入口
     "FlightLoop", "FlightSafety",
     # 控制
-    "AutoAlt", "AltHold", "AttitudeControl", "RateControl", "MotorMixer",
+    "AttitudeControl", "RateControl", "MotorMixer", "VerticalControl",
     # 估计
-    "AlphaBetaAlt", "AttitudeEstimate", "UserEuler", "TwoStage", "K3Baro",
-    "BaroAltitude", "VerticalAccel", "VerticalFilter",
+    "AttitudeEstimate", "UserEuler", "BaroVerticalEstimate", "BaroHb",
     # 测量
-    "BaroFixed", "BaroMeasure", "ImuMeasure",
-    # 诊断/维护/历史对照
-    "HeightEstUart", "BaroRawUart", "BaroCompUart", "AltCurveLog", "AzDiag",
-    "AzHbLog", "AzSample", "K3Diag", "StateStats", "VfLogFormat",
-    "BaroBdt", "BaroFixedBdt", "BaroTempBdt", "GroundDiag",
+    "BaroFixed", "BaroMeasure", "ImuMeasure", "BaroTelemetry",
 ]
 FLIGHT_PATHS = {
     "RcInput": "app",
     "PressSen_Lpc2623_Ready": "board",
     "FlightLoop": "flight", "FlightSafety": "flight",
-    "AutoAlt": "flight/control", "AltHold": "flight/control",
     "AttitudeControl": "flight/control", "RateControl": "flight/control",
-    "MotorMixer": "flight/control",
-    "AlphaBetaAlt": "flight/estimation", "AttitudeEstimate": "flight/estimation",
-    "UserEuler": "flight/estimation", "TwoStage": "flight/estimation",
-    "K3Baro": "flight/estimation", "BaroAltitude": "flight/estimation",
-    "VerticalAccel": "flight/estimation", "VerticalFilter": "flight/estimation",
+    "MotorMixer": "flight/control", "VerticalControl": "flight/control",
+    "AttitudeEstimate": "flight/estimation", "UserEuler": "flight/estimation",
+    "BaroVerticalEstimate": "flight/estimation", "BaroHb": "flight/measurement",
     "BaroFixed": "flight/measurement", "BaroMeasure": "flight/measurement",
-    "ImuMeasure": "flight/measurement",
-    "HeightEstUart": "flight/diagnostics", "BaroRawUart": "flight/diagnostics",
-    "BaroCompUart": "flight/diagnostics", "AltCurveLog": "flight/diagnostics",
-    "AzDiag": "flight/diagnostics", "AzHbLog": "flight/diagnostics",
-    "AzSample": "flight/diagnostics", "K3Diag": "flight/diagnostics",
-    "StateStats": "flight/diagnostics", "VfLogFormat": "flight/diagnostics",
-    "BaroBdt": "flight/diagnostics", "BaroFixedBdt": "flight/diagnostics",
-    "BaroTempBdt": "flight/diagnostics", "GroundDiag": "flight/diagnostics",
+    "ImuMeasure": "flight/measurement", "BaroTelemetry": "flight/measurement",
 }
 SOURCE_PREFIX = "../../../../demo/vendor/Robin_24G_Car/"
 

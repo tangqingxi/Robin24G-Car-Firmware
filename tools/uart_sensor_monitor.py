@@ -36,6 +36,7 @@ Robin_24G_Car 六轴传感器串口监视器（配合固件 0x26 0x9A 波形帧�
   python uart_sensor_monitor.py --port COM3 --no-plot --duration 60
   python uart_sensor_monitor.py --simulate --duration 10     # 无硬件自测
   python uart_sensor_monitor.py --azhb --port COM12 --duration 60  # AZ/HB 双曲线
+  python uart_sensor_monitor.py --baro-comp --port COM14    # B6 HB + K6 闭环高度/垂速
 
 台架姿态估计固件（文本协议，--attitude）：
   python uart_sensor_monitor.py --port COM3 --attitude
@@ -2515,7 +2516,7 @@ def main():
     mode.add_argument("--vf", action="store_true",
                       help="hb/h/vz height drift diagnostic")
     mode.add_argument("--baro-comp", action="store_true",
-                      help="高度/气压联合采集（B6/BH/BI，兼容旧 BC1）")
+                      help="高度/气压联合采集（B6 温补压力/HB + K6 闭环高度/垂速）")
     args = ap.parse_args()
 
     if args.list:

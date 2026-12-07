@@ -16,6 +16,7 @@
 | 六轴与串口 | `accel_six_face_cal.py` | 六面加速度校准 | 仓库根目录 |
 | 六轴与串口 | `gyro_bias_cal.py` | 陀螺零偏校准 | 仓库根目录 |
 | 六轴与串口 | `uart_sensor_monitor.py` | 串口观察传感器/地面诊断并输出 CSV | 仓库根目录 |
+| 气压诊断 | `uart_sensor_monitor.py --baro-comp` | COM14 采集 B6 温补压力/HB 与 K6 闭环高度/垂速，关窗保存 CSV | 仓库根目录 |
 | 气压诊断 | `baro_bdt_export.py` | 解析 BDT 回读的 `Read.bin`，导出气压/温度/补偿结果 | 仓库根目录 |
 | 回归 | `regression/run_key_regression.ps1` | 运行关键主机回归 | 仓库根目录 |
 
@@ -26,18 +27,17 @@ python tools\build_tc32_flight.py
 python tools\check_bin_size.py path\to\Robin_24G_Car_Flash.bin
 ```
 
-正常飞控构建会在系统临时目录创建本次的输出子目录，并打印 BIN 路径和 SHA256。已验收的日常烧录文件见[固件交付](../firmware_delivery/README.md)。浮点探针构建目录已退役；需要查看原说明时用 `git show ea43987:tools/float_probe/README.md` 恢复。
+无参数直接运行 `build_tc32_flight.py` 会按 TC32 工程配置生成当前机载飞控基线；输出在系统临时目录，并打印 BIN 路径和 SHA256。需要临时对照时再用 `--define` 覆盖。已验收的日常烧录文件见[固件交付](../firmware_delivery/README.md)。
 
-正常飞行构建开关：
+默认构建开关（维护在 `TC_PLATFORM_SDK_122X_cmake.json`）：
 
 ```text
 -DC_FLIGHT_CONTROL_EN=1
-```
-
-气压测量默认关闭；显式开启才使用：
-
-```text
 -DC_FLIGHT_BARO_EN=1
+-DC_BARO_SAMPLE_HZ=64
+-DC_BARO_OSR=8
+-DC_BARO_TEMP_SAMPLE_HZ=1
+-DC_BARO_TEMP_OSR=1
 ```
 
 ## 飞控源码索引
@@ -46,9 +46,9 @@ python tools\check_bin_size.py path\to\Robin_24G_Car_Flash.bin
 
 | 目录或文件 | 职责 |
 |---|---|
-| `measurement/` | `ImuMeasure` 六轴预处理、`BaroMeasure` 气压采样、`BaroFixed` 温补 |
-| `estimation/` | `AttitudeEstimate` 姿态状态管理、`UserEuler` 四元数滤波 |
-| `control/` | `AttitudeControl` 姿态外环、`RateControl` 角速度内环、`MotorMixer` 四路混控 |
+| `measurement/` | `ImuMeasure` 六轴预处理、`BaroMeasure` 气压采样、`BaroFixed` 温补、`BaroHb` 零点/HB、`BaroTelemetry` B6 遥测 |
+| `estimation/` | `AttitudeEstimate` 姿态状态管理、`UserEuler` 四元数滤波、`BaroVerticalEstimate` 高度/垂速估计 |
+| `control/` | `AttitudeControl` 姿态外环、`RateControl` 角速度内环、`MotorMixer` 四路混控、`VerticalControl` 垂向控制 |
 | `FlightLoop`、`FlightConfig`、`FlightSafety`、`RcInput` | 调度、参数、输出保护及遥控输入 |
 
 ## 六轴校准与串口

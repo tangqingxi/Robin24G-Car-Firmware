@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""从 Telink 配置在临时目录构建机载飞控并保留配套 ELF、BIN 和 map。"""
+"""从 Telink 配置在临时目录构建机载飞控并保留配套 ELF、BIN 和 map。
+
+无参数直接运行时使用 `TC_PLATFORM_SDK_122X_cmake.json` 中
+`Robin_24G_Car_Flash` 的默认配置：飞控和气压链路开启，压力 64 Hz /
+OSR8，温度 1 Hz / OSR1。需要临时对照时再用 --define 覆盖。
+"""
 
 import argparse
 import hashlib
@@ -39,20 +44,17 @@ def build(source_root, toolchain, out_dir, extra_defines=None):
     gcc = toolchain / "bin" / "tc32-elf-gcc.exe"
     ld = toolchain / "bin" / "tc32-elf-ld.exe"
     objcopy = toolchain / "bin" / "tc32-elf-objcopy.exe"
+    # 默认飞控/气压开关全部来自工程配置；这里只追加显式 --define 覆盖。
     c_options = options("c_compile_options")
-    if "-DC_FLIGHT_CONTROL_EN=1" not in c_options:
-        c_options.append("-DC_FLIGHT_CONTROL_EN=1")
-    if not any("C_FLIGHT_BARO_EN" in d for d in (extra_defines or [])):
-        c_options.append("-DC_FLIGHT_BARO_EN=0")
     for extra in (extra_defines or []):
         c_options.extend(extra.replace(",", " ").split())
     asm_options = options("asm_compile_options")
     libraries = [f"-l{library}" for library in target["linker_libraries"]]
-    # K3 200 Hz 的 Q16 由 FlightTuning.h 的 Hz 构建期生成，固件无软浮点。
-    gen = source_root / "tools" / "gen_baro200_alpha.py"
+    # 垂向估计的 Q16 由 FlightTuning.h 的 Hz 构建期生成，固件无软浮点。
+    gen = source_root / "tools" / "gen_vertical_alpha.py"
     tuning = sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" / "FlightTuning.h"
     alpha_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
-               "estimation" / "Baro200Alpha.h")
+               "estimation" / "BaroVerticalAlpha.h")
     run([sys.executable, gen, "--flight-tuning", tuning, "--out", alpha_h])
 
     objects = []
