@@ -15,9 +15,9 @@ firmware_delivery/versions/flight_baseline/Robin_24G_Car_Flash.map
 ```
 
 - 烧录地址：`0x4000`
-- BIN：35,108 字节，SHA256 `21EAB0A3D84B9B523CA386CAD8757A785DD35122DA081BA4D81A71E499A5EB5E`
-- ELF：164,694 字节，SHA256 `62312D0B7B782D5730B41FB32805E90422A8875D0B152F32282D5D1A0D2F7448`
-- map：150,772 字节，SHA256 `FDDBF3150C3A0AFA68C9D36F7F118BF1ECD5CE469AF57B6E60A81670460315A3`
+- BIN：34,724 字节，SHA256 `B5F96618EE8FEAC3A825FC0B9930E024B9102293A2317AC8885A933309F955B6`
+- ELF：164,318 字节，SHA256 `00717A2593FAE3C35F610CF9E939EB55833C178673D3764A6D9C0B91F2744CF3`
+- map：150,820 字节，SHA256 `7C91A4A3EF16193C455E814124FE29316023BD5F77C785DFA35E192531375EF3`
 
 BIN、ELF 和 map 来自同一次 IoT Studio `Robin_24G_Car_Flash`
 Clean + Build。
@@ -176,12 +176,14 @@ C_VERTICAL_VZ_I_NUM / _DIV       垂速 I
 | 线性补偿回归 | 通过。覆盖 0/60/190/330 PWM（0/37/118/205 计数）、四路不等（60/190/330/0 = 90 计数）、HB 修正方向、重复样本不重复扣补偿、原始压力保留，以及补偿后 HB 进入高度和垂速估计链。 |
 | 姿态遥测回归 | 通过。初始就绪前不发 ATT，UART 忙时不丢帧，解锁后按 100 ms 节奏发送，tick 回绕正确。 |
 | IDE 构建 | 通过。IoT Studio `Robin_24G_Car_Flash` Clean + Build，0 error；6 个 warning 均来自既有驱动。 |
-| 直接推力分配回归 | 通过。零力矩四路等于基础 PWM；三轴正负号；未碰限时四路逐路等于直接解算；负推力先夹到下限再开方；单路/多路各自独立截断；低高油门和基础 PWM 0/500；旧边界 235 PWM 仍不越界；未碰限 PWM 量化误差 ≤57 Q16（约 0.00087 N）。 |
+| 直接推力分配回归 | 通过。零力矩四路等于基础 PWM；三轴正负号；未碰限时四路逐路等于直接解算；负推力先夹到下限再开方；单路/多路各自独立截断；低高油门和基础 PWM 0/500；旧边界 235 PWM 仍不越界；未碰限 PWM 量化误差 ≤57 Q16（约 0.00087 N）；基础推力和开方使用 32 位运算。 |
+| TC32 定点乘法 | 通过。`RateTorque_Update` 和 `MotorMixer_Allocate` 的源对象均无 `__muldi3` 引用；最终 IoT Studio 正式 ELF 不再包含 `__muldi3` 符号。 |
+| 端到端力矩/PWM | 通过。基础 PWM 190、零误差四路 190；仅俯仰 +1 rad/s 时 τ=+1134 Q20、前/后=199/181；-1 rad/s 时 τ=-1134 Q20、前/后=181/199。判据日志见 `RATE_MIXER_E2E.log`。 |
 | 目标角速度回归 | 通过。roll/pitch 目标 6000 Q10（>4 rad/s）不被夹紧；提高 yaw 摇杆增益到 4096 后满杆目标 4096 Q10（>3 rad/s）原样通过，中位为 0；±30° 目标倾角仍夹紧。 |
 | 惯量影响回归 | 通过。覆盖 `MODEL_INERTIA_ROLL_Q20=74` 后，同一角速度误差下真实 FlightLoop 的 left-right PWM 差动由 17 增至 34。 |
-| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 构建；ELF 含 `RateTorque_Update` 和 `MotorMixer_Allocate`，不含旧 `RateControl`/`MotorMixer_Mix`；BIN 35,108 字节，应用区余 9,948；bss 末 `0x841CF6`，600 字节栈后余 178；SHA256 `AAF62ABA281281AFA5442B0615E2615B3A95E9772CED507D3B6B8488E91D0E8D`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
-| 应用区 | text 34,620；data 408；bss 2,178；BIN 35,108；BIN 末 `0xC924`；`0x4000` 起应用区剩余 8,924 字节。 |
+| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 构建；ELF 含 `RateTorque_Update` 和 `MotorMixer_Allocate`，不含旧 `RateControl`/`MotorMixer_Mix`；BIN 34,724 字节，应用区余 10,332；bss 末 `0x841CF6`，600 字节栈后余 178；SHA256 `6E01E3CE6716CDF8E9F5C0165398609740FEE6889C26C9C8F0FE991682C6FD72`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
+| 应用区 | text 34,228；data 408；bss 2,178；BIN 34,724；BIN 末 `0xC7A4`；`0x4000` 起应用区剩余 10,332 字节。 |
 | RAM | `_end_bss_ = 0x841CF2`；按链接脚本保留 600 字节栈后上限 `0x841DA8`，余 182 字节。 |
-| 定点与栈 | 分配器不使用 64 位除法，单拍一次直接解算后逐路夹紧；主机 `-fstack-usage` 估算 `MotorMixer_Allocate` 64 字节、`MotorMixer_Thrust` 4 字节，调用链约 68 字节，600 字节栈预留余约 532 字节。板测需复核中断和调用链实际栈。 |
+| 定点与栈 | `RateTorque_Update` 和 `MotorMixer_Allocate` 不使用 64 位乘法；角速度误差×Kp 和 J×α 用 16 位分段 32 位乘法，基础推力和开方也走 32 位。主机 `-fstack-usage` 估算 `MotorMixer_Allocate` 64 字节、`MotorMixer_Thrust` 4 字节，调用链约 68 字节，600 字节栈预留余约 532 字节。板测需复核中断和调用链实际栈。 |
 | 调度预算 | 200 Hz 周期 5 ms。分配器为一次四路直接解算和三轴乘除，无两段区间搜索；TC32 实际耗时待板测。 |
 | 板测 | 待用户烧录 `0x4000` 后地面静止、抬放、回中和试飞验证。 |

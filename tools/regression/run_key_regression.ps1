@@ -234,6 +234,13 @@ try {
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_ATT_KP_BENCH=1',
         '-DC_ATT_KP_MOTOR_ON=1', '-fpack-struct')
 
+    Invoke-Case 'rate_mixer_e2e' @(
+        (Join-Path $Here 'test_rate_mixer_e2e.c'),
+        (Join-Path $Control 'RateTorque.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-fpack-struct')
+
     Invoke-Case 'attitude_rate_target' @(
         (Join-Path $Here 'test_attitude_rate_target.c'),
         (Join-Path $Control 'AttitudeControl.c')

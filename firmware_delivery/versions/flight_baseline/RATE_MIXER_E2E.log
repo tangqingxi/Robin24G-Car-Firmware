@@ -1,0 +1,8 @@
+# 正式飞控拆桨台架判据：俯仰角速度误差 → 目标力矩 → 前后实际 PWM
+# 基础 PWM=190，roll/yaw 角速度误差=0，四路未碰限。
+# 预期：零误差 190/190/190/190；俯仰 +1 rad/s 前/后=199/181；-1 rad/s=181/199。
+# 现场采集时请同时记录：pitch_err_q10、tau_pitch_q20、front/rear PWM。
+零误差: tau=0/0/0, PWM=190/190/190/190
+俯仰 +1 rad/s: pitch_err=1024 Q10, alpha=1179648 Q16, tau=1134 Q20, PWM=199/181/190/190
+俯仰 -1 rad/s: pitch_err=-1024 Q10, alpha=-1179648 Q16, tau=-1134 Q20, PWM=181/199/190/190
+PASS rate/mixer e2e: base=190, pitch ±1 rad/s -> 199/181 and 181/199

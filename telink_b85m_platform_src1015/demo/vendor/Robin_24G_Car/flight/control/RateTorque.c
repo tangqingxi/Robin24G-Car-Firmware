@@ -10,11 +10,12 @@
  *   → MotorMixer 推力分配 → 四路 PWM
  *
  * 定点位宽与舍入：
- *   - err×Kp 和 J×α 都可能超过 32 位，因此乘积统一用 long long；
- *     TC32 GCC 已有 long long 运行支持，工程内 BaroFixed.c 也使用该类型；
- *   - 右移前加半个 LSB，按远离零方向四舍五入；负数先取绝对值再还原符号，
- *     不依赖负数算术右移的实现细节；
- *   - τ 结果再做一次 s32 饱和，防止极端参数造成实现相关的整数回绕。
+ *   - err×Kp 和 J×α 都超过 32 位；本文件用 16 位分段的有界 32 位乘法
+ *     计算 (a×b)>>10/16，并对结果做 s32 饱和，不依赖 long long 和
+ *     SDK 的 __muldi3；
+ *   - 右移前加半个 LSB，按远离零方向四舍五入；负数先取绝对值再还原
+ *     符号，不依赖负数算术右移的实现细节；
+ *   - τ 结果饱和到 s32；MotorMixer 再做电机推力边界截断。
  *
  * 假设：
  *   - 只做角速度 P 环，不启用 I/D；
@@ -25,28 +26,75 @@
 #include "model.h"
 #include "RateTorque.h"
 
-/* 有符号右移舍入：value / 2^shift，四舍五入且远离零。
- * shift 只取 10 或 16；value 已是 long long，避免 32 位中间量溢出。 */
-static long long rt_round_shift(long long value, unsigned shift)
+/*
+ * 有界 32×32 → 64 位中间结果，再取 (a×b)>>shift，结果饱和到 s32。
+ * b 必须非负（Kp 和惯量都是正数）；a 可正可负。
+ *
+ * 把 a、b 拆成 16 位高低段，四个 16×16 乘积都落在 32 位内；用 32 位
+ * 加减和移位拼成 64 位乘积，避免 TC32 调用 __muldi3。
+ * shift 只取 10 或 16。
+ */
+static s32 rt_mul_shift_s32(s32 a, s32 b, unsigned shift)
 {
-	long long half = 1LL << (shift - 1u);
+	u32 mag, alo, ahi, blo, bhi;
+	u32 p0, p1, p2, p3, mid, lo, hi, res;
+	u8 neg = (a < 0) ? 1u : 0u;
 
-	if (value >= 0) {
-		return (value + half) >> shift;
+	if (a == 0 || b <= 0) {
+		return 0;
 	}
-	return -(((-value) + half) >> shift);
-}
+	// 取绝对值，INT32_MIN 也不会在 -a 处溢出。
+	mag = neg ? ((u32)(-(a + 1)) + 1u) : (u32)a;
+	alo = mag & 0xFFFFu;
+	ahi = mag >> 16;
+	blo = (u32)b & 0xFFFFu;
+	bhi = (u32)b >> 16;
 
-/* 力矩结果饱和到 s32，保证写回结构体时不会发生实现相关的截断。 */
-static s32 rt_sat_s32(long long v)
-{
-	if (v > 2147483647LL) {
-		return 2147483647;
+	p0 = alo * blo;
+	p1 = ahi * blo;
+	p2 = alo * bhi;
+	p3 = ahi * bhi;
+
+	// product = p0 + (p1+p2)<<16 + p3<<32。
+	lo = p0;
+	hi = 0;
+	mid = p1 + p2;
+	{
+		u32 old = lo;
+
+		lo += (mid << 16);
+		if (lo < old) {
+			hi++;
+		}
 	}
-	if (v < -2147483648LL) {
-		return -2147483648LL;
+	hi += (mid >> 16);
+	hi += p3;
+
+	// 加半个 LSB 后右移，正负都用同一套幅值舍入。
+	{
+		u32 old = lo;
+
+		lo += (1u << (shift - 1u));
+		if (lo < old) {
+			hi++;
+		}
 	}
-	return (s32)v;
+
+	// 高 32 位还有有效位：结果超出 s32，饱和。
+	if ((hi >> shift) != 0u) {
+		return neg ? (-2147483647 - 1) : 2147483647;
+	}
+	res = (lo >> shift) | (hi << (32u - shift));
+	if (!neg) {
+		if (res > 0x7FFFFFFFu) {
+			return 2147483647;
+		}
+		return (s32)res;
+	}
+	if (res >= 0x80000000u) {
+		return (-2147483647 - 1);
+	}
+	return -(s32)res;
 }
 
 /* 初始化：输出清零，记录惯量来源。 */
@@ -68,9 +116,8 @@ void RateTorque_Update(RateTorque *rt, const int target_q10[3],
 	int i;
 
 	for (i = 0; i < 3; i++) {
-		long long err = (long long)target_q10[i] - (long long)gyro_q10[i];
-		long long kp;
-		long long alpha;
+		s32 err = (s32)target_q10[i] - (s32)gyro_q10[i];
+		s32 kp;
 
 		/* Kp 为 Q16 的 1/s；err 为 Q10 rad/s。
 		 * α_Q16 = (err_Q10 / 1024) × (Kp_Q16 / 65536) × 65536
@@ -82,18 +129,17 @@ void RateTorque_Update(RateTorque *rt, const int target_q10[3],
 		} else {
 			kp = FLIGHT_ALPHA_KP_YAW_Q16;
 		}
-		alpha = rt_round_shift(err * kp, 10u);
-		rt->alpha_cmd[i] = (s32)alpha;
+		rt->alpha_cmd[i] = rt_mul_shift_s32(err, kp, 10u);
 	}
 
 	/* τ_Q20 = (J_Q20 / 2^20) × (α_Q16 / 2^16) × 2^20
 	 *       = J_Q20 × α_Q16 / 2^16。 */
-	rt->tau_cmd[0] = rt_sat_s32(rt_round_shift(
-		(long long)MODEL_INERTIA_ROLL_Q20 * rt->alpha_cmd[0], 16u));
-	rt->tau_cmd[1] = rt_sat_s32(rt_round_shift(
-		(long long)MODEL_INERTIA_PITCH_Q20 * rt->alpha_cmd[1], 16u));
-	rt->tau_cmd[2] = rt_sat_s32(rt_round_shift(
-		(long long)MODEL_INERTIA_YAW_Q20 * rt->alpha_cmd[2], 16u));
+	rt->tau_cmd[0] = rt_mul_shift_s32(rt->alpha_cmd[0],
+									  MODEL_INERTIA_ROLL_Q20, 16u);
+	rt->tau_cmd[1] = rt_mul_shift_s32(rt->alpha_cmd[1],
+									  MODEL_INERTIA_PITCH_Q20, 16u);
+	rt->tau_cmd[2] = rt_mul_shift_s32(rt->alpha_cmd[2],
+									  MODEL_INERTIA_YAW_Q20, 16u);
 }
 
 /* 控制无效时只清输出；惯量来源标志属于配置状态，保留不动。 */

@@ -74,8 +74,9 @@ static int motor_isqrt_round(s32 value)
 		}
 		bit >>= 2;
 	}
-	if ((long long)2 * value >= (long long)res * res
-		+ (long long)(res + 1) * (res + 1)) {
+	// PWM² 范围约 0..160000；用 32 位无符号比较，避免 __muldi3。
+	if (2u * (u32)value >= (u32)res * (u32)res
+		+ (u32)(res + 1) * (u32)(res + 1)) {
 		res++;
 	}
 	return res;
@@ -119,8 +120,13 @@ void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3],
 	}
 
 	// b = K_F × u0²，Q16 N。
-	b_q16 = (s32)(((long long)MODEL_K_PWM_Q30 * base_pwm * base_pwm
-				   + 8192LL) >> 14);
+	// K_PWM 约 3577，base_pwm≤400，乘积不超过 5.8e8，32 位足够；
+	// 不再使用 long long 乘法。
+	{
+		s32 k_pwm = (s32)MODEL_K_PWM_Q30;
+
+		b_q16 = (k_pwm * base_pwm * base_pwm + 8192) >> 14;
+	}
 
 	// 力矩 → 单路推力；τ 为 Q20，力臂/κ 为 Q16。
 	// 先把 τ 限到安全上限，保证 τ×2048 在 32 位内。
