@@ -65,6 +65,10 @@ def main() -> int:
     for entry in current.values():
         ok &= check_version(entry)
 
+    print("== 台架诊断固件 ==")
+    for entry in manifest.get("diagnostic", []):
+        ok &= check_version(entry)
+
     print("== 辅助固件 ==")
     for entry in manifest.get("auxiliary", []):
         ok &= check_version(entry)

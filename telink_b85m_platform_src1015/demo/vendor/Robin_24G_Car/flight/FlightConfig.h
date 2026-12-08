@@ -30,6 +30,12 @@
 #define C_FLIGHT_BARO_EN 0
 #endif
 
+// 联合台架诊断：1=启用偏航陀螺零偏测量和持续饱和计时诊断，默认关闭。
+// 正式基线不加这个宏；诊断构建显式传 -DC_YAW_BIAS_ALLOC_BENCH=1。
+#ifndef C_YAW_BIAS_ALLOC_BENCH
+#define C_YAW_BIAS_ALLOC_BENCH 0
+#endif
+
 // 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
 #define FLIGHT_PERIOD_TICKS        (CLOCK_SYS_CLOCK_HZ / FLIGHT_LOOP_HZ)
 #define FLIGHT_TICKS_PER_MS        (CLOCK_SYS_CLOCK_HZ / 1000)
@@ -45,6 +51,10 @@
 #if C_FLIGHT_CONTROL_EN && C_FLIGHT_BARO_EN \
 	&& (C_BARO_SAMPLE_HZ != 64 || C_BARO_OSR != 8)
 #error "机载飞控的垂向链路只允许 64 Hz/OSR8 温补压力"
+#endif
+
+#if C_YAW_BIAS_ALLOC_BENCH && !C_FLIGHT_CONTROL_EN
+#error "C_YAW_BIAS_ALLOC_BENCH 需要机载飞控"
 #endif
 
 #endif /* FLIGHT_CONFIG_H */

@@ -43,6 +43,7 @@ u8 ImuMeasure_Update(ImuMeasure *m, ImuSample *out)
 	tick = clock_time();
 	for (i = 0; i < 3; i++) {
 		out->raw_acc[i] = raw_a[i];
+		out->raw_gyro[i] = raw_g[i];
 		m->last_raw[i] = raw_a[i];
 	}
 

@@ -7,7 +7,8 @@
  *   3. 未饱和时退让权重 w 不影响输出；
  *   4. 饱和时 w=0/0.5/0.8/1 的固定退让路径；
  *   5. 第一段中间可行、第一段无解转第二段；
- *   6. 高低油门、电机上下界、取整前总推力守恒；
+ *   6. 真实边界用例 235 PWM / 特定力矩；
+ *   7. 高低油门、电机上下界、取整前总推力守恒；
  *   7. 整数开方取整与 PWM 量化误差。
  * 所有注释使用中文。
  */
@@ -138,8 +139,36 @@ int main(void)
 		if (check_conservation(&o, base, "zero torque")) return 1;
 		if (check_bounds(&o, "zero torque")) return 1;
 		if (check_quantization(&o, "zero torque")) return 1;
-		if (o.limited) return fail("zero torque should not saturate");
+		if (o.limited || o.segment != 0) {
+			return fail("zero torque should be full allocation");
+		}
 	}
+
+	/* 1b. 边界回归：基础 235，τ=[-1305,26894,-61834]，默认 w。
+	 * 旧 ceil 在 q 为偶数且仍有余额时少退一档，开方前会出现
+	 * 34936 Q16 > 上限 34932。修复后四路都必须严格落在边界内。 */
+	tau[0] = -1305; tau[1] = 26894; tau[2] = -61834;
+	MotorMixer_Allocate(235, tau, 26214, &o);
+	if (!o.limited) return fail("boundary 235 expected saturation");
+	for (i = 0; i < 4; i++) {
+		if (o.thrust_q16[i] < MOTOR_THRUST_MIN_Q16
+			|| o.thrust_q16[i] > MOTOR_THRUST_MAX_Q16) {
+			printf("FAIL boundary 235 thrust[%d]=%d min=%d max=%d",
+				   i, o.thrust_q16[i], MOTOR_THRUST_MIN_Q16,
+				   MOTOR_THRUST_MAX_Q16);
+			putchar(10);
+			return 1;
+		}
+	}
+	if (o.thrust_q16[0] < MOTOR_THRUST_MAX_Q16 - 2) {
+		return fail("boundary upper not hit");
+	}
+	if (check_conservation(&o, 235, "boundary 235")) return 1;
+	printf("PASS boundary 235: s_rp=%u s_yaw=%u thrust=%d/%d/%d/%d",
+		   o.s_rp_q15, o.s_yaw_q15,
+		   o.thrust_q16[0], o.thrust_q16[1],
+		   o.thrust_q16[2], o.thrust_q16[3]);
+	putchar(10);
 
 	/* 2. 三轴正负方向。 */
 	tau[0] = 2000; tau[1] = 0; tau[2] = 0;
@@ -237,6 +266,8 @@ int main(void)
 	if (!(rp1 > 24576 && yaw1 > 0)) {
 		return fail("w=0.8 first segment middle");
 	}
+	MotorMixer_Allocate(190, tau, 26214, &o);
+	if (o.segment != 1) return fail("w=0.8 segment field");
 	/* w=1：第一段先减 yaw，roll/pitch 保持满量。 */
 	if (!(rp2 == 32768 && yaw2 > 0)) {
 		return fail("w=1 first segment");
@@ -246,10 +277,13 @@ int main(void)
 	tau[0] = 0; tau[1] = 20000; tau[2] = 0;
 	MotorMixer_Allocate(190, tau, 26214, &o);
 	if (!o.limited) return fail("expected second-segment saturation");
-	if (!(o.s_yaw_q15 == 0 && o.s_rp_q15 < 24576)) {
+	if (!(o.s_yaw_q15 == 0 && o.s_rp_q15 < 24576 && o.segment == 2)) {
 		printf("FAIL second segment rp=%u yaw=%u", o.s_rp_q15, o.s_yaw_q15);
 		putchar(10);
 		return 1;
+	}
+	if (o.thrust_q16[1] > MOTOR_THRUST_MIN_Q16 + 2) {
+		return fail("second segment lower not hit");
 	}
 	if (check_bounds(&o, "second segment bounds")) return 1;
 	if (check_conservation(&o, 190, "second segment conservation")) return 1;

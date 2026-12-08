@@ -8,6 +8,9 @@ extern unsigned int clock_time(void);
 #include "BaroVerticalEstimate.h"
 #include "BaroTelemetry.h"
 #include "AttitudeTelemetry.h"
+#if C_YAW_BIAS_ALLOC_BENCH
+#include "YawBiasAllocBench.h"
+#endif
 #include "VerticalControl.h"
 #include "RcInput.h"
 #include "AttitudeControl.h"
@@ -170,6 +173,9 @@ void FlightLoop_Init(void)
 #endif
 	now = clock_time();
 	AttitudeTelemetry_Init(now);
+#if C_YAW_BIAS_ALLOC_BENCH
+	YawBiasAllocBench_Init(now);
+#endif
 	s_fl.next_tick = now + FLIGHT_PERIOD_TICKS;
 	s_fl.inited = 1;
 }
@@ -203,6 +209,10 @@ void FlightLoop_OnRcPacket(unsigned short thr, unsigned short rot,
 		FlightSafety_Lock(&s_fl.safety, stop);
 		return;
 	}
+#if C_YAW_BIAS_ALLOC_BENCH
+	// 诊断键只在上锁时切换模式；解锁状态由 OnKey 内部拒绝。
+	(void)YawBiasAllocBench_OnKey(ev.key, s_fl.safety.armed, now);
+#endif
 #if C_FLIGHT_BARO_EN
 	if (FlightSafety_TakeDemoKey(&s_fl.safety)) {
 		// 每个短按沿只置一次，长按或重复遥控包不会再次触发。
@@ -240,6 +250,9 @@ void FlightLoop_Process(void)
 	u8 ctrl_ok = 0;
 	s32 thr_cmd;
 	int i;
+#if C_YAW_BIAS_ALLOC_BENCH
+	s16 bench_gyro_raw_z = 0;
+#endif
 
 	if (!s_fl.inited) {
 		FlightLoop_Init();
@@ -270,6 +283,9 @@ void FlightLoop_Process(void)
 		s_fl.missed_ticks += (u16)((now - planned) / FLIGHT_PERIOD_TICKS);
 		s_fl.next_tick = now + FLIGHT_PERIOD_TICKS;
 	}
+#if C_YAW_BIAS_ALLOC_BENCH
+	YawBiasAllocBench_TickStart(now);
+#endif
 
 	RcInput_UpdateTimeouts(&s_fl.rc, now);
 	// 必须在下面的 t3488_read_6axis/Euler 之前完成四路清零。
@@ -281,12 +297,15 @@ void FlightLoop_Process(void)
 
 		if (read_fail) {
 			AttitudeControl_ClearOutputs(&s_fl.attc);
-				RateTorque_ClearOutputs(&s_fl.rate_torque);
+			RateTorque_ClearOutputs(&s_fl.rate_torque);
 			FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_ATT);
 		} else {
 			for (i = 0; i < 3; i++) {
 				s_fl.rate[i] = imu.gyro_q10[i];
 			}
+#if C_YAW_BIAS_ALLOC_BENCH
+			bench_gyro_raw_z = imu.raw_gyro[2];
+#endif
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
 			if (att_updated) {
@@ -296,6 +315,9 @@ void FlightLoop_Process(void)
 	}
 #ifdef FLIGHT_STARTUP_TEST
 	s_replay_att_updated = att_updated;
+#endif
+#if C_YAW_BIAS_ALLOC_BENCH
+	YawBiasAllocBench_Service(now, s_fl.safety.armed);
 #endif
 
 	thr_cmd = s_fl.rc.cmd[0];
@@ -342,9 +364,37 @@ void FlightLoop_Process(void)
 		MotorMixerOutput mix;
 		int base_pwm = MotorMixer_Thrust(thr_cmd);
 
+#if C_YAW_BIAS_ALLOC_BENCH
+		{
+			u16 bench_pwm[4];
+
+			if (YawBiasAllocBench_GetPwm(bench_pwm)) {
+				// 偏航零偏测量模式：四路等 PWM 直接过安全门，不经过分配器。
+				mix.front = bench_pwm[0];
+				mix.rear = bench_pwm[1];
+				mix.left = bench_pwm[2];
+				mix.right = bench_pwm[3];
+				mix.s_rp_q15 = 32768;
+				mix.s_yaw_q15 = 32768;
+				mix.limited = 0;
+				mix.segment = 0;
+				for (i = 0; i < 4; i++) {
+					mix.thrust_q16[i] = 0;
+				}
+				FlightSafety_Apply(&s_fl.safety, &mix);
+			} else {
+				YawBiasAllocBench_AllocStart(clock_time());
+				MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd,
+									FLIGHT_RP_PRIORITY_Q15, &mix);
+				YawBiasAllocBench_AllocEnd(clock_time(), &mix);
+				FlightSafety_Apply(&s_fl.safety, &mix);
+			}
+		}
+#else
 		MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd,
 							FLIGHT_RP_PRIORITY_Q15, &mix);
 		FlightSafety_Apply(&s_fl.safety, &mix);
+#endif
 	}
 
 #if C_FLIGHT_BARO_EN
@@ -368,6 +418,18 @@ void FlightLoop_Process(void)
 		}
 		AttitudeTelemetry_Service(now, att);
 	}
+#if C_YAW_BIAS_ALLOC_BENCH
+	{
+		u16 actual_pwm[4];
+
+		// 整拍结束：读取实际 PWM，连同 yaw 目标、Z 轴陀螺和调度统计送给诊断模块。
+		FlightSafety_GetPwm(&s_fl.safety, actual_pwm);
+		YawBiasAllocBench_TickEnd(clock_time(), actual_pwm,
+								  s_fl.attc.tgt_rate[2],
+								  bench_gyro_raw_z, s_fl.rate[2],
+								  s_fl.missed_ticks);
+	}
+#endif
 }
 
 // 供地面工具读取当前安全状态和控制调度统计；不改变控制行为。

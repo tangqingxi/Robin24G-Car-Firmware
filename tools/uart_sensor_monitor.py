@@ -2522,6 +2522,8 @@ def main():
                       help="hb/h/vz height drift diagnostic")
     mode.add_argument("--baro-comp", action="store_true",
                       help="高度/气压联合采集（B6 温补压力/HB + K6 闭环高度/垂速）")
+    mode.add_argument("--yaw-bench", action="store_true",
+                      help="联合台架诊断（YBS 偏航零偏 + YBA 分配计时）")
     args = ap.parse_args()
 
     if args.list:
@@ -2539,6 +2541,9 @@ def main():
     if args.baro_comp:
         from baro_comp_monitor import run_baro_comp
         return run_baro_comp(args, SerialSource, pick_port)
+    if args.yaw_bench:
+        from yaw_bench_monitor import run_yaw_bench
+        return run_yaw_bench(args, SerialSource, pick_port)
     run(args)
 
 

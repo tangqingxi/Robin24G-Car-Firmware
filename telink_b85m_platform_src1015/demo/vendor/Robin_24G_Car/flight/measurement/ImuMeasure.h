@@ -11,6 +11,7 @@ typedef struct __attribute__((aligned(4))) {
 	u32 tick;
 	u32 dt_ticks;
 	s16 raw_acc[3];
+	s16 raw_gyro[3];
 	u8 valid;
 } ImuSample;
 
@@ -31,6 +32,7 @@ typedef char imu_acc_align[(__builtin_offsetof(ImuSample, acc_mg) & 3u) ? -1 : 1
 typedef char imu_gyro_align[(__builtin_offsetof(ImuSample, gyro_q10) & 3u) ? -1 : 1];
 typedef char imu_tick_align[(__builtin_offsetof(ImuSample, tick) & 3u) ? -1 : 1];
 typedef char imu_dt_align[(__builtin_offsetof(ImuSample, dt_ticks) & 3u) ? -1 : 1];
+typedef char imu_raw_gyro_align[(__builtin_offsetof(ImuSample, raw_gyro) & 1u) ? -1 : 1];
 typedef char imu_lpf_align[(__builtin_offsetof(ImuMeasure, lpf) & 3u) ? -1 : 1];
 typedef char imu_gyro_rem_align[(__builtin_offsetof(ImuMeasure, gyro_rem) & 3u) ? -1 : 1];
 typedef char imu_last_tick_align[(__builtin_offsetof(ImuMeasure, last_tick) & 3u) ? -1 : 1];

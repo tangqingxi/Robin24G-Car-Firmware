@@ -34,6 +34,7 @@ typedef struct __attribute__((aligned(4))) {
 	unsigned short s_rp_q15;    // roll/pitch 保留比例，Q15
 	unsigned short s_yaw_q15;   // yaw 保留比例，Q15
 	unsigned char limited;      // 1=本拍发生饱和限权
+	unsigned char segment;      // 0=全量，1=第一段，2=第二段
 	s32 thrust_q16[4];          // 取整前四路推力，Q16 N，仅诊断用
 } MotorMixerOutput;
 

@@ -153,7 +153,14 @@ static int motor_ratio_q15(long long num, long long den, int ceil, s32 *out)
 			q++;
 		}
 	}
-	*out = ceil ? (q + 1) >> 1 : q >> 1;
+	// q 是 Q16 向下取整商，num 是剩余余数。
+	// 下界必须真正向上取整：q 为偶数时，只要余数非零也要进一档；
+	// 上界继续向下取整，保证解落在可行区间内。
+	if (ceil) {
+		*out = (q >> 1) + (((q & 1) || num != 0) ? 1 : 0);
+	} else {
+		*out = q >> 1;
+	}
 	return 1;
 }
 
@@ -253,6 +260,7 @@ void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3], int priority_q15,
 	s32 u_hi;
 	s32 u_q15 = 0;
 	int limited = 0;
+	int segment = 0;
 	int found = 0;
 	int i;
 
@@ -330,6 +338,7 @@ void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3], int priority_q15,
 			u_q15 = u_lo;
 			s_rp = motor_lerp_q15(32768, srp1, u_q15);
 			s_yaw = motor_lerp_q15(32768, syaw1, u_q15);
+			segment = 1;
 			found = 1;
 		} else {
 			// 第二段：(srp1,syaw1) → (0,0)。
@@ -339,6 +348,7 @@ void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3], int priority_q15,
 				u_q15 = u_lo;
 				s_rp = motor_lerp_q15(srp1, 0, u_q15);
 				s_yaw = motor_lerp_q15(syaw1, 0, u_q15);
+				segment = 2;
 				found = 1;
 			}
 		}
@@ -346,6 +356,7 @@ void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3], int priority_q15,
 			// (0,0) 时四路都等于 b，理论上一定可行；保留安全回退。
 			s_rp = 0;
 			s_yaw = 0;
+			segment = 2;
 		}
 	}
 
@@ -385,4 +396,5 @@ void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3], int priority_q15,
 	out->s_rp_q15 = (unsigned short)s_rp;
 	out->s_yaw_q15 = (unsigned short)s_yaw;
 	out->limited = (unsigned char)limited;
+	out->segment = (unsigned char)segment;
 }
