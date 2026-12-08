@@ -8,8 +8,9 @@
 #include "AttitudeEstimate.h"
 #include "ImuMeasure.h"
 
-/* ATTK 二进制帧：头 4 字节 + 87 字节负载，共 91 字节。 */
-#define ATT_KP_BENCH_FRAME_LEN   91u
+/* ATTK v2 二进制帧：头 4 字节 + 91 字节负载，共 95 字节。
+ * dt_us 为 uint32，另含累计长间隔次数。 */
+#define ATT_KP_BENCH_FRAME_LEN   95u
 #define ATT_KP_BENCH_HZ          20u
 
 void AttitudeKpBench_Init(u32 now);
@@ -32,6 +33,8 @@ u32 AttitudeKpBench_GetUartDrop(void);
 u16 AttitudeKpBench_GetSeq(void);
 u16 AttitudeKpBench_GetSkip(void);
 u16 AttitudeKpBench_GetTickMaxUs(void);
+u16 AttitudeKpBench_GetLongGaps(void);
+u8 AttitudeKpBench_GetHavePrev(void);
 
 #endif /* C_ATT_KP_BENCH */
 

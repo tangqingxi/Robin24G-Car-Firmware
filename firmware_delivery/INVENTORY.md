@@ -73,12 +73,12 @@
 | 同次构建 | `versions/att_kp_bench/Robin_24G_Car_att_kp_bench.elf`、`.map` |
 | 说明 | [ATT_KP_BENCH.md](versions/att_kp_bench/ATT_KP_BENCH.md) |
 | 构建开关 | `-DC_ATT_KP_BENCH=1 -DC_FLIGHT_CONTROL_EN=1`；正式基线默认 0 |
-| 字节数 | BIN 36,692 / ELF 167,453 / map 216,840 |
-| SHA256 | BIN `775007B8479FF79A4AE26FA895572AA915989F9F48318626BB05C42B419FFFF2`；ELF `9754DF16A84F583138E71BB23EDFCBB56F0FC4CF5F3EB1ED5382C4DB5F6A66F4`；map `E77C777A251DA502DFC4938D16FB458948B2562578E487D6CC4FF3098103666C` |
+| 字节数 | BIN 36,772 / ELF 167,577 / map 214,102 |
+| SHA256 | BIN `A28431872CDE91C24D639E0A72AEE9ACDAE6E85548770B4DC99F586C07AB1DD0`；ELF `B6E2754F2FD0D2964E3CF4DE2AB949D522C1EC8B69D2C1ACDD87998BE56EAA66`；map `5CA3BE7637A6C34AA1F0C43ACB3D21CD2847AD653A94EAA778A50E36E5B4154F` |
 | 烧录地址 | `0x4000` |
-| 构建 | TC32 独立构建；text 36,200；data 408；bss 2,326；应用区余 8,364；bss 末 `0x841D86`；600 字节栈预留后空档 34；UART 缓冲 96 |
+| 构建 | TC32 独立构建；text 36,276；data 408；bss 2,334；应用区余 8,284；bss 末 `0x841D8E`；600 字节栈预留后空档 26；UART 缓冲 96（ATTK v2 帧 95） |
 | 采集 | `python tools\uart_sensor_monitor.py --att-kp --port COM14`；默认窗口 + CSV |
-| 验证 | Kp 0.5/1.0/2.0 定点、0.5 组与基线一致、初始化/IMU 无效/UART 忙/跳拍、ATTK 解析和样例窗口通过；板测待测 |
+| 验证 | Kp 0.5/1.0/2.0 定点、0.5 组与基线一致、120 ms 断采端点清除/四元数保留/恢复首拍、32 位 dt、两帧间长间隔计数、初始化/IMU 无效/UART 忙/跳拍和 v1/v2 解析通过；板测待测 |
 
 ## 辅助固件
 

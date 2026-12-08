@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from att_kp_monitor import (ATTK_HDR, ATTK_LEN, ATTK_MAGIC, CSV_FIELDS,
+from att_kp_monitor import (ATTK_HDR_V1, ATTK_HDR_V2, ATTK_LEN_V2,
+                            ATTK_MAGIC_V1, ATTK_MAGIC_V2, CSV_FIELDS,
                             parse_attk)
 
 
@@ -17,20 +18,31 @@ def make_frame(tick=0x12345678, dt_us=5000, valid=0x0F,
                qs=((32768, 0, 0, 0), (32768, 0, 0, 0),
                    (32768, 0, 0, 0)),
                kp=(16384, 32768, 65536), skip=2, drop=1,
-               tmax=1200, seq=7):
+               tmax=1200, seq=7, long_gaps=0):
     return struct.pack(
-        ATTK_HDR, ATTK_MAGIC, tick, dt_us, valid,
+        ATTK_HDR_V2, ATTK_MAGIC_V2, tick, dt_us, valid,
         acc[0], acc[1], acc[2], gyro[0], gyro[1], gyro[2],
-        *qs[0], *qs[1], *qs[2], *kp, skip, drop, tmax, seq)
+        *qs[0], *qs[1], *qs[2], *kp, skip, drop, tmax, seq,
+        long_gaps)
+
+
+def make_v1_frame():
+    return struct.pack(
+        ATTK_HDR_V1, ATTK_MAGIC_V1, 0x1111, 5000, 0x0F,
+        0, 1000, 0, 0, 0, 0,
+        32768, 0, 0, 0, 32768, 0, 0, 0, 32768, 0, 0, 0,
+        16384, 32768, 65536, 1, 0, 1000, 3)
 
 
 def test_parse():
     frame = make_frame()
-    assert len(frame) == ATTK_LEN
+    assert len(frame) == ATTK_LEN_V2
     rec = parse_attk(frame)
     assert rec is not None
+    assert rec["frame_version"] == 2
     assert rec["tick"] == 0x12345678
     assert rec["dt_us"] == 5000 and rec["valid_mask"] == 0x0F
+    assert rec["long_gaps"] == 0
     assert rec["sample_valid"] == 1
     assert (rec["group0_valid"], rec["group1_valid"],
             rec["group2_valid"]) == (1, 1, 1)
@@ -40,6 +52,17 @@ def test_parse():
         16384, 32768, 65536)
     assert rec["skip"] == 2 and rec["uart_drop"] == 1
     assert rec["tick_max_us"] == 1200 and rec["seq"] == 7
+
+    # 120 ms 断采：dt_us 必须完整保存，并带累计长间隔次数。
+    rec = parse_attk(make_frame(dt_us=120000, long_gaps=1))
+    assert rec is not None
+    assert rec["dt_us"] == 120000 and rec["long_gaps"] == 1
+
+    # 旧版 v1 帧仍可解析，dt 为 16 位、长间隔字段补 0。
+    rec = parse_attk(make_v1_frame())
+    assert rec is not None
+    assert rec["frame_version"] == 1 and rec["dt_us"] == 5000
+    assert rec["long_gaps"] == 0
     assert abs(float(rec["roll_0_deg"])) < 1e-6
     assert abs(float(rec["pitch_0_deg"])) < 1e-6
 
@@ -57,17 +80,19 @@ def test_reject():
     bad = bytearray(make_frame())
     bad[0] = ord("X")
     assert parse_attk(bytes(bad)) is None
+    assert parse_attk(make_v1_frame()[:-1]) is None
     # CSV 必须包含同拍输入、三组结果和单位。
     for key in ("acc_x_mg", "gyro_x_q10", "q0_w", "q1_w", "q2_w",
                 "roll_0_deg", "pitch_2_deg", "kp0_q15", "kp2_q15",
-                "valid_mask", "skip", "tick_max_us"):
+                "valid_mask", "skip", "tick_max_us", "long_gaps",
+                "frame_version"):
         assert key in CSV_FIELDS
 
 
 def main():
     test_parse()
     test_reject()
-    print("PASS attitude Kp parser: ATTK fields, 30deg roll, reject bad")
+    print("PASS attitude Kp parser: v1/v2, 120ms dt, long_gaps, reject bad")
     return 0
 
 

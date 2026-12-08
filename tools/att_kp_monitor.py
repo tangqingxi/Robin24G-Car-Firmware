@@ -18,10 +18,12 @@ from bench_monitor import BaseMonitor, run_terminal
 ROOT = Path(__file__).resolve().parent.parent
 LOG_DIR = ROOT / "data" / "logs"
 
-ATTK_MAGIC = b"ATK\x01"
-ATTK_LEN = 91
-ATTK_HDR = "<4sIHB3h3h12i3i4H"
-ATTK_HDR_LEN = struct.calcsize(ATTK_HDR)
+ATTK_MAGIC_V1 = b"ATK\x01"
+ATTK_MAGIC_V2 = b"ATK\x02"
+ATTK_LEN_V1 = 91
+ATTK_LEN_V2 = 95
+ATTK_HDR_V1 = "<4sIHB3h3h12i3i4H"
+ATTK_HDR_V2 = "<4sIIB3h3h12i3i5H"
 KP_GROUPS = (
     ("0.5", 16384, "#1f77b4"),
     ("1.0", 32768, "#2ca02c"),
@@ -41,7 +43,8 @@ CSV_FIELDS = [
     "roll_0_deg", "pitch_0_deg",
     "roll_1_deg", "pitch_1_deg",
     "roll_2_deg", "pitch_2_deg",
-    "skip", "uart_drop", "tick_max_us", "seq",
+    "skip", "uart_drop", "tick_max_us", "seq", "long_gaps",
+    "frame_version",
 ]
 
 
@@ -62,13 +65,27 @@ def quat_q15_to_deg(q):
 
 
 def parse_attk(frame):
-    """解析一条 91 字节 ATTK 帧；头/长度不匹配返回 None。"""
-    if len(frame) != ATTK_LEN or frame[:4] != ATTK_MAGIC:
+    """解析 ATTK v1（91 字节）或 v2（95 字节）帧；不匹配返回 None。"""
+    if len(frame) < 4:
         return None
-    (magic, tick, dt_us, valid, ax, ay, az, gx, gy, gz,
-     q00, q01, q02, q03, q10, q11, q12, q13, q20, q21, q22, q23,
-     kp0, kp1, kp2, skip, uart_drop, tick_max_us, seq) = \
-        struct.unpack(ATTK_HDR, frame)
+    if frame[:4] == ATTK_MAGIC_V1:
+        if len(frame) != ATTK_LEN_V1:
+            return None
+        (magic, tick, dt_us, valid, ax, ay, az, gx, gy, gz,
+         q00, q01, q02, q03, q10, q11, q12, q13, q20, q21, q22, q23,
+         kp0, kp1, kp2, skip, uart_drop, tick_max_us, seq) =             struct.unpack(ATTK_HDR_V1, frame)
+        long_gaps = 0
+        version = 1
+    elif frame[:4] == ATTK_MAGIC_V2:
+        if len(frame) != ATTK_LEN_V2:
+            return None
+        (magic, tick, dt_us, valid, ax, ay, az, gx, gy, gz,
+         q00, q01, q02, q03, q10, q11, q12, q13, q20, q21, q22, q23,
+         kp0, kp1, kp2, skip, uart_drop, tick_max_us, seq,
+         long_gaps) = struct.unpack(ATTK_HDR_V2, frame)
+        version = 2
+    else:
+        return None
     qs = [(q00, q01, q02, q03), (q10, q11, q12, q13),
           (q20, q21, q22, q23)]
     angles = [quat_q15_to_deg(q) for q in qs]
@@ -88,6 +105,7 @@ def parse_attk(frame):
         "kp0_q15": kp0, "kp1_q15": kp1, "kp2_q15": kp2,
         "skip": skip, "uart_drop": uart_drop,
         "tick_max_us": tick_max_us, "seq": seq,
+        "long_gaps": long_gaps, "frame_version": version,
     }
     for i, (q, (roll, pitch)) in enumerate(zip(qs, angles)):
         rec[f"q{i}_w"], rec[f"q{i}_x"], rec[f"q{i}_y"], rec[f"q{i}_z"] = q
@@ -137,15 +155,19 @@ class AttKpWorker:
                     continue
                 buf += data
                 while True:
-                    idx = buf.find(ATTK_MAGIC)
-                    if idx < 0:
+                    i1 = buf.find(ATTK_MAGIC_V1)
+                    i2 = buf.find(ATTK_MAGIC_V2)
+                    hits = [(i, ATTK_LEN_V1) for i in (i1,) if i >= 0]
+                    hits += [(i, ATTK_LEN_V2) for i in (i2,) if i >= 0]
+                    if not hits:
                         buf = buf[-3:]
                         break
+                    idx, flen = min(hits)
                     if idx:
                         buf = buf[idx:]
-                    if len(buf) < ATTK_LEN:
+                    if len(buf) < flen:
                         break
-                    frame, buf = buf[:ATTK_LEN], buf[ATTK_LEN:]
+                    frame, buf = buf[:flen], buf[flen:]
                     rec = parse_attk(frame)
                     if rec is None:
                         continue
@@ -183,6 +205,7 @@ class AttKpWorker:
         return (f"ATTK {self.rows} 条 | acc={rec['acc_g']} g "
                 f"valid={rec['valid_mask']:02X} 三组={groups} "
                 f"skip={rec['skip']} drop={rec['uart_drop']} "
+                f"长间隔={rec['long_gaps']} "
                 f"tmax={rec['tick_max_us']}us")
 
 
@@ -235,12 +258,14 @@ class AttKpSampleSource:
             az = int(-1000.0 * math.cos(roll_rad))
             gyro = int((want - self.roll[0]) * 1024.0)
             tick = int(t * 24000000.0) & 0xFFFFFFFF
+            long_gaps = 1 if t >= 7.5 else 0
+            dt_us = 120000 if (7.5 <= t < 7.55) else 5000
             packed = struct.pack(
-                ATTK_HDR, ATTK_MAGIC, tick, 5000, 0x0F,
+                ATTK_HDR_V2, ATTK_MAGIC_V2, tick, dt_us, 0x0F,
                 ax, ay, az, 0, gyro, 0,
                 *qs[0], *qs[1], *qs[2],
                 16384, 32768, 65536,
-                1 if t > 5.0 else 0, 0, 1200, self.seq)
+                1 if t > 5.0 else 0, 0, 1200, self.seq, long_gaps)
             out += packed
             self.seq += 1
             self.n += 1
@@ -315,7 +340,8 @@ class AttKpMonitor(BaseMonitor):
         self.text.set_text(
             f"加速度模长 {rec['acc_g']} g | 样本 {sample} | "
             f"三组有效 {groups} | skip={rec['skip']} | "
-            f"UART漏发={rec['uart_drop']} | 整拍最大={rec['tick_max_us']} µs | "
+            f"长间隔={rec['long_gaps']} | UART漏发={rec['uart_drop']} | "
+            f"整拍最大={rec['tick_max_us']} µs | "
             f"Kp={rec['kp0_q15']}/{rec['kp1_q15']}/{rec['kp2_q15']}"
         )
 

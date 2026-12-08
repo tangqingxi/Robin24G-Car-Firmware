@@ -8,19 +8,20 @@
  *   - 三组滤波 200 Hz 更新，20 Hz 非阻塞回传一条 ATTK 二进制帧；
  *   - 电机输出由 FlightLoop 在该构建下强制为 0。
  *
- * ATTK 帧（小端）：
- *   [0..3]   'A','T','K',0x01
+ * ATTK v2 帧（小端）：
+ *   [0..3]   'A','T','K',0x02
  *   [4..7]   u32 tick（IMU 样本时间戳，24 MHz）
- *   [8..9]   u16 dt_us（实际采样间隔）
- *   [10]     u8 valid（bit0..2 三组，bit3 本拍 IMU 样本有效）
- *   [11..16] s16 acc_mg[3]
- *   [17..22] s16 gyro_q10[3]
- *   [23..70] s32 q[3][4]（Q15，w/x/y/z）
- *   [71..82] s32 kp_q15[3]（16384/32768/65536）
- *   [83..84] u16 skip（调度跳拍）
- *   [85..86] u16 uart_drop
- *   [87..88] u16 tick_max_us
- *   [89..90] u16 seq
+ *   [8..11]  u32 dt_us（实际采样间隔，解决 65535 µs 回绕）
+ *   [12]     u8 valid（bit0..2 三组，bit3 本拍 IMU 样本有效）
+ *   [13..18] s16 acc_mg[3]
+ *   [19..24] s16 gyro_q10[3]
+ *   [25..72] s32 q[3][4]（Q15，w/x/y/z）
+ *   [73..84] s32 kp_q15[3]（16384/32768/65536）
+ *   [85..86] u16 skip（调度跳拍）
+ *   [87..88] u16 uart_drop
+ *   [89..90] u16 tick_max_us
+ *   [91..92] u16 seq
+ *   [93..94] u16 long_gaps（累计长间隔次数）
  */
 #include "FlightConfig.h"
 
@@ -47,7 +48,8 @@ static u32 s_pre_dt_rem;
 static u8 s_pre_ready;
 
 static u32 s_tick;
-static u16 s_dt_us;
+static u32 s_dt_us;
+static u16 s_long_gaps;
 static u8 s_valid;
 static s16 s_acc[3];
 static s16 s_gyro[3];
@@ -115,9 +117,9 @@ static void send_frame(const AttitudeEstimate *base)
 	*p++ = (unsigned char)'A';
 	*p++ = (unsigned char)'T';
 	*p++ = (unsigned char)'K';
-	*p++ = 0x01u;
+	*p++ = 0x02u;
 	p = put_u32(p, s_tick);
-	p = put_u16(p, s_dt_us);
+	p = put_u32(p, s_dt_us);
 	*p++ = s_valid;
 	for (i = 0; i < 3; i++) {
 		p = put_s16(p, s_acc[i]);
@@ -141,6 +143,7 @@ static void send_frame(const AttitudeEstimate *base)
 	p = put_u16(p, s_uart_drop);
 	p = put_u16(p, s_tick_max_us);
 	p = put_u16(p, s_seq);
+	p = put_u16(p, s_long_gaps);
 	n = (u32)(p - start);
 	if (n != ATT_KP_BENCH_FRAME_LEN) {
 		frame_drop();
@@ -172,6 +175,7 @@ void AttitudeKpBench_Init(u32 now)
 	s_uart_drop = 0;
 	s_tick_max_us = 0;
 	s_seq = 0;
+	s_long_gaps = 0;
 	s_frame_ticks = 0;
 	s_tick_start = now;
 	s_have_tick_start = 0;
@@ -216,6 +220,15 @@ void AttitudeKpBench_AfterEstimate(const AttitudeEstimate *base,
 		}
 	} else if (dt_ticks > (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
 		dt_100us = 0;
+		// 断采拍：三组都跳过积分，保留四元数；按 0.5 基线清除上一拍
+		// 陀螺积分端点，下一拍恢复时只用当前角速度作为首个端点。
+		if (s_extras_ready) {
+			s_att1.have_prev = 0;
+			s_att2.have_prev = 0;
+		}
+		if (s_long_gaps < 0xFFFFu) {
+			s_long_gaps++;
+		}
 	} else {
 		u32 rem = s_pre_dt_rem + dt_ticks;
 
@@ -247,7 +260,7 @@ void AttitudeKpBench_AfterEstimate(const AttitudeEstimate *base,
 		s_gyro[i] = (s16)imu->gyro_q10[i];
 	}
 	s_tick = imu->tick;
-	s_dt_us = (u16)(dt_ticks / FLIGHT_TICKS_PER_US);
+	s_dt_us = dt_ticks / FLIGHT_TICKS_PER_US;
 }
 
 void AttitudeKpBench_MarkInvalid(void)
@@ -305,5 +318,11 @@ u32 AttitudeKpBench_GetUartDrop(void) { return s_uart_drop; }
 u16 AttitudeKpBench_GetSeq(void) { return s_seq; }
 u16 AttitudeKpBench_GetSkip(void) { return s_skip; }
 u16 AttitudeKpBench_GetTickMaxUs(void) { return s_tick_max_us; }
+u16 AttitudeKpBench_GetLongGaps(void) { return s_long_gaps; }
+u8 AttitudeKpBench_GetHavePrev(void)
+{
+	return (u8)((s_att1.have_prev ? 0x01u : 0u)
+				| (s_att2.have_prev ? 0x02u : 0u));
+}
 
 #endif /* C_ATT_KP_BENCH */
