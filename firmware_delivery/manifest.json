@@ -1,22 +1,22 @@
 {
   "schema": 3,
-  "generated_at": "2026-12-07",
-  "source_commit_latest": "fix 分支工作区（第二轮清理后更新）",
+  "generated_at": "2026-12-08",
+  "source_commit_latest": "fab99bc 线性补偿源码 + release/baro-pwm-linear-comp 合入改动",
   "current": {
     "flight_baseline": {
-      "role": "当前唯一机载飞控基线：标准垂向链路（BaroHb → BaroVerticalEstimate → VerticalControl）",
+      "role": "当前唯一机载飞控基线：默认桨风线性压力补偿 + 标准垂向链路（BaroPwmLinearComp → BaroHb → BaroVerticalEstimate → VerticalControl）",
       "file": "versions/flight_baseline/Robin_24G_Car_Flash.bin",
-      "bytes": 34036,
-      "sha256": "E54145F211ECAC593E19B8183908014D4C29FC4D7E5A5B7FFD1ABFE246CEB048",
+      "bytes": 34100,
+      "sha256": "FDA6C54E0BD692C23CD686B39CDC223FB699F96C88ED5FFE04699F7C55C7CE63",
       "elf": "versions/flight_baseline/Robin_24G_Car_Flash.elf",
-      "elf_bytes": 163034,
-      "elf_sha256": "2CB2E66432C87DAF764C8DDF7E944D1FA9C86E512995DAE79C5591C63A10AE66",
+      "elf_bytes": 163247,
+      "elf_sha256": "A2114D8E06996BD9D383E6BD4071AFC953AC1F828B59EDE5E7F017D683DCAA4D",
       "map": "versions/flight_baseline/Robin_24G_Car_Flash.map",
-      "map_bytes": 148043,
-      "map_sha256": "1A549D61AD5BE9FA7AA6603F3A00E88463B6180238EEF309D45955AA571236D9",
+      "map_bytes": 149345,
+      "map_sha256": "6C59B02856B568CC9B1D223261D52608060A3249453284C95B261D97DFEDECDE",
       "doc": "versions/flight_baseline/FLIGHT_BASELINE.md",
       "flash_address": "0x4000",
-      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1",
+      "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1；C_BARO_PWM_LINEAR_COMP 默认 1，关闭回退加 -DC_BARO_PWM_LINEAR_COMP=0；PM 诊断默认 0",
       "key_params": {
         "baro_hz": 64,
         "baro_osr": 8,
@@ -32,25 +32,38 @@
         "height_p_q16": 9830,
         "vz_p": 3,
         "vz_i": 0.1,
-        "center_target_clamped": false
+        "center_target_clamped": false,
+        "baro_pwm_linear_comp": {
+          "enabled_by_default": true,
+          "coefficient_pa_per_pwm": 0.062,
+          "off_override": "-DC_BARO_PWM_LINEAR_COMP=0",
+          "pwm_counts_0_60_190_330": [
+            0,
+            37,
+            118,
+            205
+          ],
+          "off_build_bin_bytes": 34036,
+          "off_build_bin_sha256": "87342E901ED5CDFBE223EB579F8CEBCC9415B7829A2DD828C002C5C02CEC78A7"
+        }
       },
-      "bin_end": "0xC4F4",
-      "flash_free_bytes": 11020,
-      "text_bytes": 33536,
+      "bin_end": "0xC534",
+      "flash_free_bytes": 10956,
+      "text_bytes": 33604,
       "data_bytes": 408,
       "bss_bytes": 2150,
       "ram_end_bss": "0x841CD6",
       "ram_limit_after_600b_stack": "0x841DA8",
       "ram_free_bytes": 210,
-      "host_regression": "通过：130 点就绪门槛、升降符号、中位输出不受杆量限幅、回中重锁、气压失效交回、失联/急停清零、B6/K6 混合 CSV 和界面数据源。",
-      "ide_build": "通过：IoT Studio Robin_24G_Car_Flash Clean+Build，0 error；5 个 warning 均来自既有驱动或未启用诊断路径。改参普通 Build 已验证能更新固件，恢复参数后 BIN 回到本 SHA。",
+      "host_regression": "通过：130 点就绪门槛、升降符号、中位输出不受杆量限幅、回中重锁、气压失效交回、失联/急停清零、B6/K6 混合 CSV 和界面数据源；线性补偿 0/60/190/330 PWM=0/37/118/205 计数、四路不等=90 计数、开/关、HB 修正方向、重复样本、原始压力保留和补偿后 HB 进入估计链。",
+      "ide_build": "通过：IoT Studio Robin_24G_Car_Flash Clean+Build，0 error；6 个 warning 均来自既有驱动或未启用诊断路径，补偿与 PM 关闭路径无新增告警；重新链接 ELF 与正式 ELF 逐字节一致，map 可复现。",
       "board_test": "待用户烧录 0x4000 后地面静止、抬放、回中和试飞验证。",
       "precleanup_bin": {
         "bytes": 34660,
         "sha256": "8D2321955221DA38114DD01D4A2960842C37BF890679D1FC088720D1648B2E29",
         "note": "清理前 IDE BIN；当时工作区垂速 P=8、I=0，与试飞说明的 P=3、I=0.10 不一致。"
       },
-      "tc32_build": "通过：无参数 python tools/build_tc32_flight.py 按 TC32 工程默认配置构建；ELF 含 BaroVerticalEstimate_Step 和 VerticalControl_Update；BIN 34036 字节，应用区余 11020；bss 末 0x841CDA，600 字节栈后余 206；SHA256 AEF9976B30E085FF7FC4CC9597DED859AE4D308CBE159AE2F7D4B92F16197622；与 IDE BIN 因链接路径/对象顺序不同而字节不同。"
+      "tc32_build": "通过：无参数 python tools/build_tc32_flight.py 按 TC32 工程默认配置构建；ELF 含 BaroPwmLinearComp_Counts、BaroPwmLinearComp_Apply、BaroVerticalEstimate_Step 和 VerticalControl_Update；BIN 34100 字节，应用区余 10956；bss 末 0x841CDA，600 字节栈后余 206；SHA256 8EA7E85780BE25753425CE4F2601B92DAFEE973EC114FF9330C3A2211B02B600；与 IDE BIN 因链接路径/对象顺序不同而字节不同。"
     }
   },
   "auxiliary": [

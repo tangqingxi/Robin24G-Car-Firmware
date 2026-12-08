@@ -1,8 +1,8 @@
 # 机载飞控基线
 
 这是当前唯一的机载飞控基线。标准飞控配置直接接入垂向估计和垂向控制，
-不再使用 K3 版本开关。K3 只保留为遥控按键映射、操作说明和已有 UART
-兼容字段（K6、k3_*）。
+并在取零和 HB 换算之前扣除桨风线性压力补偿。K3 只保留为遥控按键映射、
+操作说明和已有 UART 兼容字段（K6、k3_*）。
 
 ## 镜像
 
@@ -13,9 +13,9 @@ firmware_delivery/versions/flight_baseline/Robin_24G_Car_Flash.map
 ```
 
 - 烧录地址：`0x4000`
-- BIN：34,036 字节，SHA256 `E54145F211ECAC593E19B8183908014D4C29FC4D7E5A5B7FFD1ABFE246CEB048`
-- ELF：163,034 字节，SHA256 `2CB2E66432C87DAF764C8DDF7E944D1FA9C86E512995DAE79C5591C63A10AE66`
-- map：148,043 字节，SHA256 `1A549D61AD5BE9FA7AA6603F3A00E88463B6180238EEF309D45955AA571236D9`
+- BIN：34,100 字节，SHA256 `FDA6C54E0BD692C23CD686B39CDC223FB699F96C88ED5FFE04699F7C55C7CE63`
+- ELF：163,247 字节，SHA256 `A2114D8E06996BD9D383E6BD4071AFC953AC1F828B59EDE5E7F017D683DCAA4D`
+- map：149,345 字节，SHA256 `6C59B02856B568CC9B1D223261D52608060A3249453284C95B261D97DFEDECDE`
 
 BIN 和 ELF 来自同一次 IoT Studio `Robin_24G_Car_Flash` Clean + Build；
 map 由同一批对象和同一组链接参数重新链接生成，重新链接的 ELF 与正式
@@ -32,22 +32,42 @@ ELF 逐字节一致。
 -DC_BARO_TEMP_OSR=1
 ```
 
+桨风线性压力补偿在飞控气压链路下默认开启（`C_BARO_PWM_LINEAR_COMP=1`）；
+需要关闭回退时显式增加 `-DC_BARO_PWM_LINEAR_COMP=0`。PM 桨风测量仍为
+诊断构建开关，正式基线保持默认 `C_BARO_PWM_MEASURE=0`，需要采集时加
+`-DC_BARO_PWM_MEASURE=1`。
+
 200 Hz 是 `FLIGHT_LOOP_HZ` 的运行频率，不再作为版本宏。IDE 工程仍为
 `Robin_24G_Car_Flash`。
+
+## 桨风线性压力补偿
+
+- 输入：`FlightSafety_Apply` 之后的四路实际 PWM（LF/LB/RB/RF）。
+- 公式：`ΔP = 0.062 × (pwm0 + pwm1 + pwm2 + pwm3) / 4`，单位 Pa。
+- 定点：压力统一用 0.1 Pa，四路 PWM 和为 `sum` 时，
+  `补偿计数 = (sum × 31 + 100) / 200`，四舍五入。
+- 补偿在取零和 HB 换算之前应用；修正后的 HB 进入原有 5 Hz 高度低通
+  和 130 点最小二乘垂速估计。
+- 0/60/190/330 PWM 分别扣 0/37/118/205 个 0.1 Pa 计数
+  （约 0/3.7/11.8/20.5 Pa）；四路不等时按实际平均计算。
+- 同一 `seq`/`tick` 的重复压力样本只处理一次，不会重复扣补偿。
+- 现有数据覆盖 0–330 PWM，高于 330 属于线性外推。
 
 ## 完整链路
 
 ```text
 FlightLoop（200 Hz 调度）
   → BaroMeasure（64 Hz / OSR8 温补压力）
+  → FlightSafety 实际四路 PWM 锁存
+  → BaroPwmLinearComp（0.062 × PWM 均值 Pa）
   → BaroHb（8 s 静置零点、未滤波 HB、样本间保持最近 HB）
   → BaroVerticalEstimate（200 Hz 每拍更新 5 Hz 高度低通，
       最近 130 个滤后高度点最小二乘拟合垂速）
   → VerticalControl（K3 按键接管；中位锁高/离中杆量控垂速）
   → MotorMixer → FlightSafety（急停/失联/姿态/上锁）
   → 四路 PWM
-  → B6（温补压力、HB、时间戳、PWM）+ K6（闭环高度、垂速、
-      目标垂速、修正、请求油门、PWM）
+  → B6（温补原始压力、补偿后 HB、时间戳、PWM）+ K6（闭环高度、
+      垂速、目标垂速、修正、请求油门、PWM）
 ```
 
 只有拟合窗口填满且压力样本未过期时，`BaroVerticalEstimate_GetControl`
@@ -91,23 +111,24 @@ C_VERTICAL_VZ_I_NUM / _DIV       垂速 I
 
 ## 遥测与 CSV
 
-- B6 保留温补压力 `p_01pa`、`pressure_tick`、HB 和四路 PWM，字段顺序不变。
+- B6 的 `p_01pa` 保留芯片温补原始压力，HB 回传补偿后的值；字段顺序不变。
   B6 专用旧高度/垂速滤波已删除，`h_mm`/`vz_mm_s` 固定为 0 作为协议占位。
 - K6 回传闭环高度 `k3_h_mm`、垂速 `k3_vz_mm_s`、目标垂速
   `k3_target_vz_up_mm_s`、修正 `k3_trim`、请求油门和四路 PWM。
 - K6 的离中标志 `0x40` 允许与修正限幅、变化率、输出限幅和积分冻结
   标志组合；CSV 解析上限为 `0x7F`。
 - 实时图用 K6 画闭环高度/垂速，用 B6 画 HB。
-- COM14 采集：`python tools\uart_sensor_monitor.py --baro-comp --port COM14`。B6 提供温补压力和 HB，K6 提供闭环高度和垂速。
+- COM14 采集：`python tools\uart_sensor_monitor.py --baro-comp --port COM14`。B6 提供温补原始压力和补偿后 HB，K6 提供闭环高度和垂速。
 
 ## 验证状态
 
 | 项目 | 状态 |
 |---|---|
 | 主机关键回归 | 通过。覆盖 130 点就绪门槛、升降符号、中位输出不受杆量限幅、回中重锁、气压失效交回、失联/急停清零、B6/K6 混合 CSV 和界面数据源。 |
-| IDE 构建 | 通过。IoT Studio `Robin_24G_Car_Flash` Clean + Build，0 error；5 个 warning 均来自既有驱动或未启用诊断路径。 |
-| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 按 TC32 工程默认配置构建；ELF 含 `BaroVerticalEstimate_Step` 和 `VerticalControl_Update`；BIN 34,036 字节，应用区余 11,020 字节；bss 末 `0x841CDA`，保留 600 字节栈后余 206 字节；SHA256 `AEF9976B30E085FF7FC4CC9597DED859AE4D308CBE159AE2F7D4B92F16197622`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
-| 改参 Build | 通过。临时把高度截止改为 6 Hz、窗口改为 128 点，普通 Build 重编估计器并更新 BIN；恢复 5 Hz / 130 点后 BIN 回到本页 SHA。 |
-| 应用区 | text 33,536；data 408；bss 2,150；BIN 34,036；BIN 末 `0xC4F4`；`0x4000` 起应用区剩余 11,020 字节。 |
+| 线性补偿回归 | 通过。覆盖 0/60/190/330 PWM（0/37/118/205 计数）、四路不等（60/190/330/0 = 90 计数）、补偿开/关、HB 修正方向、重复样本不重复扣补偿、原始压力保留，以及补偿后 HB 进入高度和垂速估计链。 |
+| IDE 构建 | 通过。IoT Studio `Robin_24G_Car_Flash` Clean + Build，0 error；6 个 warning 均来自既有驱动或未启用诊断路径，补偿与 PM 关闭路径无新增告警。 |
+| 显式关闭构建 | 通过。`python tools\build_tc32_flight.py --define=-DC_BARO_PWM_LINEAR_COMP=0` 构建成功，BIN 34,036 字节，应用区余 11,020 字节；关闭时 `BaroPwmLinearComp_Apply` 原样返回压力。 |
+| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 按 TC32 工程默认配置构建；ELF 含 `BaroPwmLinearComp_Counts`、`BaroPwmLinearComp_Apply`、`BaroVerticalEstimate_Step` 和 `VerticalControl_Update`；BIN 34,100 字节，应用区余 10,956 字节；bss 末 `0x841CDA`，保留 600 字节栈后余 206 字节；SHA256 `8EA7E85780BE25753425CE4F2601B92DAFEE973EC114FF9330C3A2211B02B600`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
+| 应用区 | text 33,604；data 408；bss 2,150；BIN 34,100；BIN 末 `0xC534`；`0x4000` 起应用区剩余 10,956 字节。 |
 | RAM | `_end_bss_ = 0x841CD6`；按链接脚本保留 600 字节栈后上限 `0x841DA8`，余 210 字节。 |
 | 板测 | 待用户烧录 `0x4000` 后地面静止、抬放、回中和试飞验证。 |

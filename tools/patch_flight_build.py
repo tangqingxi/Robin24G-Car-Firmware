@@ -21,6 +21,7 @@ MODULES = [
     "AttitudeEstimate", "UserEuler", "BaroVerticalEstimate", "BaroHb",
     # 测量
     "BaroFixed", "BaroMeasure", "ImuMeasure", "BaroTelemetry",
+    "BaroPwmMeasure", "BaroPwmLinearComp",
 ]
 FLIGHT_PATHS = {
     "RcInput": "app",
@@ -32,6 +33,8 @@ FLIGHT_PATHS = {
     "BaroVerticalEstimate": "flight/estimation", "BaroHb": "flight/measurement",
     "BaroFixed": "flight/measurement", "BaroMeasure": "flight/measurement",
     "ImuMeasure": "flight/measurement", "BaroTelemetry": "flight/measurement",
+    "BaroPwmMeasure": "flight/measurement",
+    "BaroPwmLinearComp": "flight/measurement",
 }
 SOURCE_PREFIX = "../../../../demo/vendor/Robin_24G_Car/"
 
@@ -42,9 +45,16 @@ def main() -> int:
         return 2
     p = Path(sys.argv[1])
     s = p.read_text(encoding="utf-8-sig")
+    # 从含 sources.mk 的工程根搜索规则文件，才能看到 flight/measurement
+    # 等兄弟目录，避免把已存在的模块重复加入 app 规则。
+    search_root = p.parent
+    for parent in p.parents:
+        if (parent / "sources.mk").is_file():
+            search_root = parent
+            break
     generated_sources = "\n".join(
         subdir.read_text(encoding="utf-8-sig")
-        for subdir in p.parent.glob("**/subdir.mk")
+        for subdir in search_root.glob("**/subdir.mk")
     )
 
     # 更新仍保留平铺源文件列表的旧生成规则。
@@ -55,6 +65,34 @@ def main() -> int:
     if f"{include_root}/flight " not in s:
         s = s.replace(f"{include_root} ", f"{include_root} {includes} ")
 
+    # 新版 Eclipse 规则带 app/ 前缀，旧扁平布局没有，这里都兼容。
+    # make 行续接符用 chr() 拼接，避免源码里的反斜杠转义歧义。
+    cont = " " + chr(92) + chr(10)
+    blank = chr(10) + chr(10)
+    source_markers = (
+        f"{SOURCE_PREFIX}app/UserRxdFunc.c" + cont,
+        f"{SOURCE_PREFIX}UserRxdFunc.c" + cont,
+    )
+    object_markers = (
+        "./vendor/Robin_24G_Car/app/UserRxdFunc.o" + cont,
+        "./vendor/Robin_24G_Car/UserRxdFunc.o" + cont,
+    )
+    rule_markers = (
+        "vendor/Robin_24G_Car/app/UserRxdFunc.o:",
+        "vendor/Robin_24G_Car/UserRxdFunc.o:",
+    )
+
+    def find_marker(text, markers):
+        for marker in markers:
+            if marker in text:
+                return marker
+        return None
+
+    source_marker = find_marker(s, source_markers)
+    object_marker = find_marker(s, object_markers)
+    if source_marker is None or object_marker is None:
+        raise SystemExit("subdir.mk 缺少 UserRxdFunc 模板")
+
     for name in MODULES:
         folder = FLIGHT_PATHS.get(name)
         src = f"{SOURCE_PREFIX}{folder + '/' if folder else ''}{name}.c"
@@ -62,21 +100,26 @@ def main() -> int:
             continue
         obj = f"./vendor/Robin_24G_Car/{name}.o"
         if src not in s:
-            marker = "../../../../demo/vendor/Robin_24G_Car/UserRxdFunc.c \\\n"
-            s = s.replace(marker, marker + src + " \\\n", 1)
+            s = s.replace(source_marker, source_marker + src + cont, 1)
         if obj not in s:
-            marker = "./vendor/Robin_24G_Car/UserRxdFunc.o \\\n"
-            s = s.replace(marker, marker + obj + " \\\n", 1)
+            s = s.replace(object_marker, object_marker + obj + cont, 1)
 
         rule_start = f"vendor/Robin_24G_Car/{name}.o:"
         if rule_start not in s:
-            base_start = s.find("vendor/Robin_24G_Car/UserRxdFunc.o:")
-            base_end = s.find("\n\n", base_start)
+            base_start = -1
+            for marker in rule_markers:
+                base_start = s.find(marker)
+                if base_start >= 0:
+                    break
+            base_end = s.find(blank, base_start) if base_start >= 0 else -1
             if base_start < 0 or base_end < 0:
                 raise SystemExit("subdir.mk 缺少 UserRxdFunc 规则模板")
             base = s[base_start:base_end]
-            rule = base.replace(f"{SOURCE_PREFIX}UserRxdFunc.c", src).replace("UserRxdFunc.o", f"{name}.o")
-            s = s[:base_end] + "\n\n" + rule + s[base_end:]
+            target = base.split(":", 1)[0]
+            rule = base.replace(target + ":", rule_start, 1)
+            for marker in source_markers:
+                rule = rule.replace(marker[:-len(cont)], src)
+            s = s[:base_end] + blank + rule + s[base_end:]
 
     p.write_text(s, encoding="utf-8")
     print("patched", p)

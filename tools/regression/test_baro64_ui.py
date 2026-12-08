@@ -132,20 +132,46 @@ def _k6_line(tick, seq, mode, limit, h_mm, vz_mm_s, target_vz=0):
             f"258,258,258,258\n")
 
 
-def test_direction_and_break():
-    """K6 闭环 h/vz 与 B6 HB 分开画，K6 序号缺口或非接管时断线。"""
+def _pm_line(tick, seq, pressure, ctrl_tick, pwm, hb, h, vz, age,
+             drop, flags, raw_temp=None, temp_tick=None):
+    fields = ["PM", f"{tick:08X}", str(seq), str(pressure),
+              f"{ctrl_tick:08X}"] + [str(x) for x in pwm] + [
+                  str(hb), str(h), str(vz), str(age), str(drop), str(flags)]
+    if raw_temp is not None:
+        fields += [str(raw_temp), f"{temp_tick:08X}"]
+    return ",".join(fields) + "\n"
+
+
+def test_pm_parse():
+    """旧 15 字段和新 17 字段 PM 都能解析，旧帧不伪造温度。"""
+    old = parse_line(_pm_line(0xFFFFFFFF, 1, 1000000, 0x10,
+                              [0, 0, 0, 0], 0, 0, 0, 5, 0, 0x13))
+    assert old["kind"] == "PM"
+    assert old["temp_raw"] is None and old["temp_tick"] is None
+    assert old["est_flags"] == 3 and old["pm_armed"] == 1
+    new = parse_line(_pm_line(0xFFFFFFFF, 2, 1000000, 0x10,
+                              [60, 60, 60, 60], -255, 0, 0, 5, 1, 0x33,
+                              93000, 0x08))
+    assert new["kind"] == "PM"
+    assert new["temp_raw"] == 93000 and new["temp_tick"] == 8
+    assert new["pm_temp_valid"] == 1
+    assert new["pm_drop"] == 1 and new["p_01pa"] == 1000000
+    assert new["pwm0"] == 60 and new["hb_mm"] == -255
+
+
+def test_pm_measurement_plot():
+    """三张图：PM 四路 PWM/均值、HB（m）、相对压力（Pa）；K3 关闭照常。"""
     os.environ["BARO_COMP_HEADLESS"] = "1"
 
     class W:
         def __init__(self):
             self.queue = queue.Queue()
             self.error = ""
-            self.counts = {"B6": 3, "K6": 3}
+            self.counts = {"PM": 4, "K6": 1, "B6": 1}
             self.bad = 0
-            self.last_b6 = {"est_flags": 3}
-            self.last_k6 = None
-            self.last_k6 = {"k3_mode": 1, "k3_limit_flags": 0x40,
-                            "k3_target_vz_up_mm_s": 100}
+            self.last_b6 = {"est_flags": 3, "p_01pa": 999900,
+                            "hb_mm": 1000}
+            self.last_k6 = {"k3_mode": 0}
 
         def stop(self):
             pass
@@ -154,50 +180,324 @@ def test_direction_and_break():
             pass
 
     w = W()
-    w.queue.put({"kind": "B6", "rel_s": 0.0, "seq": 1,
-                 "est_flags": 3, "hb_mm": 850})
-    w.queue.put({"kind": "K6", "rel_s": 0.01, "seq": 1, "k3_mode": 1,
-                 "k3_limit_flags": 0x40, "k3_h_mm": 800,
-                 "k3_vz_mm_s": 100, "k3_target_vz_up_mm_s": 100})
-    w.queue.put({"kind": "B6", "rel_s": 0.1, "seq": 2,
-                 "est_flags": 3, "hb_mm": -100})
-    w.queue.put({"kind": "K6", "rel_s": 0.11, "seq": 2, "k3_mode": 1,
-                 "k3_limit_flags": 0x4C, "k3_h_mm": -90,
-                 "k3_vz_mm_s": -20, "k3_target_vz_up_mm_s": -20})
-    # K6 序号缺口：该点及前后应断线。
-    w.queue.put({"kind": "B6", "rel_s": 0.3, "seq": 4,
-                 "est_flags": 4, "hb_mm": 900})
-    w.queue.put({"kind": "K6", "rel_s": 0.31, "seq": 4, "k3_mode": 2,
-                 "k3_limit_flags": 0, "k3_h_mm": 880,
-                 "k3_vz_mm_s": 50, "k3_target_vz_up_mm_s": 0})
+    dt = 1.0 / 64.0
+    base = {
+        "kind": "PM", "est_flags": 3, "temp_raw": 93000,
+        "temp_tick": 0x1000, "pm_ctrl_tick": 0x1000 + 240000,
+        "pm_temp_valid": 1, "pm_drop": 0,
+    }
+    for i, (pwm, p, hb) in enumerate((
+            (0, 1000000, 0),
+            (60, 1000030, -255),
+            (190, 1000140, -1190),
+            (0, 1000005, -42))):
+        rec = dict(base)
+        rec.update({"rel_s": i * dt, "seq": i + 1,
+                    "pwm0": pwm, "pwm1": pwm, "pwm2": pwm, "pwm3": pwm,
+                    "p_01pa": p, "hb_mm": hb})
+        w.queue.put(rec)
+    # K3 关闭的 K6 和一条 B6；PM 存在时应优先使用 PM。
+    w.queue.put({"kind": "K6", "rel_s": 1.5 * dt, "seq": 1,
+                 "k3_mode": 0, "k3_h_mm": 500, "k3_vz_mm_s": 50})
+    w.queue.put({"kind": "B6", "rel_s": 2.5 * dt, "seq": 1,
+                 "est_flags": 3, "p_01pa": 999900, "hb_mm": 1000,
+                 "pwm0": 0, "pwm1": 0, "pwm2": 0, "pwm3": 0})
     plot = HeightEstPlot(w, "unused.csv", window=5.0)
     plot.build()
     plot._refresh()
-    _, hb = plot.lines[0].get_data()
-    _, h = plot.l_est_height.get_data()
-    _, vz = plot.l_vz.get_data()
-    # HB 来自 B6；h/vz 来自 K6，而不是 B6。
-    assert hb[0] == 0.85 and hb[1] == -0.1
-    assert h[0] == 0.8 and h[1] == -0.09
-    assert vz[0] == 0.1 and vz[1] == -0.02
-    assert math.isnan(hb[2]) and math.isnan(h[2]) and math.isnan(vz[2])
-    assert math.isnan(h[3]) and math.isnan(vz[3])
-    assert "K6 mode=1" in plot.status.get_text()
-    assert "limit=0x40" in plot.status.get_text()
+    assert plot.mode == "baro64"
+    assert list(plot.l_pwm4[0].get_ydata()) == [0, 60, 190, 0]
+    assert list(plot.l_est_height.get_ydata()) == [0, 60, 190, 0]
+    assert list(plot.lines[0].get_ydata()) == [0, -0.255, -1.19, -0.042]
+    assert list(plot.l_vz.get_ydata()) == [0, 3.0, 14.0, 0.5]
+    status = plot.status.get_text()
+    assert "绝对压力 100000.5 Pa" in status
+    assert "温度 93000 LSB" in status
+    assert "HB零点 就绪" in status
+    assert "PM 64.0 Hz" in status and "断点 0" in status
     plot.timer.stop()
 
 
-def test_mixed_b6_k6_csv():
-    """混合 B6/K6 输入：离中 0x40 组合标志能进 CSV，图用 K6 闭环值。"""
+def _pm_rec(rel, seq, pwm, p, hb=0):
+    return {
+        "kind": "PM", "rel_s": rel, "seq": seq,
+        "pwm0": pwm, "pwm1": pwm, "pwm2": pwm, "pwm3": pwm,
+        "p_01pa": p, "hb_mm": hb, "est_flags": 3,
+        "temp_raw": 93000, "temp_tick": 0x1000,
+        "pm_ctrl_tick": 0x1000 + 240000, "pm_temp_valid": 1,
+        "pm_drop": 0,
+    }
+
+
+class _PMWorker:
+    def __init__(self):
+        self.queue = queue.Queue()
+        self.error = ""
+        self.counts = {"PM": 0}
+        self.bad = 0
+        self.last_b6 = None
+        self.last_k6 = None
+
+    def stop(self):
+        pass
+
+    def join(self, timeout=None):
+        pass
+
+
+def test_pressure_baseline_lock():
+    """起始停桨锁存；缓存裁剪/回零不改写；新一轮重建；缺失提示。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+    w = _PMWorker()
+    seq = 0
+    for i in range(10):
+        w.queue.put(_pm_rec(i * 0.01, seq + 1, 0, 1000000))
+        seq += 1
+    w.queue.put(_pm_rec(0.11, seq + 1, 60, 1000165, -140))
+    seq += 1
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准已锁" in plot.status.get_text()
+
+    # 真实缓存裁剪：3 万条以上后旧记录被删除，基准不能变。
+    for i in range(30050):
+        w.queue.put(_pm_rec(0.12 + i * 0.001, seq + 1, 190, 1000100))
+        seq += 1
+    w.queue.put(_pm_rec(31.0, seq + 1, 60, 1000165, -140))
+    seq += 1
+    plot._refresh()
+    assert len(plot.records) < 30001
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+
+    # 再次回零不改写基准。
+    w.queue.put(_pm_rec(31.01, seq + 1, 0, 1000000))
+    seq += 1
+    plot._refresh()
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1]) < 1e-9
+
+    # 混合 B6 不能让已锁存基准随数据源切换。
+    w.queue.put({"kind": "B6", "rel_s": 31.02, "seq": 1,
+                 "p_01pa": 999900, "hb_mm": 0, "est_flags": 3,
+                 "pwm0": 0, "pwm1": 0, "pwm2": 0, "pwm3": 0})
+    plot._refresh()
+    assert plot._p0_01pa == 1000000
+
+    # 新一轮重新建立基准。
+    w2 = _PMWorker()
+    seq2 = 0
+    for i in range(5):
+        w2.queue.put(_pm_rec(i * 0.01, seq2 + 1, 0, 1000200))
+        seq2 += 1
+    w2.queue.put(_pm_rec(0.06, seq2 + 1, 60, 1000365, -140))
+    plot2 = HeightEstPlot(w2, "unused.csv", window=5.0)
+    plot2.build()
+    plot2._refresh()
+    assert plot2._p0_01pa == 1000200
+    assert abs(plot2.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    plot.timer.stop()
+    plot2.timer.stop()
+
+    # 缺少起始停桨段时提示基准缺失。
+    w3 = _PMWorker()
+    w3.queue.put(_pm_rec(0.0, 1, 60, 1000165, -140))
+    plot3 = HeightEstPlot(w3, "unused.csv", window=5.0)
+    plot3.build()
+    plot3._refresh()
+    assert plot3._baseline_state == "missing"
+    assert "基准缺失" in plot3.status.get_text()
+    plot3.timer.stop()
+
+
+def _b6_rec(rel, p, pwm, seq=1, hb=0):
+    return {
+        "kind": "B6", "rel_s": rel, "seq": seq,
+        "pwm0": pwm, "pwm1": pwm, "pwm2": pwm, "pwm3": pwm,
+        "p_01pa": p, "hb_mm": hb, "est_flags": 3,
+    }
+
+
+def test_baseline_mixed_arrival():
+    """有 PM 时只用 PM 的板端时间和同源 PWM 定基准，B6 先到不提前定值。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+
+    # 场景 1：B6 10 ms 先到，PM 0 ms 更早；基准应为 1000000。
+    w = _PMWorker()
+    w.queue.put(_b6_rec(0.010, 999900, 60))
+    w.queue.put(_pm_rec(0.000, 1, 0, 1000000))
+    w.queue.put(_pm_rec(0.015, 2, 60, 1000165, -140))
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "PM" and plot._pm_seen
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准缺失" not in plot.status.get_text()
+    assert plot._baseline_candidates == []
+
+    # 锁定后连续交错运行档 B6/PM，逐次刷新：基准和候选都不能变。
+    for i in range(4):
+        w.queue.put(_b6_rec(0.020 + i * 0.010, 999800 + i, 190, i + 1))
+        w.queue.put(_pm_rec(0.025 + i * 0.010, 3 + i, 190,
+                            1000165, -140))
+        plot._refresh()
+        assert plot._baseline_state == "locked"
+        assert plot._baseline_source == "PM" and plot._pm_seen
+        assert plot._p0_01pa == 1000000
+        assert plot._baseline_candidates == []
+        assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+        assert "基准缺失" not in plot.status.get_text()
+    plot.timer.stop()
+
+    # 场景 2：PM 0 ms、B6 10 ms、PM 5 ms、PM 15 ms；
+    # 基准应为 PM 停桨段中位数 1000050，末点 16.5 Pa。
+    w2 = _PMWorker()
+    w2.queue.put(_pm_rec(0.000, 1, 0, 1000000))
+    w2.queue.put(_b6_rec(0.010, 999900, 60))
+    w2.queue.put(_pm_rec(0.005, 2, 0, 1000100))
+    w2.queue.put(_pm_rec(0.015, 3, 60, 1000215, -140))
+    plot2 = HeightEstPlot(w2, "unused.csv", window=5.0)
+    plot2.build()
+    plot2._refresh()
+    assert plot2._baseline_state == "locked"
+    assert plot2._baseline_source == "PM" and plot2._pm_seen
+    assert plot2._p0_01pa == 1000050
+    assert abs(plot2.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准缺失" not in plot2.status.get_text()
+    assert plot2._baseline_candidates == []
+
+    for i in range(4):
+        w2.queue.put(_b6_rec(0.020 + i * 0.010, 999800 + i, 190, i + 1))
+        w2.queue.put(_pm_rec(0.025 + i * 0.010, 4 + i, 190,
+                             1000215, -140))
+        plot2._refresh()
+        assert plot2._baseline_state == "locked"
+        assert plot2._baseline_source == "PM" and plot2._pm_seen
+        assert plot2._p0_01pa == 1000050
+        assert plot2._baseline_candidates == []
+        assert abs(plot2.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+        assert "基准缺失" not in plot2.status.get_text()
+    plot2.timer.stop()
+
+
+def test_baseline_no_candidate_growth():
+    """PM 锁定后追加 2048 条 PM，候选列表不增长。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+    w = _PMWorker()
+    w.queue.put(_pm_rec(0.000, 1, 0, 1000000))
+    w.queue.put(_pm_rec(0.015, 2, 60, 1000165, -140))
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_candidates == []
+    seq = 2
+    for i in range(2048):
+        w.queue.put(_pm_rec(0.020 + i * 0.005, seq + 1, 190, 1000100))
+        seq += 1
+    w.queue.put(_pm_rec(10.30, seq + 1, 60, 1000165, -140))
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "PM" and plot._pm_seen
+    assert plot._p0_01pa == 1000000
+    assert plot._baseline_candidates == []
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准缺失" not in plot.status.get_text()
+    plot.timer.stop()
+
+
+def test_b6_baseline():
+    """纯 B6 会话保留兼容：起始停桨段和首次升档确定基准。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+    w = _PMWorker()
+    seq = 0
+    for i in range(10):
+        w.queue.put(_b6_rec(i * 0.06, 1000000, 0, seq + 1))
+        seq += 1
+    w.queue.put(_b6_rec(0.60, 1000165, 60, seq + 1, -140))
+    seq += 1
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "B6"
+    assert plot._p0_01pa == 1000000
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    assert "基准缺失" not in plot.status.get_text()
+    plot.timer.stop()
+
+
+def _b6_locked_plot():
+    """逐帧刷新建立 B6 锁定基准：0/0.300 s 停桨，0.510 s 升档。"""
+    w = _PMWorker()
+    plot = HeightEstPlot(w, "unused.csv", window=5.0)
+    plot.build()
+    w.queue.put(_b6_rec(0.000, 1000000, 0, 1))
+    plot._refresh()
+    w.queue.put(_b6_rec(0.300, 1000000, 0, 2))
+    plot._refresh()
+    w.queue.put(_b6_rec(0.510, 1000165, 60, 3, -140))
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "B6"
+    assert plot._p0_01pa == 1000000
+    return w, plot
+
+
+def test_b6_to_pm_switch():
+    """B6 锁定后首条 PM 切换基准：清空旧 p0，按 PM 重新判定。"""
+    os.environ["BARO_COMP_HEADLESS"] = "1"
+
+    # 首条 PM 是停桨样本：清空 B6 基准，按 PM 暂定 1000200，显示 0.0 Pa。
+    w, plot = _b6_locked_plot()
+    w.queue.put(_pm_rec(0.600, 1, 0, 1000200))
+    plot._refresh()
+    assert plot._pm_seen
+    assert plot._baseline_state == "collecting"
+    assert plot._p0_01pa is None
+    assert abs(plot.l_vz.get_ydata()[-1]) < 1e-9
+    assert "基准缺失" not in plot.status.get_text()
+    w.queue.put(_pm_rec(0.615, 2, 60, 1000365, -140))
+    plot._refresh()
+    assert plot._baseline_state == "locked"
+    assert plot._baseline_source == "PM"
+    assert plot._p0_01pa == 1000200
+    assert abs(plot.l_vz.get_ydata()[-1] - 16.5) < 1e-9
+    plot.timer.stop()
+
+    # 首条 PM 已是运行档：应提示基准缺失，相对压力曲线为空。
+    w2, plot2 = _b6_locked_plot()
+    w2.queue.put(_pm_rec(0.600, 1, 60, 1000200, -140))
+    plot2._refresh()
+    assert plot2._pm_seen
+    assert plot2._baseline_state == "missing"
+    assert plot2._p0_01pa is None
+    assert len(plot2.l_vz.get_ydata()) == 0
+    assert "基准缺失" in plot2.status.get_text()
+    plot2.timer.stop()
+
+
+def test_pm_mixed_csv():
+    """混合 PM/B6/K6、tick 回绕和 PM 序号断点写入同一张 CSV。"""
     tmp = Path(tempfile.gettempdir()) / (
-        f"mixed_ui_{os.getpid()}_{time.time_ns()}")
+        f"pm_mixed_{os.getpid()}_{time.time_ns()}")
     tmp.mkdir()
-    path = tmp / "mixed.csv"
+    path = tmp / "pm_mixed.csv"
     chunks = [
-        _b6_line(0xFFFFFFFF, 1, 850).encode(),
-        _k6_line(0xFFFFFFFF, 1, 1, 0x40, 800, 100, 100).encode(),
-        _b6_line(0xFFFFFFFE, 2, -100).encode(),
-        _k6_line(0xFFFFFFFE, 2, 1, 0x4C, -90, -20, -20).encode(),
+        _pm_line(0xFFFFFFFF, 1, 1000000, 0x18, [0, 0, 0, 0],
+                 0, 0, 0, 4, 0, 0x13).encode(),
+        _b6_line(0x00000008, 1, 0).encode(),
+        _k6_line(0x0000000C, 1, 0, 0, 800, 100).encode(),
+        _pm_line(0x00000010, 2, 1000030, 0x20, [60, 60, 60, 60],
+                 -255, 0, 0, 4, 0, 0x33, 93000, 0x00000008).encode(),
+        _pm_line(0x00000020, 4, 1000140, 0x30, [190, 190, 190, 190],
+                 -1190, 0, 0, 4, 0, 0x33, 93000, 0x00000018).encode(),
     ]
 
     class Source:
@@ -220,42 +520,24 @@ def test_mixed_b6_k6_csv():
     worker.start()
     worker.join(timeout=3.0)
     assert not worker.is_alive()
-    assert worker.counts["B6"] == 2 and worker.counts["K6"] == 2
+    assert worker.counts["PM"] == 3
+    assert worker.counts["B6"] == 1 and worker.counts["K6"] == 1
+    assert worker.seq_gaps >= 1
     with open(path, newline="", encoding="utf-8-sig") as fp:
         rows = list(csv.DictReader(fp))
-    k6 = [r for r in rows if r["kind"] == "K6"]
-    assert [r["k3_limit_flags"] for r in k6] == ["64", "76"]
-    assert [r["k3_h_mm"] for r in k6] == ["800", "-90"]
-    assert [r["k3_vz_mm_s"] for r in k6] == ["100", "-20"]
-
-    class W:
-        def __init__(self):
-            self.queue = worker.queue
-            self.error = ""
-            self.counts = worker.counts
-            self.bad = 0
-            recs = [r for r in rows if r["kind"] == "B6"]
-            self.last_b6 = {"est_flags": 3}
-            self.last_k6 = None
-            self.last_k6 = {"k3_mode": 1, "k3_limit_flags": 0x4C,
-                            "k3_target_vz_up_mm_s": -20}
-
-        def stop(self):
-            pass
-
-        def join(self, timeout=None):
-            pass
-
-    plot = HeightEstPlot(W(), "unused.csv", window=5.0)
-    plot.build()
-    plot._refresh()
-    _, hb = plot.lines[0].get_data()
-    _, h = plot.l_est_height.get_data()
-    _, vz = plot.l_vz.get_data()
-    assert hb[0] == 0.85 and hb[1] == -0.1
-    assert h[0] == 0.8 and h[1] == -0.09
-    assert vz[0] == 0.1 and vz[1] == -0.02
-    plot.timer.stop()
+    pm = [r for r in rows if r["kind"] == "PM"]
+    assert len(pm) == 3
+    assert pm[0]["temp_raw"] == "" and pm[0]["temp_tick"] == ""
+    assert pm[1]["temp_raw"] == "93000" and pm[1]["temp_tick"] == "8"
+    assert pm[1]["p_01pa"] == "1000030"
+    assert pm[1]["pwm0"] == "60" and pm[1]["pm_ctrl_tick"] == "32"
+    assert 0 < float(pm[1]["rel_s"]) < 1e-5
+    assert int(pm[2]["tick"]) > int(pm[1]["tick"])
+    assert float(pm[2]["rel_s"]) >= float(pm[1]["rel_s"])
+    k6 = [r for r in rows if r["kind"] == "K6"][0]
+    assert k6["k3_mode"] == "0"
+    b6 = [r for r in rows if r["kind"] == "B6"][0]
+    assert b6["hb_mm"] == "0"
     path.unlink()
     tmp.rmdir()
 
@@ -459,14 +741,20 @@ def main():
         "999900,FFFFFFFF,15,3")["est_flags"] == 3
     test_worker_csv()
     test_close_save()
-    test_direction_and_break()
-    test_mixed_b6_k6_csv()
+    test_pm_parse()
+    test_pm_measurement_plot()
+    test_pm_mixed_csv()
+    test_pressure_baseline_lock()
+    test_baseline_mixed_arrival()
+    test_baseline_no_candidate_growth()
+    test_b6_to_pm_switch()
+    test_b6_baseline()
     test_k6_csv()
     test_k6_cascade_csv()
     test_k6_hover_csv()
     test_legacy_layout()
-    print("PASS telemetry ui: B6 HB + K6 closed-loop h/vz, 0x40 flags, "
-          "mixed CSV, gaps, K6 fields, old BH/BI/BC1 parse")
+    print("PASS telemetry ui: PM PWM/HB/relative pressure, K3 off, "
+          "tick wrap, mixed CSV, temperature, old/new PM parse")
     return 0
 
 

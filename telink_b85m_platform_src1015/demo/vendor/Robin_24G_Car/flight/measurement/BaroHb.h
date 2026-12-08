@@ -20,7 +20,8 @@
 #define BARO_HB_FLAG_RECOVER   0x08u
 
 void BaroHb_Init(void);
-void BaroHb_OnSample(u32 now, const BaroMeasureSample *sample);
+void BaroHb_OnSample(u32 now, const BaroMeasureSample *sample,
+					 const u16 pwm[4]);
 /* 每个控制拍调用一次；用于在无新样本时标记过期。 */
 void BaroHb_Service(u32 now);
 
