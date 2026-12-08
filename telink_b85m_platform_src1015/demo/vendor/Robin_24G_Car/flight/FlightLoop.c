@@ -14,6 +14,7 @@ extern unsigned int clock_time(void);
 #include "RcInput.h"
 #include "AttitudeControl.h"
 #include "RateControl.h"
+#include "RateTorque.h"
 #include "FlightSafety.h"
 #include "MotorMixer.h"
 #include "my_t3488.h"
@@ -56,6 +57,7 @@ typedef struct __attribute__((aligned(4))) {
 	RcInput rc __attribute__((aligned(4)));
 	AttitudeControl attc __attribute__((aligned(4)));
 	RateControl ratec __attribute__((aligned(4)));
+	RateTorque rate_torque __attribute__((aligned(4)));
 	FlightSafety safety __attribute__((aligned(4)));
 
 	AttitudeEstimate attitude __attribute__((aligned(4)));
@@ -77,6 +79,7 @@ static FlightLoopState s_fl;
 typedef char flight_align_rc[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, rc)) ? -1 : 1];
 typedef char flight_align_attc[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, attc)) ? -1 : 1];
 typedef char flight_align_ratec[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, ratec)) ? -1 : 1];
+typedef char flight_align_rate_torque[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, rate_torque)) ? -1 : 1];
 typedef char flight_align_attitude[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, attitude)) ? -1 : 1];
 typedef char flight_align_imu[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, imu)) ? -1 : 1];
 typedef char flight_align_rate[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, rate)) ? -1 : 1];
@@ -96,6 +99,7 @@ static void flight_state_reset(void)
 	RcInput_Init(&s_fl.rc);
 	AttitudeControl_Init(&s_fl.attc);
 	RateControl_Init(&s_fl.ratec);
+	RateTorque_Init(&s_fl.rate_torque);
 	FlightSafety_Init(&s_fl.safety);
 
 	AttitudeEstimate_Init(&s_fl.attitude);
@@ -240,10 +244,12 @@ void FlightLoop_PreSampleSafety(void)
 	if (!s_fl.rc.link) {
 		AttitudeControl_Inhibit(&s_fl.attc);
 		RateControl_ClearOutputs(&s_fl.ratec);
+		RateTorque_ClearOutputs(&s_fl.rate_torque);
 		FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_LINK);
 	} else if (!s_fl.rc.cmd_ok) {
 		AttitudeControl_Inhibit(&s_fl.attc);
 		RateControl_ClearOutputs(&s_fl.ratec);
+		RateTorque_ClearOutputs(&s_fl.rate_torque);
 		FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_CMD);
 	}
 }
@@ -302,6 +308,7 @@ void FlightLoop_Process(void)
 		if (read_fail) {
 			AttitudeControl_ClearOutputs(&s_fl.attc);
 			RateControl_ClearOutputs(&s_fl.ratec);
+			RateTorque_ClearOutputs(&s_fl.rate_torque);
 			FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_ATT);
 		} else {
 			for (i = 0; i < 3; i++) {
@@ -349,10 +356,14 @@ void FlightLoop_Process(void)
 	if (att_updated && s_fl.rc.link && s_fl.rc.cmd_ok) {
 		AttitudeControl_Update(&s_fl.attc, AttitudeEstimate_GetState(&s_fl.attitude));
 		RateControl_Update(&s_fl.ratec, s_fl.attc.tgt_rate, s_fl.rate);
+		// 同一拍、同一组角速度样本：先在物理域算 α，再由主轴惯量算 τ。
+		// 现有 PWM 仍由上面的 RateControl.corr 经 MotorMixer 输出。
+		RateTorque_Update(&s_fl.rate_torque, s_fl.attc.tgt_rate, s_fl.rate);
 		ctrl_ok = 1;
 	} else {
 		AttitudeControl_ClearOutputs(&s_fl.attc);
 		RateControl_ClearOutputs(&s_fl.ratec);
+		RateTorque_ClearOutputs(&s_fl.rate_torque);
 	}
 
 	FlightSafety_UpdateFaults(&s_fl.safety, s_fl.rc.link, s_fl.rc.cmd_ok,
@@ -405,6 +416,31 @@ void FlightLoop_GetDiagStatus(u8 *armed, u16 pwm[4], u16 *max_gap_ms,
 	}
 }
 
+// 供地面工具/主机回归读取当前拍的目标角加速度和目标力矩。
+// 不改变控制行为，也不改变原有姿态遥测帧或 PWM 输出。
+void FlightLoop_GetRateTorqueDiag(s32 alpha_cmd[3], s32 tau_cmd[3],
+								  u8 *inertia_valid, u8 *tau_calibrated)
+{
+	int i;
+
+	if (alpha_cmd) {
+		for (i = 0; i < 3; i++) {
+			alpha_cmd[i] = s_fl.rate_torque.alpha_cmd[i];
+		}
+	}
+	if (tau_cmd) {
+		for (i = 0; i < 3; i++) {
+			tau_cmd[i] = s_fl.rate_torque.tau_cmd[i];
+		}
+	}
+	if (inertia_valid) {
+		*inertia_valid = s_fl.rate_torque.inertia_valid;
+	}
+	if (tau_calibrated) {
+		*tau_calibrated = s_fl.rate_torque.tau_calibrated;
+	}
+}
+
 #ifdef FLIGHT_STARTUP_TEST
 // 仅主机启动路径回归：读取真实 FlightLoop 内部状态。
 unsigned char FlightLoop_StartupTestReady(void)
@@ -441,6 +477,7 @@ void FlightLoop_OrderTestReset(void)
 	RcInput_Init(&s_fl.rc);
 	AttitudeControl_Init(&s_fl.attc);
 	RateControl_Init(&s_fl.ratec);
+	RateTorque_Init(&s_fl.rate_torque);
 	FlightSafety_Init(&s_fl.safety);
 	FlightSafety_InitPwm(&s_fl.safety);
 	s_fl.attitude.att.ready = 1;

@@ -116,13 +116,13 @@
 #define FLIGHT_CMD_TIMEOUT_MS           200
 #define FLIGHT_LINK_TIMEOUT_MS          500
 
-/* 杆量上限、最大倾角（0.01°）、最大偏航角速度（Q10 rad/s）。 */
+/* 杆量上限、最大倾角（0.01°）、最大 yaw 角速度（Q10 rad/s）。 */
 #define FLIGHT_STICK_MAX                307
 #define FLIGHT_MAX_TILT_DEG100          3000
 #define FLIGHT_YAW_RATE_MAX_Q10         3072
 
 /* 姿态外环 P 为 1500/256≈5.86。角速度上限为 4096/1024=4 rad/s。
- * 横滚与俯仰内环 P 为 0.25，偏航内环 P 为 2.0。 */
+ * roll 与 pitch 内环 P 为 0.25，yaw 内环 P 为 2.0。 */
 #define FLIGHT_ATT_KP_Q8                1500
 #define FLIGHT_RATE_LIMIT_Q10           4096
 #define FLIGHT_KP_Q8                    64
@@ -133,6 +133,35 @@
 #define FLIGHT_KD_Q8                    0
 #define FLIGHT_RATE_INT_MAX             1000000
 #define FLIGHT_CORR_LIMIT_Q10           4096
+
+/* ------------------------------------------------------------------------- */
+/* 角加速度环与目标力矩接口（第一版纯 P，尚未进入混控）                      */
+/* ------------------------------------------------------------------------- */
+/* 角速度误差 eω = ω目标 − ω实测，单位 rad/s（沿用 Q10）。
+ * 目标角加速度 α = Kp·eω，Kp 单位 1/s；第一版只保留 P，I/D 暂不启用。
+ * α 用 Q16 rad/s²，即 1 LSB = 1/65536 rad/s²。
+ * 下面三个 Kp 是独立的新增益，不替换上面原 RateControl 的
+ * FLIGHT_KP_Q8 / FLIGHT_YAW_KP_Q8；原 PWM 纠偏路径仍使用旧增益。
+ * 第一版数值为接口占位，尚未按实机角加速度响应标定。 */
+#ifndef FLIGHT_ALPHA_KP_ROLL_Q16
+#define FLIGHT_ALPHA_KP_ROLL_Q16        (4 * 65536)   /* 4 1/s */
+#endif
+#ifndef FLIGHT_ALPHA_KP_PITCH_Q16
+#define FLIGHT_ALPHA_KP_PITCH_Q16       (4 * 65536)   /* 4 1/s */
+#endif
+#ifndef FLIGHT_ALPHA_KP_YAW_Q16
+#define FLIGHT_ALPHA_KP_YAW_Q16         (2 * 65536)   /* 2 1/s */
+#endif
+
+/* 角加速度域限幅，单位 rad/s²；Q16。第一版取 ±32 rad/s²，
+ * 与原角速度限幅 ±4 rad/s 相互独立。 */
+#ifndef FLIGHT_ALPHA_LIMIT_Q16
+#define FLIGHT_ALPHA_LIMIT_Q16          (32 * 65536)  /* ±32 rad/s² */
+#endif
+
+/* 三轴惯量、质量和力臂统一放在 flight/model.h，本文件不再重复定义。
+ * 第一版按主轴解耦：τ = diag(Ixx, Iyy, Izz) · α，只实现 τ = J·α。
+ * 惯量为模型估算值，未标定；第一版只提供 τ 接口，不把 τ 分配成电机 PWM。 */
 
 /* ------------------------------------------------------------------------- */
 /* 垂向估计与控制（唯一飞控链路）                                            */

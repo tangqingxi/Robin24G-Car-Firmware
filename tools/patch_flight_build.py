@@ -16,7 +16,8 @@ MODULES = [
     # 飞控入口
     "FlightLoop", "FlightSafety",
     # 控制
-    "AttitudeControl", "RateControl", "MotorMixer", "VerticalControl",
+    "AttitudeControl", "RateControl", "RateTorque", "MotorMixer",
+    "VerticalControl",
     # 估计
     "AttitudeEstimate", "UserEuler", "BaroVerticalEstimate", "BaroHb",
     # 测量
@@ -28,6 +29,7 @@ FLIGHT_PATHS = {
     "PressSen_Lpc2623_Ready": "board",
     "FlightLoop": "flight", "FlightSafety": "flight",
     "AttitudeControl": "flight/control", "RateControl": "flight/control",
+    "RateTorque": "flight/control",
     "MotorMixer": "flight/control", "VerticalControl": "flight/control",
     "AttitudeEstimate": "flight/estimation", "UserEuler": "flight/estimation",
     "BaroVerticalEstimate": "flight/estimation", "BaroHb": "flight/measurement",
