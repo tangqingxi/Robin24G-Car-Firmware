@@ -1,15 +1,13 @@
 /*
- * 目标力矩 → 四路推力 → 四路 PWM 分配器回归。
+ * 目标力矩 → 四路推力 → 四路 PWM 直接分配回归。
  *
  * 覆盖：
- *   1. 零力矩时四路等于基础 PWM；
- *   2. roll/pitch/yaw 三轴正负方向；
- *   3. 未饱和时退让权重 w 不影响输出；
- *   4. 饱和时 w=0/0.5/0.8/1 的固定退让路径；
- *   5. 第一段中间可行、第一段无解转第二段；
- *   6. 真实边界用例 235 PWM / 特定力矩；
- *   7. 高低油门、电机上下界、取整前总推力守恒；
- *   7. 整数开方取整与 PWM 量化误差。
+ *   1. 零力矩四路等于基础 PWM；
+ *   2. 三轴正负方向和未碰限时的直接解算结果；
+ *   3. 负推力请求先夹到物理下限再开方；
+ *   4. 单路、多路碰限时各自独立截断；
+ *   5. 低高油门、基础 PWM 上下限和 PWM 量化；
+ *   6. 旧边界用例仍不越界。
  * 所有注释使用中文。
  */
 #include <stdio.h>
@@ -25,16 +23,39 @@ static int fail(const char *what)
 	return 1;
 }
 
+static s32 round_div(s32 num, s32 den)
+{
+	if (den <= 0) {
+		return 0;
+	}
+	if (num >= 0) {
+		return (num + den / 2) / den;
+	}
+	return -(((-num) + den / 2) / den);
+}
+
 static s32 base_thrust_q16(int base_pwm)
 {
 	return (s32)(((long long)MODEL_K_PWM_Q30 * base_pwm * base_pwm
 				  + 8192LL) >> 14);
 }
 
-static int thrust_to_pwm(s32 f_q16)
+static s32 clamp_thrust(s32 f)
 {
-	long long num = (long long)f_q16 * 16384 + MODEL_K_PWM_Q30 / 2;
-	long long q = num / MODEL_K_PWM_Q30;
+	if (f < MOTOR_THRUST_MIN_Q16) {
+		return MOTOR_THRUST_MIN_Q16;
+	}
+	if (f > MOTOR_THRUST_MAX_Q16) {
+		return MOTOR_THRUST_MAX_Q16;
+	}
+	return f;
+}
+
+// 参考 PWM：与分配器相同的 Q16 推力夹紧、PWM² 商和最近整数开方。
+static int ref_pwm(s32 f_q16)
+{
+	long long q = ((long long)clamp_thrust(f_q16) * 16384
+				   + MODEL_K_PWM_Q30 / 2) / MODEL_K_PWM_Q30;
 	long long best = 0;
 	long long best_d = 0x7FFFFFFF;
 	long long i;
@@ -46,7 +67,85 @@ static int thrust_to_pwm(s32 f_q16)
 			best = i;
 		}
 	}
+	if (best < MOTOR_PWM_MIN_RUN) {
+		best = MOTOR_PWM_MIN_RUN;
+	} else if (best > MOTOR_PWM_MAX) {
+		best = MOTOR_PWM_MAX;
+	}
 	return (int)best;
+}
+
+static void expected_thrusts(int base_pwm, const s32 tau_q20[3], s32 f[4])
+{
+	s32 b = base_thrust_q16(base_pwm);
+	s32 r = round_div(tau_q20[0] * 2048, MODEL_ARM_ROLL_Q16);
+	s32 p = round_div(tau_q20[1] * 2048, MODEL_ARM_PITCH_Q16);
+	s32 y = round_div(tau_q20[2] * 1024, MODEL_KAPPA_Q16);
+
+	f[0] = b + p - y;
+	f[1] = b - p - y;
+	f[2] = b + r + y;
+	f[3] = b - r + y;
+}
+
+static int expected_limited(const s32 f[4])
+{
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		if (f[i] < MOTOR_THRUST_MIN_Q16
+			|| f[i] > MOTOR_THRUST_MAX_Q16) {
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int check_solution(int base_pwm, const s32 tau_q20[3],
+						  const char *what)
+{
+	MotorMixerOutput o;
+	s32 f[4];
+	s32 sum = 0;
+	int want_limited;
+	int got_limited;
+	int i;
+
+	memset(&o, 0, sizeof(o));
+	expected_thrusts(base_pwm, tau_q20, f);
+	want_limited = expected_limited(f);
+	MotorMixer_Allocate(base_pwm, tau_q20, &o);
+
+	got_limited = o.limited ? 1 : 0;
+	if (got_limited != want_limited) {
+		printf("FAIL %s limited=%d want=%d\n", what,
+			   got_limited, want_limited);
+		return 1;
+	}
+	for (i = 0; i < 4; i++) {
+		int pwm = i == 0 ? o.front : i == 1 ? o.rear
+				  : i == 2 ? o.left : o.right;
+		if (o.thrust_q16[i] != f[i]) {
+			printf("FAIL %s thrust[%d]=%d want=%d\n", what, i,
+				   o.thrust_q16[i], f[i]);
+			return 1;
+		}
+		if (pwm != ref_pwm(f[i])) {
+			printf("FAIL %s pwm[%d]=%d want=%d f=%d\n", what, i,
+				   pwm, ref_pwm(f[i]), f[i]);
+			return 1;
+		}
+		if (pwm < MOTOR_PWM_MIN_RUN || pwm > MOTOR_PWM_MAX) {
+			printf("FAIL %s pwm[%d]=%d 越界\n", what, i, pwm);
+			return 1;
+		}
+		sum += f[i];
+	}
+	if (sum != 4 * base_thrust_q16(base_pwm)) {
+		printf("FAIL %s 请求总推力不等于 4b\n", what);
+		return 1;
+	}
+	return 0;
 }
 
 static int check_equal_pwm(const MotorMixerOutput *o, int base, const char *what)
@@ -60,249 +159,195 @@ static int check_equal_pwm(const MotorMixerOutput *o, int base, const char *what
 	return 0;
 }
 
-static int check_conservation(const MotorMixerOutput *o, int base,
-							  const char *what)
+static int check_direction(int base_pwm, const s32 tau_q20[3],
+						   const char *what)
 {
-	s32 want = 4 * base_thrust_q16(base);
-	s32 got = o->thrust_q16[0] + o->thrust_q16[1]
-			+ o->thrust_q16[2] + o->thrust_q16[3];
+	MotorMixerOutput o;
 
-	if (got - want > 8 || want - got > 8) {
-		printf("FAIL %s thrust sum=%d want=%d\n", what, got, want);
+	memset(&o, 0, sizeof(o));
+	MotorMixer_Allocate(base_pwm, tau_q20, &o);
+	if (tau_q20[0] > 0 && !(o.left > o.right)) {
+		printf("FAIL %s roll 正方向 left=%u right=%u\n", what,
+			   o.left, o.right);
 		return 1;
 	}
-	return 0;
-}
-
-static int check_bounds(const MotorMixerOutput *o, const char *what)
-{
-	int i;
-
-	for (i = 0; i < 4; i++) {
-		// 允许 2 个 Q16 LSB 的末端量化误差。
-		if (o->thrust_q16[i] < MOTOR_THRUST_MIN_Q16 - 2
-			|| o->thrust_q16[i] > MOTOR_THRUST_MAX_Q16 + 2) {
-			printf("FAIL %s thrust[%d]=%d\n", what, i, o->thrust_q16[i]);
-			return 1;
-		}
-	}
-	if (o->front < MOTOR_PWM_MIN_RUN || o->front > MOTOR_PWM_MAX
-		|| o->rear < MOTOR_PWM_MIN_RUN || o->rear > MOTOR_PWM_MAX
-		|| o->left < MOTOR_PWM_MIN_RUN || o->left > MOTOR_PWM_MAX
-		|| o->right < MOTOR_PWM_MIN_RUN || o->right > MOTOR_PWM_MAX) {
-		printf("FAIL %s pwm out of range %u/%u/%u/%u\n", what,
-			   o->front, o->rear, o->left, o->right);
+	if (tau_q20[0] < 0 && !(o.left < o.right)) {
+		printf("FAIL %s roll 负方向 left=%u right=%u\n", what,
+			   o.left, o.right);
 		return 1;
 	}
-	return 0;
-}
-
-static s32 g_max_quant;
-
-static int check_quantization(const MotorMixerOutput *o, const char *what)
-{
-	int i;
-
-	for (i = 0; i < 4; i++) {
-		int pwm = i == 0 ? o->front : i == 1 ? o->rear
-				  : i == 2 ? o->left : o->right;
-		s32 recon = base_thrust_q16(pwm);
-		s32 d = recon - o->thrust_q16[i];
-
-		if (d < 0) d = -d;
-		if (d > g_max_quant) g_max_quant = d;
-		if (pwm != thrust_to_pwm(o->thrust_q16[i])) {
-			printf("FAIL %s pwm[%d]=%d ref=%d\n", what, i, pwm,
-				   thrust_to_pwm(o->thrust_q16[i]));
-			return 1;
-		}
+	if (tau_q20[1] > 0 && !(o.front > o.rear)) {
+		printf("FAIL %s pitch 正方向 front=%u rear=%u\n", what,
+			   o.front, o.rear);
+		return 1;
+	}
+	if (tau_q20[1] < 0 && !(o.front < o.rear)) {
+		printf("FAIL %s pitch 负方向 front=%u rear=%u\n", what,
+			   o.front, o.rear);
+		return 1;
+	}
+	if (tau_q20[2] > 0
+		&& !(o.left > o.front && o.right > o.rear)) {
+		printf("FAIL %s yaw 正方向\n", what);
+		return 1;
+	}
+	if (tau_q20[2] < 0
+		&& !(o.left < o.front && o.right < o.rear)) {
+		printf("FAIL %s yaw 负方向\n", what);
+		return 1;
 	}
 	return 0;
 }
 
 int main(void)
 {
-	MotorMixerOutput o;
+	static const int bases[] = { 60, 190, 235, 340 };
 	s32 tau[3];
-	int bases[5] = {45, 60, 190, 340, 400};
-	unsigned short yaw0, yaw1, yaw2, yaw_half;
-	unsigned short rp0, rp1, rp2, rp_half;
 	int i;
 
-	/* 1. 零力矩：四路等于基础 PWM，总推力守恒。 */
-	for (i = 0; i < 5; i++) {
-		int base = bases[i];
+	// 零力矩：四路等于基础 PWM。
+	for (i = 0; i < (int)(sizeof(bases) / sizeof(bases[0])); i++) {
+		MotorMixerOutput o;
 
-		tau[0] = 0; tau[1] = 0; tau[2] = 0;
-		MotorMixer_Allocate(base, tau, 26214, &o);
-		if (check_equal_pwm(&o, base, "zero torque")) return 1;
-		if (check_conservation(&o, base, "zero torque")) return 1;
-		if (check_bounds(&o, "zero torque")) return 1;
-		if (check_quantization(&o, "zero torque")) return 1;
-		if (o.limited || o.segment != 0) {
-			return fail("zero torque should be full allocation");
-		}
+		memset(&o, 0, sizeof(o));
+		memset(tau, 0, sizeof(tau));
+		MotorMixer_Allocate(bases[i], tau, &o);
+		if (o.limited) return fail("零力矩不应碰限");
+		if (check_equal_pwm(&o, bases[i], "零力矩")) return 1;
 	}
 
-	/* 1b. 边界回归：基础 235，τ=[-1305,26894,-61834]，默认 w。
-	 * 旧 ceil 在 q 为偶数且仍有余额时少退一档，开方前会出现
-	 * 34936 Q16 > 上限 34932。修复后四路都必须严格落在边界内。 */
-	tau[0] = -1305; tau[1] = 26894; tau[2] = -61834;
-	MotorMixer_Allocate(235, tau, 26214, &o);
-	if (!o.limited) return fail("boundary 235 expected saturation");
-	for (i = 0; i < 4; i++) {
-		if (o.thrust_q16[i] < MOTOR_THRUST_MIN_Q16
-			|| o.thrust_q16[i] > MOTOR_THRUST_MAX_Q16) {
-			printf("FAIL boundary 235 thrust[%d]=%d min=%d max=%d",
-				   i, o.thrust_q16[i], MOTOR_THRUST_MIN_Q16,
-				   MOTOR_THRUST_MAX_Q16);
-			putchar(10);
+	// 三轴正负方向。
+	for (i = 0; i < 3; i++) {
+		memset(tau, 0, sizeof(tau));
+		tau[i] = 500;
+		if (check_direction(190, tau, "正轴")) return 1;
+		tau[i] = -500;
+		if (check_direction(190, tau, "负轴")) return 1;
+	}
+
+	// 低、中、高油门，小力矩未碰限时逐路等于直接解算。
+	for (i = 0; i < (int)(sizeof(bases) / sizeof(bases[0])); i++) {
+		tau[0] = 500;
+		tau[1] = -300;
+		tau[2] = 200;
+		if (check_solution(bases[i], tau, "直接解算")) return 1;
+	}
+
+	// 负推力请求：低油门 + 大 pitch/yaw，前/后请求为负，先夹下限再开方。
+	tau[0] = 0;
+	tau[1] = 20000;
+	tau[2] = 20000;
+	{
+		MotorMixerOutput o;
+
+		memset(&o, 0, sizeof(o));
+		MotorMixer_Allocate(MOTOR_PWM_MIN_RUN, tau, &o);
+		if (!o.limited) return fail("负推力应碰限");
+		if (o.thrust_q16[0] >= 0) return fail("前路请求应为负");
+		if (o.thrust_q16[1] >= 0) return fail("后路请求应为负");
+		if (o.front != MOTOR_PWM_MIN_RUN
+			|| o.rear != MOTOR_PWM_MIN_RUN) {
+			printf("FAIL 负推力下限 pwm=%u/%u\n", o.front, o.rear);
 			return 1;
 		}
 	}
-	if (o.thrust_q16[0] < MOTOR_THRUST_MAX_Q16 - 2) {
-		return fail("boundary upper not hit");
-	}
-	if (check_conservation(&o, 235, "boundary 235")) return 1;
-	printf("PASS boundary 235: s_rp=%u s_yaw=%u thrust=%d/%d/%d/%d",
-		   o.s_rp_q15, o.s_yaw_q15,
-		   o.thrust_q16[0], o.thrust_q16[1],
-		   o.thrust_q16[2], o.thrust_q16[3]);
-	putchar(10);
 
-	/* 2. 三轴正负方向。 */
-	tau[0] = 2000; tau[1] = 0; tau[2] = 0;
-	MotorMixer_Allocate(190, tau, 26214, &o);
-	if (!(o.left > o.right && o.front == o.rear)) {
-		return fail("roll sign");
-	}
-	tau[0] = -2000;
-	MotorMixer_Allocate(190, tau, 26214, &o);
-	if (!(o.left < o.right && o.front == o.rear)) {
-		return fail("roll sign neg");
-	}
-	tau[0] = 0; tau[1] = 2000; tau[2] = 0;
-	MotorMixer_Allocate(190, tau, 26214, &o);
-	if (!(o.front > o.rear && o.left == o.right)) {
-		return fail("pitch sign");
-	}
-	tau[1] = -2000;
-	MotorMixer_Allocate(190, tau, 26214, &o);
-	if (!(o.front < o.rear && o.left == o.right)) {
-		return fail("pitch sign neg");
-	}
-	tau[1] = 0; tau[2] = 1000;
-	MotorMixer_Allocate(190, tau, 26214, &o);
-	if (!((int)o.left + o.right > (int)o.front + o.rear
-		  && o.front == o.rear && o.left == o.right)) {
-		return fail("yaw sign");
-	}
-	tau[2] = -1000;
-	MotorMixer_Allocate(190, tau, 26214, &o);
-	if (!((int)o.left + o.right < (int)o.front + o.rear)) {
-		return fail("yaw sign neg");
-	}
-
-	/* 3. 未饱和时 w 不影响输出。 */
-	tau[0] = 1000; tau[1] = -1000; tau[2] = 500;
-	MotorMixer_Allocate(190, tau, 0, &o);
-	if (o.limited) return fail("small torque saturated");
+	// 单路高限：高油门 + 大 roll，仅左路碰上限。
+	tau[0] = 20000;
+	tau[1] = 0;
+	tau[2] = 0;
 	{
-		MotorMixerOutput ref = o;
-		int ws[4] = {0, 16384, 26214, 32768};
+		MotorMixerOutput o;
 
-		for (i = 0; i < 4; i++) {
-			MotorMixer_Allocate(190, tau, ws[i], &o);
-			if (o.front != ref.front || o.rear != ref.rear
-				|| o.left != ref.left || o.right != ref.right) {
-				return fail("w changed unsaturated output");
+		memset(&o, 0, sizeof(o));
+		MotorMixer_Allocate(340, tau, &o);
+		if (!o.limited) return fail("单路高限应碰限");
+		if (o.left != MOTOR_PWM_MAX) {
+			printf("FAIL 单路高限 left=%u\n", o.left);
+			return 1;
+		}
+		if (o.front != ref_pwm(o.thrust_q16[0])
+			|| o.rear != ref_pwm(o.thrust_q16[1])
+			|| o.right != ref_pwm(o.thrust_q16[3])) {
+			return fail("单路高限不应影响其它路");
+		}
+	}
+
+	// 多路同时碰限：高油门 + 大 pitch/yaw，四路各自独立截断。
+	tau[0] = 0;
+	tau[1] = 20000;
+	tau[2] = 20000;
+	{
+		MotorMixerOutput o;
+		int channels = 0;
+
+		memset(&o, 0, sizeof(o));
+		MotorMixer_Allocate(340, tau, &o);
+		if (!o.limited) return fail("多路碰限应置位");
+		if (o.front == MOTOR_PWM_MIN_RUN) channels++;
+		if (o.rear == MOTOR_PWM_MIN_RUN) channels++;
+		if (o.left == MOTOR_PWM_MAX) channels++;
+		if (o.right == MOTOR_PWM_MAX) channels++;
+		if (channels < 3) {
+			printf("FAIL 多路截断不足 channels=%d\n", channels);
+			return 1;
+		}
+	}
+
+	// 基础 PWM 上下限和旧边界用例。
+	tau[0] = 0;
+	tau[1] = 0;
+	tau[2] = 0;
+	{
+		MotorMixerOutput o;
+
+		memset(&o, 0, sizeof(o));
+		MotorMixer_Allocate(0, tau, &o);
+		if (check_equal_pwm(&o, MOTOR_PWM_MIN_RUN, "低基础 PWM")) return 1;
+		memset(&o, 0, sizeof(o));
+		MotorMixer_Allocate(500, tau, &o);
+		if (check_equal_pwm(&o, MOTOR_PWM_MAX, "高基础 PWM")) return 1;
+	}
+	tau[0] = -1305;
+	tau[1] = 26894;
+	tau[2] = -61834;
+	if (check_solution(235, tau, "旧边界 235")) return 1;
+
+	// 未碰限时 PWM 量化误差不超过 57 Q16（约 0.00087 N）。
+	{
+		s32 max_err = 0;
+
+		tau[0] = 500;
+		tau[1] = -300;
+		tau[2] = 200;
+		for (i = 0; i < (int)(sizeof(bases) / sizeof(bases[0])); i++) {
+			MotorMixerOutput o;
+			int k;
+
+			memset(&o, 0, sizeof(o));
+			MotorMixer_Allocate(bases[i], tau, &o);
+			for (k = 0; k < 4; k++) {
+				int pwm = k == 0 ? o.front : k == 1 ? o.rear
+						  : k == 2 ? o.left : o.right;
+				s32 err;
+
+				// 碰限通道的 PWM 停在物理边界，不参与量化误差统计。
+				if (o.thrust_q16[k] < MOTOR_THRUST_MIN_Q16
+					|| o.thrust_q16[k] > MOTOR_THRUST_MAX_Q16) {
+					continue;
+				}
+				err = base_thrust_q16(pwm) - o.thrust_q16[k];
+				if (err < 0) err = -err;
+				if (err > max_err) max_err = err;
 			}
 		}
-	}
-
-	/* 4. 饱和时 w=0/0.5/0.8/1 的固定退让路径。
-	 * pitch 与 yaw 同时接近边界，第一段中间可行。 */
-	tau[0] = 0; tau[1] = 5000; tau[2] = 5000;
-	MotorMixer_Allocate(190, tau, 0, &o);
-	if (!o.limited) return fail("expected saturation");
-	rp0 = o.s_rp_q15; yaw0 = o.s_yaw_q15;
-	if (check_bounds(&o, "w=0 bounds")) return 1;
-	if (check_conservation(&o, 190, "w=0 conservation")) return 1;
-
-	MotorMixer_Allocate(190, tau, 16384, &o);
-	if (!o.limited) return fail("expected saturation at w=0.5");
-	rp_half = o.s_rp_q15; yaw_half = o.s_yaw_q15;
-
-	MotorMixer_Allocate(190, tau, 26214, &o);
-	rp1 = o.s_rp_q15; yaw1 = o.s_yaw_q15;
-	if (check_bounds(&o, "w=0.8 bounds")) return 1;
-	if (check_conservation(&o, 190, "w=0.8 conservation")) return 1;
-
-	MotorMixer_Allocate(190, tau, 32768, &o);
-	if (!o.limited) return fail("expected saturation at w=1");
-	rp2 = o.s_rp_q15; yaw2 = o.s_yaw_q15;
-	if (check_bounds(&o, "w=1 bounds")) return 1;
-	if (check_conservation(&o, 190, "w=1 conservation")) return 1;
-
-	if (!(rp2 >= rp1 && rp1 >= rp_half && rp_half >= rp0
-		  && yaw0 >= yaw_half && yaw_half >= yaw1 && yaw1 >= yaw2)) {
-		printf("FAIL priority order rp=%u/%u/%u/%u yaw=%u/%u/%u/%u",
-			   rp0, rp_half, rp1, rp2, yaw0, yaw_half, yaw1, yaw2);
-		putchar(10);
-		return 1;
-	}
-	if (rp0 == rp2 && yaw0 == yaw2) {
-		return fail("priority weight had no effect");
-	}
-	printf("PASS saturation priority: rp=%u/%u/%u/%u yaw=%u/%u/%u/%u",
-		   rp0, rp_half, rp1, rp2, yaw0, yaw_half, yaw1, yaw2);
-	putchar(10);
-
-	/* w=0：第一段（先减 roll/pitch）无解，转到第二段（保持 s_rp=0 再减 yaw）。 */
-	if (!(rp0 == 0 && yaw0 > 0 && yaw0 < 32768)) {
-		return fail("w=0 second segment path");
-	}
-	/* w=0.8：第一段中间可行，yaw 和 roll/pitch 都大于零。 */
-	if (!(rp1 > 24576 && yaw1 > 0)) {
-		return fail("w=0.8 first segment middle");
-	}
-	MotorMixer_Allocate(190, tau, 26214, &o);
-	if (o.segment != 1) return fail("w=0.8 segment field");
-	/* w=1：第一段先减 yaw，roll/pitch 保持满量。 */
-	if (!(rp2 == 32768 && yaw2 > 0)) {
-		return fail("w=1 first segment");
-	}
-
-	/* 5. 第一段无解转第二段：大 pitch、w=0.8。 */
-	tau[0] = 0; tau[1] = 20000; tau[2] = 0;
-	MotorMixer_Allocate(190, tau, 26214, &o);
-	if (!o.limited) return fail("expected second-segment saturation");
-	if (!(o.s_yaw_q15 == 0 && o.s_rp_q15 < 24576 && o.segment == 2)) {
-		printf("FAIL second segment rp=%u yaw=%u", o.s_rp_q15, o.s_yaw_q15);
-		putchar(10);
-		return 1;
-	}
-	if (o.thrust_q16[1] > MOTOR_THRUST_MIN_Q16 + 2) {
-		return fail("second segment lower not hit");
-	}
-	if (check_bounds(&o, "second segment bounds")) return 1;
-	if (check_conservation(&o, 190, "second segment conservation")) return 1;
-
-	/* 6. 高低油门、边界和守恒。 */
-	{
-		int hi_lo[2] = {60, 340};
-
-		for (i = 0; i < 2; i++) {
-			tau[0] = 3000; tau[1] = -2000; tau[2] = 1500;
-			MotorMixer_Allocate(hi_lo[i], tau, 26214, &o);
-			if (check_bounds(&o, "hi/lo throttle")) return 1;
-			if (check_conservation(&o, hi_lo[i], "hi/lo")) return 1;
-			if (check_quantization(&o, "hi/lo")) return 1;
+		if (max_err > 57) {
+			printf("FAIL PWM 量化误差 %d Q16\n", max_err);
+			return 1;
 		}
 	}
 
-	/* 7. 量化误差报告（Q16 与 N）。 */
-	printf("PASS allocator: max PWM quantization error %d Q16 (%.6f N)\n",
-		   g_max_quant, (double)g_max_quant / 65536.0);
+	printf("PASS direct allocator: unclamped direct solve, negative thrust, "
+		   "single/multi clamps, low/high throttle\n");
 	return 0;
 }

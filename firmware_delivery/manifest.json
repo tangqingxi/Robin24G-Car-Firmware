@@ -1,19 +1,19 @@
 {
   "schema": 3,
   "generated_at": "2026-12-08",
-  "source_commit_latest": "main 台架诊断拆分为偏航零偏 / 饱和性能两个独立构建",
+  "source_commit_latest": "main 正式控制改为三轴直接推力分配并取消目标角速度硬限幅",
   "current": {
     "flight_baseline": {
       "role": "当前唯一机载飞控基线：目标力矩驱动四路 PWM + 固定权重饱和退让 + 标准垂向链路 + 10 Hz 姿态遥测",
       "file": "versions/flight_baseline/Robin_24G_Car_Flash.bin",
-      "bytes": 36612,
-      "sha256": "1FA0AF9BE32710C86AD5D12CCDEB062120D4487E0023BA3C9221CD8F3C0427A4",
+      "bytes": 35108,
+      "sha256": "21EAB0A3D84B9B523CA386CAD8757A785DD35122DA081BA4D81A71E499A5EB5E",
       "elf": "versions/flight_baseline/Robin_24G_Car_Flash.elf",
-      "elf_bytes": 166411,
-      "elf_sha256": "367243FAE6A55C0A0CC3539E8E17C7C4080008484A4194A86D22397C31475096",
+      "elf_bytes": 164694,
+      "elf_sha256": "62312D0B7B782D5730B41FB32805E90422A8875D0B152F32282D5D1A0D2F7448",
       "map": "versions/flight_baseline/Robin_24G_Car_Flash.map",
-      "map_bytes": 151119,
-      "map_sha256": "4EC4BE1AC1CC72F1B5E93A4B076D69138D194A06E2852E662D15FD0C0943016A",
+      "map_bytes": 150772,
+      "map_sha256": "FDDBF3150C3A0AFA68C9D36F7F118BF1ECD5CE469AF57B6E60A81670460315A3",
       "doc": "versions/flight_baseline/FLIGHT_BASELINE.md",
       "flash_address": "0x4000",
       "build_flag": "-DC_FLIGHT_CONTROL_EN=1 -DC_FLIGHT_BARO_EN=1 -DC_BARO_SAMPLE_HZ=64 -DC_BARO_OSR=8 -DC_BARO_TEMP_SAMPLE_HZ=1 -DC_BARO_TEMP_OSR=1；线性补偿、姿态遥测和力矩驱动分配为基线固定行为，无额外开关",
@@ -41,15 +41,15 @@
         "rp_priority_q15": 26214,
         "allocator_retreat": "s_rp=max(0,1-(1-w)t), s_yaw=max(0,1-wt); 两段 u 区间"
       },
-      "bin_end": "0xCF04",
-      "flash_free_bytes": 8444,
-      "text_bytes": 36120,
+      "bin_end": "0xC924",
+      "flash_free_bytes": 8924,
+      "text_bytes": 34620,
       "data_bytes": 408,
       "bss_bytes": 2178,
       "ram_end_bss": "0x841CF2",
       "ram_limit_after_600b_stack": "0x841DA8",
       "ram_free_bytes": 182,
-      "host_regression": "通过：130 点就绪门槛、升降符号、中位输出不受杆量限幅、回中重锁、气压失效交回、失联/急停清零、B6/K6 混合 CSV 和界面数据源；线性补偿 0/60/190/330 PWM=0/37/118/205 计数、四路不等=90 计数、HB 修正方向、重复样本、原始压力保留和补偿后 HB 进入估计链；姿态遥测就绪门控、UART 忙、100 ms 节奏和 tick 回绕；分配器零力矩、三轴符号、w=0/0.5/0.8/1、两段路径、推力边界、4b 守恒、235 PWM 边界用例和开方量化。",
+      "host_regression": "通过：130 点就绪门槛、升降符号、中位输出、回中重锁、气压失效交回、失联/急停清零、B6/K6 CSV 和界面数据源；线性补偿；姿态遥测；三轴直接推力分配（零力矩、方向、负推力、单/多路截断、低高油门、基础 PWM 边界、旧 235 PWM 边界、量化 ≤57 Q16）；roll/pitch 6000 Q10 >4 rad/s 不被夹紧，yaw 增益 4096 时满杆 4096 Q10 >3 rad/s 原样通过且中位 0，±30° 倾角仍夹紧。",
       "ide_build": "通过：IoT Studio Robin_24G_Car_Flash Clean+Build，0 error；6 个 warning 均来自既有驱动；重新链接 ELF 与正式 ELF 逐字节一致，map 可复现。",
       "board_test": "待用户烧录 0x4000 后地面静止、抬放、回中和试飞验证。",
       "precleanup_bin": {
@@ -57,7 +57,7 @@
         "sha256": "8D2321955221DA38114DD01D4A2960842C37BF890679D1FC088720D1648B2E29",
         "note": "清理前 IDE BIN；当时工作区垂速 P=8、I=0，与试飞说明的 P=3、I=0.10 不一致。"
       },
-      "tc32_build": "通过：无参数 python tools/build_tc32_flight.py 构建；ELF 含 RateTorque_Update 和 MotorMixer_Allocate，不含旧 RateControl/MotorMixer_Mix；BIN 36612 字节，应用区余 8444；bss 末 0x841CF6，600 字节栈后余 178；SHA256 8AD817787FDEBEFDEFBB360C5D7C7BC760DA235DA1F2F592FDAEE85D36ED3B5B；与 IDE BIN 因链接路径/对象顺序不同而字节不同。",
+      "tc32_build": "通过：无参数 python tools/build_tc32_flight.py 构建；ELF 含 RateTorque_Update 和 MotorMixer_Allocate，不含旧 RateControl/MotorMixer_Mix；BIN 35108 字节，应用区余 9948；bss 末 0x841CF6，600 字节栈后余 178；SHA256 AAF62ABA281281AFA5442B0615E2615B3A95E9772CED507D3B6B8488E91D0E8D；与 IDE BIN 因链接路径/对象顺序不同而字节不同。",
       "stack_estimate": "主机 -fstack-usage: MotorMixer_Allocate 128 B + motor_segment_interval 80 B，调用链约 208 B；600 B 栈预留余约 392 B",
       "timing": "200 Hz 周期 5 ms；主机 x86 分配器约 0.088 us/次；TC32 实际耗时待板测"
     }

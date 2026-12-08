@@ -167,8 +167,7 @@ int main(void)
 	memcpy(alpha_saved, alpha, sizeof(alpha_saved));
 	memcpy(tau_saved, tau, sizeof(tau_saved));
 
-	MotorMixer_Allocate(MotorMixer_Thrust(0), tau, FLIGHT_RP_PRIORITY_Q15,
-						&expect);
+	MotorMixer_Allocate(MotorMixer_Thrust(0), tau, &expect);
 	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
 	if (pwm[0] != expect.front || pwm[1] != expect.rear
 		|| pwm[2] != expect.left || pwm[3] != expect.right) {

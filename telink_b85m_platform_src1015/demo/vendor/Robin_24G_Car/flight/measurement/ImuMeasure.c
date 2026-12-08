@@ -3,10 +3,12 @@
 #include "UserEuler.h"
 #include "my_t3488.h"
 
-// 保留原飞控使用的轴向、零偏和加速度尺度；迁移时数值不变。
+// 沿用加速度计原有校准参数。
 static const s32 s_acc_off_lsb[3] = { -3, -8, -29 };
 static const s32 s_acc_scale_q14[3] = { 16436, 16429, 16357 };
-static const s32 s_gyro_bias_q6[3] = { -93, -232, -381 };
+// 机体系陀螺仪固定零偏，单位为 1/64 LSB。
+// Z 轴取装壳后 2026-12-08 18:01 的停桨均值，传感器原始 Z 取反后约为 -3.92 LSB。
+static const s32 s_gyro_bias_q6[3] = { -93, -232, -251 };
 
 void ImuMeasure_Init(ImuMeasure *m)
 {

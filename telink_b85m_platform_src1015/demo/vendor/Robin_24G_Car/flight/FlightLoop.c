@@ -374,10 +374,7 @@ void FlightLoop_Process(void)
 			mix.rear = bench_pwm[1];
 			mix.left = bench_pwm[2];
 			mix.right = bench_pwm[3];
-			mix.s_rp_q15 = 32768;
-			mix.s_yaw_q15 = 32768;
 			mix.limited = 0;
-			mix.segment = 0;
 			for (i = 0; i < 4; i++) {
 				mix.thrust_q16[i] = 0;
 			}
@@ -385,13 +382,11 @@ void FlightLoop_Process(void)
 		}
 #elif C_ALLOC_PERF_BENCH
 		YawBiasAllocBench_AllocStart(clock_time());
-		MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd,
-							FLIGHT_RP_PRIORITY_Q15, &mix);
+		MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd, &mix);
 		YawBiasAllocBench_AllocEnd(clock_time(), &mix);
 		FlightSafety_Apply(&s_fl.safety, &mix);
 #else
-		MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd,
-							FLIGHT_RP_PRIORITY_Q15, &mix);
+		MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd, &mix);
 		FlightSafety_Apply(&s_fl.safety, &mix);
 #endif
 	}

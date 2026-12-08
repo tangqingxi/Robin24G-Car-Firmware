@@ -31,18 +31,15 @@ typedef struct __attribute__((aligned(4))) {
 	unsigned short rear;
 	unsigned short left;
 	unsigned short right;
-	unsigned short s_rp_q15;    // roll/pitch 保留比例，Q15
-	unsigned short s_yaw_q15;   // yaw 保留比例，Q15
-	unsigned char limited;      // 1=本拍发生饱和限权
-	unsigned char segment;      // 0=全量，1=第一段，2=第二段
-	s32 thrust_q16[4];          // 取整前四路推力，Q16 N，仅诊断用
+	unsigned char limited;      // 1=至少一路被夹到电机推力边界
+	s32 thrust_q16[4];          // 直接解算出的四路请求推力，Q16 N，诊断用
 } MotorMixerOutput;
 
 int MotorMixer_Thrust(int fb);
-/* 把目标力矩分配给四路电机。
+/* 把目标力矩直接分配给四路电机。
  * base_pwm 为手动油门/K3 的基础 PWM；tau_q20 为 roll/pitch/yaw 目标力矩，
- * Q20 N·m；priority_q15 为饱和时的 roll/pitch 优先权重。 */
-void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3], int priority_q15,
+ * Q20 N·m。三轴不做优先级或退让，每路独立夹到电机运行推力边界。 */
+void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3],
 						 MotorMixerOutput *out);
 
 #endif /* MOTOR_MIXER_H */

@@ -4,12 +4,12 @@
 
 | 用途 | 版本 | BIN | 说明 |
 |---|---|---|---|
-| 机载飞控 | 目标力矩驱动四路 PWM，标准垂向链路，机载姿态遥测，桨风线性压力补偿，200 Hz 控制，5 Hz 高度、130 点最小二乘垂速 | [Robin_24G_Car_Flash.bin](versions/flight_baseline/Robin_24G_Car_Flash.bin) | [FLIGHT_BASELINE.md](versions/flight_baseline/FLIGHT_BASELINE.md) |
+| 机载飞控 | 目标力矩直接解算四路 PWM（无轴优先级/退让），标准垂向链路，机载姿态遥测，桨风线性压力补偿，200 Hz 控制，5 Hz 高度、130 点最小二乘垂速 | [Robin_24G_Car_Flash.bin](versions/flight_baseline/Robin_24G_Car_Flash.bin) | [FLIGHT_BASELINE.md](versions/flight_baseline/FLIGHT_BASELINE.md) |
 
 ```text
-BIN   36,612 字节  SHA256 1FA0AF9BE32710C86AD5D12CCDEB062120D4487E0023BA3C9221CD8F3C0427A4
-ELF  166,411 字节  SHA256 367243FAE6A55C0A0CC3539E8E17C7C4080008484A4194A86D22397C31475096
-map  151,119 字节  SHA256 4EC4BE1AC1CC72F1B5E93A4B076D69138D194A06E2852E662D15FD0C0943016A
+BIN   35,108 字节  SHA256 21EAB0A3D84B9B523CA386CAD8757A785DD35122DA081BA4D81A71E499A5EB5E
+ELF  164,694 字节  SHA256 62312D0B7B782D5730B41FB32805E90422A8875D0B152F32282D5D1A0D2F7448
+map  150,772 字节  SHA256 FDDBF3150C3A0AFA68C9D36F7F118BF1ECD5CE469AF57B6E60A81670460315A3
 烧录地址 0x4000
 ```
 
@@ -19,8 +19,9 @@ Clean + Build。
 桨风线性压力补偿和机载姿态遥测属于基线固定行为，不需要额外开关。
 补偿量为 `ΔP = 0.062 × 四路实际 PWM 均值`（Pa），在取零和 HB 换算之前
 扣除，补偿后的 HB 进入高度与垂速估计；ATT 以 10 Hz 回传姿态四元数。
-姿态控制链为：姿态外环 → 角速度 P → 目标角加速度 → 目标力矩 → 推力域
-固定权重退让分配 → 各路开方 PWM。旧 RateControl/差动混控路径已移除。
+姿态控制链为：姿态外环（roll/pitch 不限幅，yaw 摇杆增益）→ 角速度 P →
+目标角加速度 → 目标力矩 → 四路直接解算、独立夹紧 → 各路开方 PWM。
+旧 RateControl/差动混控、轴优先级和退让权重已移除。
 
 ## 调参与烧录
 
@@ -31,7 +32,7 @@ Clean + Build。
 | 周期调度和完整链路 | `.../flight/FlightLoop.c` |
 | 气压零点/HB | `.../flight/measurement/BaroHb.c` |
 | 桨风线性补偿 | `.../flight/measurement/BaroPwmLinearComp.c`；0.062 Pa/PWM，基线固定启用 |
-| 姿态控制/分配 | `.../flight/control/RateTorque.c` → `.../flight/control/MotorMixer.c`；Kp=30/18/19 s⁻¹，饱和退让权重 26214 |
+| 姿态控制/分配 | `.../flight/control/RateTorque.c` → `.../flight/control/MotorMixer.c`；Kp=30/18/19 s⁻¹，三轴直接解算、四路独立夹紧 |
 | 机型参数 | `.../flight/model.h`；质量、悬停 PWM、惯量、力臂、推力系数、反扭矩比 |
 | 姿态遥测 | `.../flight/measurement/AttitudeTelemetry.c`；10 Hz Q15 四元数 |
 | 垂向估计 | `.../flight/estimation/BaroVerticalEstimate.c` |

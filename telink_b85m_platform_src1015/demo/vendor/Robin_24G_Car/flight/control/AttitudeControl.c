@@ -21,7 +21,7 @@
 #include "AttitudeControl.h"
 #include "FlightConfig.h"
 
-// 对称限幅：用于目标角速度、角度和杆量，避免异常值进入下一级。
+// 对称限幅：只用于目标倾角；目标角速度不再硬限幅。
 static int att_clamp(int v, int lim)
 {
 	if (v > lim) {
@@ -126,9 +126,10 @@ void AttitudeControl_OnStick(AttitudeControl *ac, const int cmd[4])
 	}
 
 	if (yaw_changed) {
-		ac->tgt_yaw_rate = att_clamp(
-			(yaw_cmd * FLIGHT_YAW_RATE_MAX_Q10) / FLIGHT_STICK_MAX,
-			FLIGHT_YAW_RATE_MAX_Q10);
+		// 归一化杆量 × 摇杆增益，不在这里限幅；提高增益后 >3 rad/s
+		// 的目标会原样进入角速度环。RC 输入本身的 ±307 范围仍由 RcInput 保证。
+		ac->tgt_yaw_rate = (yaw_cmd * FLIGHT_YAW_STICK_RATE_GAIN_Q10)
+						   / FLIGHT_STICK_MAX;
 		ac->stick_yaw_last = yaw_cmd;
 	}
 	ac->valid = 1;
@@ -143,7 +144,7 @@ void AttitudeControl_OnStick(AttitudeControl *ac, const int cmd[4])
 //   az = 2(q1² + q2²) - 1
 // 目标向上方向与它的叉积 (ex,ey) 近似表示“需要绕 X/Y 转多少才能对齐”。
 // 叉积用 Q15 乘法，再乘外环 Kp（Q8）得到 Q10 角速度：
-//   目标角速度 = 误差 × Kp，最后限幅到 FLIGHT_RATE_LIMIT_Q10。
+//   目标角速度 = 误差 × Kp，不再做 ±4 rad/s 硬限幅，直接送入角速度环。
 //
 // 这里只取叉积的 X/Y 分量：横滚/俯仰外环不产生偏航修正；
 // 偏航通道完全由摇杆目标角速度决定，避免没有磁力计时偏航角漂移
@@ -164,9 +165,9 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att)
 	ey = ((ac->tgt_up[2] * ax) >> 15) - ((ac->tgt_up[0] * az) >> 15);
 
 	tgt = (ex * FLIGHT_ATT_KP_Q8) >> 13;
-	ac->tgt_rate[0] = att_clamp(tgt, FLIGHT_RATE_LIMIT_Q10);
+	ac->tgt_rate[0] = tgt;
 	tgt = (ey * FLIGHT_ATT_KP_Q8) >> 13;
-	ac->tgt_rate[1] = att_clamp(tgt, FLIGHT_RATE_LIMIT_Q10);
+	ac->tgt_rate[1] = tgt;
 	ac->tgt_rate[2] = ac->tgt_yaw_rate;
 }
 

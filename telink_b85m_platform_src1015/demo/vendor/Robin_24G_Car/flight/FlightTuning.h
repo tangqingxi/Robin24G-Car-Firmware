@@ -120,16 +120,21 @@
 #define FLIGHT_CMD_TIMEOUT_MS           200
 #define FLIGHT_LINK_TIMEOUT_MS          500
 
-/* 杆量上限 307；最大倾角 3000×0.01°=30°；
- * yaw 满杆 3072/1024=3 rad/s≈172°/s。 */
+/* 杆量上限 307；最大倾角 3000×0.01°=30°。
+ * yaw 摇杆增益 Q10：默认 3072，满杆 3072/1024=3 rad/s≈172°/s。
+ * 这是默认灵敏度；提高增益后，超过 3 rad/s 的请求原样进入角速度环。 */
 #define FLIGHT_STICK_MAX                307
 #define FLIGHT_MAX_TILT_DEG100          3000
-#define FLIGHT_YAW_RATE_MAX_Q10         3072
+#ifndef FLIGHT_YAW_STICK_RATE_GAIN_Q10
+#define FLIGHT_YAW_STICK_RATE_GAIN_Q10  3072
+#endif
+#if FLIGHT_YAW_STICK_RATE_GAIN_Q10 < 0
+#error "FLIGHT_YAW_STICK_RATE_GAIN_Q10 不能为负"
+#endif
 
-/* 姿态外环 P=1500/256≈5.86。roll/pitch 目标角速度上限
- * 4096/1024=4 rad/s≈229°/s；yaw 满量程 3 rad/s≈172°/s。 */
+/* 姿态外环 P=1500/256≈5.86。roll/pitch 目标角速度不再硬限幅，
+ * 叉积乘外环增益后直接送入角速度环。 */
 #define FLIGHT_ATT_KP_Q8                1500
-#define FLIGHT_RATE_LIMIT_Q10           4096
 
 /* ------------------------------------------------------------------------- */
 /* 角加速度环与目标力矩（唯一驱动链）                                        */
@@ -143,8 +148,8 @@
  *   roll  30 s⁻¹ → Q16 1966080，α=30 rad/s²
  *   pitch 18 s⁻¹ → Q16 1179648，α=18 rad/s²
  *   yaw   19 s⁻¹ → Q16 1245184，α=19 rad/s²
- * 最大目标角速度误差时：roll/pitch 4 rad/s → 120/72 rad/s²，
- * yaw 3 rad/s → 57 rad/s²（仅量级参考）。 */
+ * 参考角速度误差 4 rad/s → 120/72 rad/s²，3 rad/s → 57 rad/s²；
+ * 目标角速度不再硬限幅，这里仅作增益量级参考。 */
 #ifndef FLIGHT_ALPHA_KP_ROLL_Q16
 #define FLIGHT_ALPHA_KP_ROLL_Q16        (30 * 65536)  /* 30 1/s */
 #endif
@@ -155,27 +160,9 @@
 #define FLIGHT_ALPHA_KP_YAW_Q16         (19 * 65536)  /* 19 1/s */
 #endif
 
-/* 推力分配饱和时的退让权重 w，Q15。
- *   s_rp  = max(0, 1 - (1-w)×t)
- *   s_yaw = max(0, 1 - w×t)
- * 未饱和时 roll/pitch/yaw 全量输出，w 不参与计算。
- *
- * 常用调参值（只改下面的宏）：
- *   w=0.0  → 0        yaw 严格优先；
- *                    第一段 (1,1)→(0,1)，第二段 (0,1)→(0,0)
- *   w=0.5  → 16384    均衡；第一段 (1,1)→(0,0)
- *   w=0.8  → 26214    默认；第一段 (1,1)→(24576,0)，
- *                    第二段 (24576,0)→(0,0)
- *   w=1.0  → 32768    roll/pitch 严格优先；
- *                    第一段 (1,1)→(32768,0)，第二段 (32768,0)→(0,0)
- * 括号内为 (s_rp_Q15, s_yaw_Q15)。w 越小越先保留 yaw，越大越先保留
- * roll/pitch。 */
-#ifndef FLIGHT_RP_PRIORITY_Q15
-#define FLIGHT_RP_PRIORITY_Q15          26214
-#endif
-#if FLIGHT_RP_PRIORITY_Q15 < 0 || FLIGHT_RP_PRIORITY_Q15 > 32768
-#error "FLIGHT_RP_PRIORITY_Q15 必须在 0..32768"
-#endif
+/* 推力分配不再做轴优先级或退让：三轴目标力矩直接换算成四路推力，
+ * 每路独立夹到电机运行边界，再开平方转 PWM。单路碰限后，实际总推力
+ * 和力矩可能偏离请求，不做统一缩放或补偿性重分配。 */
 
 /* 三轴惯量、力臂、推力系数和反扭矩比统一在 flight/model.h。
  * τ = diag(Ixx, Iyy, Izz) · α，随后进入 MotorMixer 的推力分配。 */
@@ -234,10 +221,10 @@
 /* ------------------------------------------------------------------------- */
 /* 控制周期：200 Hz → 5 ms。
  * 姿态外环 P：1500/256≈5.86。
- * roll/pitch 目标角速度：4096/1024=4 rad/s≈229°/s。
- * yaw 满杆：3072/1024=3 rad/s≈172°/s。
+ * roll/pitch 目标角速度：不再硬限幅，外环输出直接进入角速度环。
+ * yaw 摇杆增益：默认 3072/1024=3 rad/s满杆；可调高，>3 rad/s 原样通过。
  * 角速度 P：30/18/19 s⁻¹ → Q16 1966080/1179648/1245184。
- * 饱和退让 w：0/0.5/0.8/1 → Q15 0/16384/26214/32768。
+ * 推力分配：三轴力矩直接解算，四路独立夹到 45..400 PWM，无退让权重。
  * 高度低通：5 Hz → Q16 9509。
  * 垂速窗口：130 点 × 5 ms = 650 ms。
  * 离中垂速：500/250 mm/s = 0.50/0.25 m/s。

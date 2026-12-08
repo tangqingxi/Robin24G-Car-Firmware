@@ -206,6 +206,12 @@ try {
         '-DC_FLIGHT_CONTROL_EN=1', '-DMODEL_INERTIA_ROLL_Q20=74',
         '-fpack-struct')
 
+    Invoke-Case 'attitude_rate_target' @(
+        (Join-Path $Here 'test_attitude_rate_target.c'),
+        (Join-Path $Control 'AttitudeControl.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DFLIGHT_YAW_STICK_RATE_GAIN_Q10=4096')
+
     Invoke-Case 'yaw_bias_flow' @(
         (Join-Path $Here 'test_yaw_bias_flow.c'),
         (Join-Path $Flight 'FlightLoop.c'),

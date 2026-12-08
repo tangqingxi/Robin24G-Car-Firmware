@@ -513,9 +513,10 @@ void YawBiasAllocBench_RecordMix(const MotorMixerOutput *mix)
 		return;
 	}
 	s_limited = mix->limited;
-	s_srp_q15 = mix->s_rp_q15;
-	s_syaw_q15 = mix->s_yaw_q15;
-	s_segment = mix->segment;
+	// 正式分配已取消退让权重；诊断帧保留旧字段，固定为全量。
+	s_srp_q15 = 32768;
+	s_syaw_q15 = 32768;
+	s_segment = 0;
 }
 
 void YawBiasAllocBench_AllocStart(u32 now)
