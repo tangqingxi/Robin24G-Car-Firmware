@@ -23,8 +23,11 @@
 #include "ImuMeasure.h"
 #include "my_t3488.h"
 #include "YawBiasAllocBench.h"
+#if C_ATT_KP_BENCH
+#include "AttitudeKpBench.h"
+#endif
 
-#if !(C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH)
+#if !(C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH || C_ATT_KP_BENCH)
 #error "本回归必须打开一个台架诊断构建"
 #endif
 
@@ -44,12 +47,23 @@ static unsigned int g_max_frame;
 static int g_bad_frame;
 static char g_last_ybs[256];
 static char g_last_yba[256];
+#if C_ATT_KP_BENCH
+static u8 g_last_attk[128];
+static u8 g_last_attk_len;
+#endif
 static u32 g_uart_delay_ticks;
 static u32 g_now = 1000000;
 
 u8 UartTrySend(u8 *d, u8 n)
 {
 	// 模拟诊断组帧/提交占用的 CPU 时间；忙时也要先计入，随后才丢弃。
+#if C_ATT_KP_BENCH
+	if (n >= 4 && d[0] == 'A' && d[1] == 'T'
+		&& d[2] == 'K' && n <= sizeof(g_last_attk)) {
+		memcpy(g_last_attk, d, n);
+		g_last_attk_len = n;
+	}
+#endif
 	if (n >= 3 && d[0] == 'Y' && d[1] == 'B') {
 		if (g_uart_delay_ticks) {
 			g_now += g_uart_delay_ticks;

@@ -43,6 +43,10 @@
 #ifndef C_ATT_KP_BENCH
 #define C_ATT_KP_BENCH 0
 #endif
+// 带桨台架子模式：必须同时打开 C_ATT_KP_BENCH；电机只受手动油门控制。
+#ifndef C_ATT_KP_MOTOR_ON
+#define C_ATT_KP_MOTOR_ON 0
+#endif
 
 // 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
 #define FLIGHT_PERIOD_TICKS        (CLOCK_SYS_CLOCK_HZ / FLIGHT_LOOP_HZ)
@@ -64,6 +68,10 @@
 
 #if (C_YAW_BIAS_BENCH && C_ALLOC_PERF_BENCH) 	|| (C_ATT_KP_BENCH && (C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH))
 #error "台架诊断是独立构建，不能同时打开多个诊断宏"
+#endif
+
+#if C_ATT_KP_MOTOR_ON && !C_ATT_KP_BENCH
+#error "C_ATT_KP_MOTOR_ON 需要同时打开 C_ATT_KP_BENCH"
 #endif
 
 #if (C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH || C_ATT_KP_BENCH) 	&& !C_FLIGHT_CONTROL_EN

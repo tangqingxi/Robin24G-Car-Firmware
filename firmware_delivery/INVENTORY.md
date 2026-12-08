@@ -80,6 +80,21 @@
 | 采集 | `python tools\uart_sensor_monitor.py --att-kp --port COM14`；默认窗口 + CSV |
 | 验证 | Kp 0.5/1.0/2.0 定点、0.5 组与基线一致、120 ms 断采端点清除/四元数保留/恢复首拍、32 位 dt、两帧间长间隔计数、初始化/IMU 无效/UART 忙/跳拍和 v1/v2 解析通过；板测待测 |
 
+### 姿态估计 Kp 对比（带桨 motor_on）
+
+| 项目 | 值 |
+|---|---|
+| 文件 | `versions/att_kp_bench_motor_on/Robin_24G_Car_att_kp_bench_motor_on.bin` |
+| 同次构建 | `versions/att_kp_bench_motor_on/Robin_24G_Car_att_kp_bench_motor_on.elf`、`.map` |
+| 说明 | [ATT_KP_BENCH_MOTOR_ON.md](versions/att_kp_bench_motor_on/ATT_KP_BENCH_MOTOR_ON.md) |
+| 构建开关 | `-DC_ATT_KP_BENCH=1 -DC_ATT_KP_MOTOR_ON=1 -DC_FLIGHT_CONTROL_EN=1`；正式基线默认 0 |
+| 字节数 | BIN 36,820 / ELF 167,821 / map 222,592 |
+| SHA256 | BIN `F707173820E6D0FF5592E9AEFD19E438C5FF7EA10B2128E6D5896586C9C5C43A`；ELF `3EC130F7FE0134754795725C2D6FEF58723B3E3154A7C8251181163E7C39C455`；map `4AA3C6B76411C20E327218795B3E026A874835296331B48A84A5D0F75BBCEE97` |
+| 烧录地址 | `0x4000` |
+| 构建 | TC32 独立构建；text 36,332；data 408；bss 2,350；应用区余 8,236；bss 末 `0x841D9E`；600 字节栈预留后空档 10；UART 缓冲 104（ATTK v3 帧 104） |
+| 采集 | `python tools\uart_sensor_monitor.py --att-kp --port COM14`；默认窗口 + CSV |
+| 验证 | 低杆解锁、高油门拒绝、油门四路等 PWM、姿态/K3 不影响输出、上锁/急停/失联清零、ATTK v3 PWM/解锁字段、Kp 1.0/2.0 正负误差和 `__muldi3` 路径检查通过；板测待测 |
+
 ## 辅助固件
 
 | 用途 | 文件 | 适用设备 | 烧录地址 | 字节 | SHA256 |

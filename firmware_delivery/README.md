@@ -46,18 +46,20 @@ Clean + Build。
 截止频率按 Hz 填写。`FlightTuning.h` 变化后，IDE 构建会先重跑
 `gen_vertical_alpha.py`，再重编飞控对象；普通 Build 即可更新固件。
 
-## 台架诊断固件（三个独立 BIN）
+## 台架诊断固件（四个独立 BIN）
 
 | 用途 | 镜像 | 说明 |
 |---|---|---|
 | 偏航零偏测量 | [Robin_24G_Car_yaw_bias_bench.bin](versions/yaw_bias_bench/Robin_24G_Car_yaw_bias_bench.bin) | [YAW_BIAS_BENCH.md](versions/yaw_bias_bench/YAW_BIAS_BENCH.md) |
 | 饱和性能测量 | [Robin_24G_Car_allocator_perf_bench.bin](versions/allocator_perf_bench/Robin_24G_Car_allocator_perf_bench.bin) | [ALLOCATOR_PERF_BENCH.md](versions/allocator_perf_bench/ALLOCATOR_PERF_BENCH.md) |
-| 姿态估计 Kp 对比 | [Robin_24G_Car_att_kp_bench.bin](versions/att_kp_bench/Robin_24G_Car_att_kp_bench.bin) | [ATT_KP_BENCH.md](versions/att_kp_bench/ATT_KP_BENCH.md) |
+| 姿态估计 Kp 对比（停桨） | [Robin_24G_Car_att_kp_bench.bin](versions/att_kp_bench/Robin_24G_Car_att_kp_bench.bin) | [ATT_KP_BENCH.md](versions/att_kp_bench/ATT_KP_BENCH.md) |
+| 姿态估计 Kp 对比（带桨） | [Robin_24G_Car_att_kp_bench_motor_on.bin](versions/att_kp_bench_motor_on/Robin_24G_Car_att_kp_bench_motor_on.bin) | [ATT_KP_BENCH_MOTOR_ON.md](versions/att_kp_bench_motor_on/ATT_KP_BENCH_MOTOR_ON.md) |
 
 ```text
 偏航零偏 BIN 36,612 字节 SHA256 AA2A474CCD9B5E503724B96491FE03EDAF400BDC96C4430D86E71A0470E474FA
 饱和性能 BIN 39,044 字节 SHA256 0592B67DFC2C8CE422C95ECD8E378F988903B4AC75201F2B0366FA349FDBDF57
-姿态 Kp BIN 36,772 字节 SHA256 A28431872CDE91C24D639E0A72AEE9ACDAE6E85548770B4DC99F586C07AB1DD0
+姿态 Kp 停桨 BIN 36,772 字节 SHA256 A28431872CDE91C24D639E0A72AEE9ACDAE6E85548770B4DC99F586C07AB1DD0
+姿态 Kp 带桨 BIN 36,820 字节 SHA256 F707173820E6D0FF5592E9AEFD19E438C5FF7EA10B2128E6D5896586C9C5C43A
 烧录地址 0x4000
 ```
 

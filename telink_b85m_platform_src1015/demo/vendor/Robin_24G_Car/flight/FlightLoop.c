@@ -400,6 +400,23 @@ void FlightLoop_Process(void)
 			FlightSafety_Apply(&s_fl.safety, &mix);
 		}
 #elif C_ATT_KP_BENCH
+#if C_ATT_KP_MOTOR_ON
+		{
+			// 带桨台架：只用原始手动油门映射四路等 PWM；
+			// 姿态杆、姿态估计和 K3 都不参与电机输出。
+			int bench_pwm = MotorMixer_Thrust(s_fl.rc.cmd[0]);
+
+			mix.front = (u16)bench_pwm;
+			mix.rear = (u16)bench_pwm;
+			mix.left = (u16)bench_pwm;
+			mix.right = (u16)bench_pwm;
+			mix.limited = 0;
+			for (i = 0; i < 4; i++) {
+				mix.thrust_q16[i] = 0;
+			}
+			FlightSafety_Apply(&s_fl.safety, &mix);
+		}
+#else
 		// 姿态 Kp 对比构建：电机保持停转，四路零输出仍过安全门锁存。
 		mix.front = 0;
 		mix.rear = 0;
@@ -410,6 +427,7 @@ void FlightLoop_Process(void)
 			mix.thrust_q16[i] = 0;
 		}
 		FlightSafety_Apply(&s_fl.safety, &mix);
+#endif
 #elif C_ALLOC_PERF_BENCH
 		YawBiasAllocBench_AllocStart(clock_time());
 		MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd, &mix);
@@ -445,6 +463,15 @@ void FlightLoop_Process(void)
 	}
 #endif
 #if C_ATT_KP_BENCH
+#if C_ATT_KP_MOTOR_ON
+	{
+		u16 actual_pwm[4];
+
+		// 安全门之后的四路实际输出；未解锁时 FlightSafety 已写 0。
+		FlightSafety_GetPwm(&s_fl.safety, actual_pwm);
+		AttitudeKpBench_SetPwm(actual_pwm, s_fl.safety.armed);
+	}
+#endif
 	AttitudeKpBench_Service(clock_time(), &s_fl.attitude, s_fl.missed_ticks);
 	AttitudeKpBench_TickEnd(clock_time());
 #endif

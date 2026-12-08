@@ -75,6 +75,8 @@ typedef struct{
 #define UART_DATA_LEN    164
 #elif defined(C_YAW_BIAS_BENCH) && C_YAW_BIAS_BENCH
 #define UART_DATA_LEN    152
+#elif defined(C_ATT_KP_MOTOR_ON) && C_ATT_KP_MOTOR_ON
+#define UART_DATA_LEN    104
 #elif defined(C_ATT_KP_BENCH) && C_ATT_KP_BENCH
 #define UART_DATA_LEN    96
 #elif defined(C_FLIGHT_CONTROL_EN) && C_FLIGHT_CONTROL_EN 	&& defined(C_FLIGHT_BARO_EN) && C_FLIGHT_BARO_EN

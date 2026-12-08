@@ -24,6 +24,9 @@ ATTK_LEN_V1 = 91
 ATTK_LEN_V2 = 95
 ATTK_HDR_V1 = "<4sIHB3h3h12i3i4H"
 ATTK_HDR_V2 = "<4sIIB3h3h12i3i5H"
+ATTK_MAGIC_V3 = b"ATK\x03"
+ATTK_LEN_V3 = 104
+ATTK_HDR_V3 = "<4sIIB3h3h12i3i5H4HB"
 KP_GROUPS = (
     ("0.5", 16384, "#1f77b4"),
     ("1.0", 32768, "#2ca02c"),
@@ -44,7 +47,7 @@ CSV_FIELDS = [
     "roll_1_deg", "pitch_1_deg",
     "roll_2_deg", "pitch_2_deg",
     "skip", "uart_drop", "tick_max_us", "seq", "long_gaps",
-    "frame_version",
+    "frame_version", "armed", "pwm0", "pwm1", "pwm2", "pwm3",
 ]
 
 
@@ -65,7 +68,7 @@ def quat_q15_to_deg(q):
 
 
 def parse_attk(frame):
-    """解析 ATTK v1（91 字节）或 v2（95 字节）帧；不匹配返回 None。"""
+    """解析 ATTK v1（91）/v2（95）/v3（104）帧；不匹配返回 None。"""
     if len(frame) < 4:
         return None
     if frame[:4] == ATTK_MAGIC_V1:
@@ -75,6 +78,8 @@ def parse_attk(frame):
          q00, q01, q02, q03, q10, q11, q12, q13, q20, q21, q22, q23,
          kp0, kp1, kp2, skip, uart_drop, tick_max_us, seq) =             struct.unpack(ATTK_HDR_V1, frame)
         long_gaps = 0
+        pwm = (0, 0, 0, 0)
+        armed = 0
         version = 1
     elif frame[:4] == ATTK_MAGIC_V2:
         if len(frame) != ATTK_LEN_V2:
@@ -83,7 +88,19 @@ def parse_attk(frame):
          q00, q01, q02, q03, q10, q11, q12, q13, q20, q21, q22, q23,
          kp0, kp1, kp2, skip, uart_drop, tick_max_us, seq,
          long_gaps) = struct.unpack(ATTK_HDR_V2, frame)
+        pwm = (0, 0, 0, 0)
+        armed = 0
         version = 2
+    elif frame[:4] == ATTK_MAGIC_V3:
+        if len(frame) != ATTK_LEN_V3:
+            return None
+        (magic, tick, dt_us, valid, ax, ay, az, gx, gy, gz,
+         q00, q01, q02, q03, q10, q11, q12, q13, q20, q21, q22, q23,
+         kp0, kp1, kp2, skip, uart_drop, tick_max_us, seq,
+         long_gaps, p0, p1, p2, p3, armed) = struct.unpack(
+             ATTK_HDR_V3, frame)
+        pwm = (p0, p1, p2, p3)
+        version = 3
     else:
         return None
     qs = [(q00, q01, q02, q03), (q10, q11, q12, q13),
@@ -106,6 +123,8 @@ def parse_attk(frame):
         "skip": skip, "uart_drop": uart_drop,
         "tick_max_us": tick_max_us, "seq": seq,
         "long_gaps": long_gaps, "frame_version": version,
+        "armed": armed, "pwm0": pwm[0], "pwm1": pwm[1],
+        "pwm2": pwm[2], "pwm3": pwm[3],
     }
     for i, (q, (roll, pitch)) in enumerate(zip(qs, angles)):
         rec[f"q{i}_w"], rec[f"q{i}_x"], rec[f"q{i}_y"], rec[f"q{i}_z"] = q
@@ -157,8 +176,10 @@ class AttKpWorker:
                 while True:
                     i1 = buf.find(ATTK_MAGIC_V1)
                     i2 = buf.find(ATTK_MAGIC_V2)
+                    i3 = buf.find(ATTK_MAGIC_V3)
                     hits = [(i, ATTK_LEN_V1) for i in (i1,) if i >= 0]
                     hits += [(i, ATTK_LEN_V2) for i in (i2,) if i >= 0]
+                    hits += [(i, ATTK_LEN_V3) for i in (i3,) if i >= 0]
                     if not hits:
                         buf = buf[-3:]
                         break
@@ -260,12 +281,16 @@ class AttKpSampleSource:
             tick = int(t * 24000000.0) & 0xFFFFFFFF
             long_gaps = 1 if t >= 7.5 else 0
             dt_us = 120000 if (7.5 <= t < 7.55) else 5000
+            armed = 1 if t >= 1.0 else 0
+            pwm_val = 0 if t < 1.0 else (60 if t < 4.0 else
+                                         (176 if t < 6.0 else 0))
             packed = struct.pack(
-                ATTK_HDR_V2, ATTK_MAGIC_V2, tick, dt_us, 0x0F,
+                ATTK_HDR_V3, ATTK_MAGIC_V3, tick, dt_us, 0x0F,
                 ax, ay, az, 0, gyro, 0,
                 *qs[0], *qs[1], *qs[2],
                 16384, 32768, 65536,
-                1 if t > 5.0 else 0, 0, 1200, self.seq, long_gaps)
+                1 if t > 5.0 else 0, 0, 1200, self.seq, long_gaps,
+                pwm_val, pwm_val, pwm_val, pwm_val, armed)
             out += packed
             self.seq += 1
             self.n += 1

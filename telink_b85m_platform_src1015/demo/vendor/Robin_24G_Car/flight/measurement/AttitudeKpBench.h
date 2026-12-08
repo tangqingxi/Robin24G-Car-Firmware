@@ -8,9 +8,12 @@
 #include "AttitudeEstimate.h"
 #include "ImuMeasure.h"
 
-/* ATTK v2 二进制帧：头 4 字节 + 91 字节负载，共 95 字节。
- * dt_us 为 uint32，另含累计长间隔次数。 */
+/* ATTK v2：95 字节；带桨 v3 追加四路实际 PWM 和解锁状态，共 104 字节。 */
+#if C_ATT_KP_MOTOR_ON
+#define ATT_KP_BENCH_FRAME_LEN   104u
+#else
 #define ATT_KP_BENCH_FRAME_LEN   95u
+#endif
 #define ATT_KP_BENCH_HZ          20u
 
 void AttitudeKpBench_Init(u32 now);
@@ -35,6 +38,11 @@ u16 AttitudeKpBench_GetSkip(void);
 u16 AttitudeKpBench_GetTickMaxUs(void);
 u16 AttitudeKpBench_GetLongGaps(void);
 u8 AttitudeKpBench_GetHavePrev(void);
+
+#if C_ATT_KP_MOTOR_ON
+/* 带桨台架：记录安全门之后四路实际 PWM 和解锁状态，随下一帧回传。 */
+void AttitudeKpBench_SetPwm(const u16 pwm[4], u8 armed);
+#endif
 
 #endif /* C_ATT_KP_BENCH */
 

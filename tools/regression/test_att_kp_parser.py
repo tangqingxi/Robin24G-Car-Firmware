@@ -8,8 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from att_kp_monitor import (ATTK_HDR_V1, ATTK_HDR_V2, ATTK_LEN_V2,
-                            ATTK_MAGIC_V1, ATTK_MAGIC_V2, CSV_FIELDS,
+from att_kp_monitor import (ATTK_HDR_V1, ATTK_HDR_V2, ATTK_HDR_V3,
+                            ATTK_LEN_V2, ATTK_LEN_V3, ATTK_MAGIC_V1,
+                            ATTK_MAGIC_V2, ATTK_MAGIC_V3, CSV_FIELDS,
                             parse_attk)
 
 
@@ -24,6 +25,15 @@ def make_frame(tick=0x12345678, dt_us=5000, valid=0x0F,
         acc[0], acc[1], acc[2], gyro[0], gyro[1], gyro[2],
         *qs[0], *qs[1], *qs[2], *kp, skip, drop, tmax, seq,
         long_gaps)
+
+
+def make_v3_frame(pwm=(60, 60, 60, 60), armed=1):
+    return struct.pack(
+        ATTK_HDR_V3, ATTK_MAGIC_V3, 0x12345678, 5000, 0x0F,
+        0, 1000, 0, 0, 0, 0,
+        32768, 0, 0, 0, 32768, 0, 0, 0, 32768, 0, 0, 0,
+        16384, 32768, 65536, 0, 0, 1200, 9, 0,
+        pwm[0], pwm[1], pwm[2], pwm[3], armed)
 
 
 def make_v1_frame():
@@ -58,6 +68,14 @@ def test_parse():
     assert rec is not None
     assert rec["dt_us"] == 120000 and rec["long_gaps"] == 1
 
+    # 带桨 v3：四路实际 PWM 和解锁状态。
+    rec = parse_attk(make_v3_frame())
+    assert rec is not None
+    assert rec["frame_version"] == 3 and rec["armed"] == 1
+    assert (rec["pwm0"], rec["pwm1"], rec["pwm2"], rec["pwm3"]) == (
+        60, 60, 60, 60)
+    assert len(make_v3_frame()) == ATTK_LEN_V3
+
     # 旧版 v1 帧仍可解析，dt 为 16 位、长间隔字段补 0。
     rec = parse_attk(make_v1_frame())
     assert rec is not None
@@ -85,14 +103,14 @@ def test_reject():
     for key in ("acc_x_mg", "gyro_x_q10", "q0_w", "q1_w", "q2_w",
                 "roll_0_deg", "pitch_2_deg", "kp0_q15", "kp2_q15",
                 "valid_mask", "skip", "tick_max_us", "long_gaps",
-                "frame_version"):
+                "frame_version", "armed", "pwm0", "pwm3"):
         assert key in CSV_FIELDS
 
 
 def main():
     test_parse()
     test_reject()
-    print("PASS attitude Kp parser: v1/v2, 120ms dt, long_gaps, reject bad")
+    print("PASS attitude Kp parser: v1/v2/v3, 120ms dt, long_gaps, pwm, reject bad")
     return 0
 
 

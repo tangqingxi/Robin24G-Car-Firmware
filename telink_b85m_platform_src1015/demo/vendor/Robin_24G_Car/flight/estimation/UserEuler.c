@@ -113,16 +113,31 @@ static att_i32 euler_round_shift(att_i32 v, att_u8 shift)
 }
 
 #if C_ATT_KP_BENCH
-// 64 位有符号舍入右移：Kp=2.0（Q15 65536）乘满可信度和叉积误差时
-// 乘积会超过 32 位，必须在 64 位上做舍入移位。结果本身仍在 Q10 范围内。
-static att_i32 euler_round_shift64(long long v, att_u8 shift)
+/*
+ * 32 位有界纠偏乘法：kp 为有效 Q15 增益（≤65536），ex 为 Q15 叉积误差。
+ * 两者的绝对值乘积最大 65536×32768=2^31，放在 uint32 内不会溢出；
+ * 不使用 64 位乘法，避免 TC32 调用 SDK 的 __muldi3。
+ *
+ * 1.0 组 kp=32768，乘积等于 |ex|<<15；2.0 组 kp=65536，等于 |ex|<<16，
+ * 因此 2.0 的纠偏量是 1.0 的两倍，不会在 TC32 上退化成同一结果。
+ * 舍入在无符号幅值上做，再恢复符号，正负误差对称。
+ */
+static att_i32 euler_corr_q10(att_i32 kp_q15, att_i32 ex)
 {
-	long long half = 1LL << (shift - 1);
+	att_u32 mag;
 
-	if (v >= 0) {
-		return (att_i32)((v + half) >> shift);
+	if (kp_q15 <= 0 || ex == 0) {
+		return 0;
 	}
-	return (att_i32)-(((-v) + half) >> shift);
+	if (kp_q15 > 65536) {
+		kp_q15 = 65536;
+	}
+	if (ex > 0) {
+		mag = (att_u32)kp_q15 * (att_u32)ex;
+		return (att_i32)((mag + (1u << 19)) >> 20);
+	}
+	mag = (att_u32)kp_q15 * (att_u32)(-ex);
+	return -(att_i32)((mag + (1u << 19)) >> 20);
 }
 #endif /* C_ATT_KP_BENCH */
 
@@ -605,8 +620,10 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 		ex = (att_i32)((((att_i32)ay * vz - (att_i32)az * vy)) >> 15);
 		ey = (att_i32)((((att_i32)az * vx - (att_i32)ax * vz)) >> 15);
 		ez = (att_i32)((((att_i32)ax * vy - (att_i32)ay * vx)) >> 15);
-		// 满可信度时 65536×32768 恰好超过 32 位，用 64 位中间量。
-		kp = (att_i32)(((long long)kp_q15 * trust) >> 15);
+		// 满可信度时 65536×32768=2^31，uint32 内可容纳；
+		// 加半个 LSB 后取 Q15，结果最大 65536，仍用 32 位保存。
+		kp = (att_i32)((((att_u32)kp_q15 * (att_u32)trust
+						 + (1u << 14)) >> 15));
 	}
 
 	// 梯形积分：相邻两拍角速度取平均。
@@ -646,9 +663,10 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 	// 叠加比例纠正（Q15·Q15 → Q30 → Q10）。
 	// kp 已经是“Kp×trust”的 Q15 值；ex/ey/ez 是 Q15 叉积误差。
 	// 右移 20 位把 Q30 压回 Q10，再与陀螺角速度相加。
-	wx += euler_round_shift64((long long)kp * ex, 20);
-	wy += euler_round_shift64((long long)kp * ey, 20);
-	wz += euler_round_shift64((long long)kp * ez, 20);
+	// 有界 32 位无符号乘法 + 对称舍入；不再生成 64 位乘法。
+	wx += euler_corr_q10(kp, ex);
+	wy += euler_corr_q10(kp, ey);
+	wz += euler_corr_q10(kp, ez);
 
 	// q̇ = 0.5 × q ⊗ ω（Q24），用更新前的 q。
 	// 展开式：

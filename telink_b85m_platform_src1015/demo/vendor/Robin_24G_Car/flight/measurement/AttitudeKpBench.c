@@ -8,8 +8,9 @@
  *   - 三组滤波 200 Hz 更新，20 Hz 非阻塞回传一条 ATTK 二进制帧；
  *   - 电机输出由 FlightLoop 在该构建下强制为 0。
  *
- * ATTK v2 帧（小端）：
- *   [0..3]   'A','T','K',0x02
+ * ATTK v2/v3 帧（小端）：
+ *   v2 头 'A','T','K',0x02，95 字节；带桨 v3 头 0x03，104 字节。
+ *   下面偏移为 v2；v3 在 [93..94] long_gaps 之后追加 [95..102] pwm[4]、[103] armed。
  *   [4..7]   u32 tick（IMU 样本时间戳，24 MHz）
  *   [8..11]  u32 dt_us（实际采样间隔，解决 65535 µs 回绕）
  *   [12]     u8 valid（bit0..2 三组，bit3 本拍 IMU 样本有效）
@@ -59,6 +60,10 @@ static u16 s_last_missed;
 static u16 s_uart_drop;
 static u16 s_tick_max_us;
 static u16 s_seq;
+#if C_ATT_KP_MOTOR_ON
+static u16 s_pwm[4];
+static u8 s_armed;
+#endif
 
 static u8 s_frame_ticks;
 static u32 s_tick_start;
@@ -117,7 +122,11 @@ static void send_frame(const AttitudeEstimate *base)
 	*p++ = (unsigned char)'A';
 	*p++ = (unsigned char)'T';
 	*p++ = (unsigned char)'K';
+#if C_ATT_KP_MOTOR_ON
+	*p++ = 0x03u;
+#else
 	*p++ = 0x02u;
+#endif
 	p = put_u32(p, s_tick);
 	p = put_u32(p, s_dt_us);
 	*p++ = s_valid;
@@ -144,6 +153,12 @@ static void send_frame(const AttitudeEstimate *base)
 	p = put_u16(p, s_tick_max_us);
 	p = put_u16(p, s_seq);
 	p = put_u16(p, s_long_gaps);
+#if C_ATT_KP_MOTOR_ON
+	for (i = 0; i < 4; i++) {
+		p = put_u16(p, s_pwm[i]);
+	}
+	*p++ = s_armed;
+#endif
 	n = (u32)(p - start);
 	if (n != ATT_KP_BENCH_FRAME_LEN) {
 		frame_drop();
@@ -176,6 +191,12 @@ void AttitudeKpBench_Init(u32 now)
 	s_tick_max_us = 0;
 	s_seq = 0;
 	s_long_gaps = 0;
+#if C_ATT_KP_MOTOR_ON
+	s_armed = 0;
+	for (i = 0; i < 4; i++) {
+		s_pwm[i] = 0;
+	}
+#endif
 	s_frame_ticks = 0;
 	s_tick_start = now;
 	s_have_tick_start = 0;
@@ -210,6 +231,21 @@ void AttitudeKpBench_AfterEstimate(const AttitudeEstimate *base,
 	}
 	dt_ticks = imu->dt_ticks;
 
+	// 断采判定与就绪状态无关：静止初始化期间的长间隔也要计入，
+	// 否则初始化阶段发生的断采会在累计计数里漏记。
+	if (dt_ticks > (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
+		dt_100us = 0;
+		if (s_long_gaps < 0xFFFFu) {
+			s_long_gaps++;
+		}
+		// 已就绪的独立状态与 0.5 基线一样清除上一拍陀螺积分端点；
+		// 下一拍恢复时只用当前角速度作为首个端点。
+		if (s_extras_ready) {
+			s_att1.have_prev = 0;
+			s_att2.have_prev = 0;
+		}
+	}
+
 	// 基线初始化完成的那一拍：把同一姿态复制给两组独立状态。
 	// 之后两组不再重复静止窗口，只沿用基线的初始姿态和同一拍输入。
 	if (!s_pre_ready) {
@@ -218,18 +254,7 @@ void AttitudeKpBench_AfterEstimate(const AttitudeEstimate *base,
 			s_att2 = base->att;
 			s_extras_ready = 1;
 		}
-	} else if (dt_ticks > (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
-		dt_100us = 0;
-		// 断采拍：三组都跳过积分，保留四元数；按 0.5 基线清除上一拍
-		// 陀螺积分端点，下一拍恢复时只用当前角速度作为首个端点。
-		if (s_extras_ready) {
-			s_att1.have_prev = 0;
-			s_att2.have_prev = 0;
-		}
-		if (s_long_gaps < 0xFFFFu) {
-			s_long_gaps++;
-		}
-	} else {
+	} else if (dt_ticks <= (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
 		u32 rem = s_pre_dt_rem + dt_ticks;
 
 		dt_100us = rem / FLIGHT_TICKS_PER_100US;
@@ -319,6 +344,18 @@ u16 AttitudeKpBench_GetSeq(void) { return s_seq; }
 u16 AttitudeKpBench_GetSkip(void) { return s_skip; }
 u16 AttitudeKpBench_GetTickMaxUs(void) { return s_tick_max_us; }
 u16 AttitudeKpBench_GetLongGaps(void) { return s_long_gaps; }
+#if C_ATT_KP_MOTOR_ON
+void AttitudeKpBench_SetPwm(const u16 pwm[4], u8 armed)
+{
+	u8 i;
+
+	for (i = 0; i < 4; i++) {
+		s_pwm[i] = pwm[i];
+	}
+	s_armed = armed ? 1u : 0u;
+}
+#endif
+
 u8 AttitudeKpBench_GetHavePrev(void)
 {
 	return (u8)((s_att1.have_prev ? 0x01u : 0u)

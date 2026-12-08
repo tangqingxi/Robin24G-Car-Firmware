@@ -220,6 +220,20 @@ try {
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_ATT_KP_BENCH=1')
 
+    Invoke-Case 'att_kp_motor_on_flow' @(
+        (Join-Path $Here 'test_att_kp_motor_on_flow.c'),
+        (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'AttitudeTelemetry.c'),
+        (Join-Path $Measurement 'AttitudeKpBench.c'),
+        (Join-Path $Estimation 'UserEuler.c'),
+        (Join-Path $Control 'RateTorque.c'),
+        (Join-Path $App 'RcInput.c'),
+        (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_ATT_KP_BENCH=1',
+        '-DC_ATT_KP_MOTOR_ON=1', '-fpack-struct')
+
     Invoke-Case 'attitude_rate_target' @(
         (Join-Path $Here 'test_attitude_rate_target.c'),
         (Join-Path $Control 'AttitudeControl.c')

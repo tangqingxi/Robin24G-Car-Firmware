@@ -121,6 +121,25 @@ int main(void)
 	AttitudeEstimate_Init(&base);
 	AttitudeKpBench_Init(g_now);
 
+	// 静止初始化期间发生 120 ms 断采：三组都未就绪，但累计计数不能漏记。
+	g_dt_ticks = (u32)(120u * 1000u * FLIGHT_TICKS_PER_US);
+	step(level, zero);
+	force_frame();
+	if (AttitudeKpBench_GetLongGaps() != 1
+		|| (g_attk[12] & 0x07) != 0
+		|| rd_u32(g_attk, 8) != 120000) {
+		printf("FAIL 初始化期断采 count=%u valid=0x%02X dt=%u",
+			   AttitudeKpBench_GetLongGaps(), g_attk[12],
+			   rd_u32(g_attk, 8));
+		putchar(10);
+		return 1;
+	}
+
+	// 清掉初始化期样本，重新开始正式的静止初始化流程。
+	g_dt_ticks = FLIGHT_PERIOD_TICKS;
+	AttitudeEstimate_Init(&base);
+	AttitudeKpBench_Init(g_now);
+
 	// 静止初始化：500 ms 后基线就绪；再跑一拍让两组独立状态开始更新。
 	for (i = 0; i < 130; i++) {
 		step(level, zero);
