@@ -90,8 +90,9 @@ static void step(const s32 acc[3], const s32 gyro[3])
 
 	AttitudeKpBench_TickStart(g_now);
 	AttitudeKpBench_BeforeEstimate(&base, g_now);
-	ok = AttitudeEstimate_Update(&base, imu.acc_mg, imu.gyro_q10,
-								 imu.tick, imu.dt_ticks);
+	ok = AttitudeEstimate_UpdateKp(&base, imu.acc_mg, imu.gyro_q10,
+								   imu.tick, imu.dt_ticks,
+								   FLIGHT_ATT_KP_BENCH_0_Q15);
 	AttitudeKpBench_AfterEstimate(&base, &imu, ok);
 	AttitudeKpBench_Service(g_now, &base, g_missed);
 	AttitudeKpBench_TickEnd(g_now);
@@ -168,6 +169,11 @@ int main(void)
 		|| rd_s32(g_attk, 77) != FLIGHT_ATT_KP_BENCH_1_Q15
 		|| rd_s32(g_attk, 81) != FLIGHT_ATT_KP_BENCH_2_Q15) {
 		fail("ATTK 中的 Kp 字段不正确");
+	}
+	if (FLIGHT_ATT_KP_BENCH_0_Q15 != 65536
+		|| FLIGHT_ATT_KP_BENCH_1_Q15 != 196608
+		|| FLIGHT_ATT_KP_BENCH_2_Q15 != 327680) {
+		fail("台架 Kp 不是 2.0/6.0/10.0");
 	}
 	for (i = 0; i < 4; i++) {
 		if (rd_s32(g_attk, 25 + i * 4) != base.att.q[i]) {
@@ -254,9 +260,9 @@ int main(void)
 			s32 d = v - gap[i][k];
 
 			if (d < 0) d = -d;
-			// 端点清除后只剩加速度纠偏的小变化；本用例还直接检查
-			// have_prev，旧实现未清除时会在上一项提前失败。
-			if (d > 60) {
+			// 端点清除后只剩加速度纠偏；Kp=10 的纠偏量比原来大，
+			// 本用例主要靠上一项 have_prev 直接判定旧端点是否清除。
+			if (d > 1200) {
 				printf("FAIL 恢复首拍组%d[%d]多转 delta=%d\n",
 					   i, k, d);
 				return 1;

@@ -96,6 +96,40 @@ u8 AttitudeEstimate_Update(AttitudeEstimate *a, const s32 acc_mg[3],
 	return 0;
 }
 
+#if C_ATT_KP_BENCH
+u8 AttitudeEstimate_UpdateKp(AttitudeEstimate *a, const s32 acc_mg[3],
+							 const s32 gyro_q10[3], u32 tick, u32 dt_ticks,
+							 att_i32 kp_q15)
+{
+	u32 dt_100us = 0;
+
+	// 与正式 AttitudeEstimate_Update 相同的长间隔/静止初始化规则，
+	// 只把四元数更新换成显式 Kp 的 Euler_UpdateKp。
+	if (dt_ticks > (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
+		a->dt_rem = 0;
+		a->att.have_prev = 0;
+		still_reset(a);
+		dt_ticks = 0;
+	}
+	if (dt_ticks) {
+		a->dt_rem += dt_ticks;
+		dt_100us = a->dt_rem / FLIGHT_TICKS_PER_100US;
+		a->dt_rem -= dt_100us * FLIGHT_TICKS_PER_100US;
+	}
+	if (!a->att.ready) {
+		startup_step(a, acc_mg, gyro_q10, tick, dt_ticks);
+		return 0;
+	}
+	if (dt_100us > 0) {
+		if (Euler_UpdateKp(&a->att, acc_mg, gyro_q10, (s32)dt_100us,
+						   tick / FLIGHT_TICKS_PER_MS, kp_q15)) {
+			return 1;
+		}
+	}
+	return 0;
+}
+#endif
+
 u8 AttitudeEstimate_IsReady(const AttitudeEstimate *a)
 {
 	return a->att.ready;

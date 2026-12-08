@@ -114,30 +114,33 @@ static att_i32 euler_round_shift(att_i32 v, att_u8 shift)
 
 #if C_ATT_KP_BENCH
 /*
- * 32 位有界纠偏乘法：kp 为有效 Q15 增益（≤65536），ex 为 Q15 叉积误差。
- * 两者的绝对值乘积最大 65536×32768=2^31，放在 uint32 内不会溢出；
- * 不使用 64 位乘法，避免 TC32 调用 SDK 的 __muldi3。
+ * 32 位有界纠偏乘法：kp 为有效 Q15 增益（2.0/6.0/10.0 对应
+ * 65536/196608/327680），ex 为 Q15 叉积误差（|ex|≤32768）。
+ * 直接相乘会超过 32 位，因此把 kp 拆成高 15 位和低 15 位，
+ * 分别做有界 32 位无符号乘法和对称舍入，不调用 64 位乘法。
  *
- * 1.0 组 kp=32768，乘积等于 |ex|<<15；2.0 组 kp=65536，等于 |ex|<<16，
- * 因此 2.0 的纠偏量是 1.0 的两倍，不会在 TC32 上退化成同一结果。
- * 舍入在无符号幅值上做，再恢复符号，正负误差对称。
+ * 结果 (kp×ex)>>20 的最大值约 10240 Q10；2.0/6.0/10.0 的纠偏量
+ * 按 1:3:5 增长，不会在 TC32 上被截断到同一个值。
  */
 static att_i32 euler_corr_q10(att_i32 kp_q15, att_i32 ex)
 {
-	att_u32 mag;
+	att_u32 hi, lo, abs_ex, a, b, q, rem;
+	att_u8 neg;
 
 	if (kp_q15 <= 0 || ex == 0) {
 		return 0;
 	}
-	if (kp_q15 > 65536) {
-		kp_q15 = 65536;
-	}
-	if (ex > 0) {
-		mag = (att_u32)kp_q15 * (att_u32)ex;
-		return (att_i32)((mag + (1u << 19)) >> 20);
-	}
-	mag = (att_u32)kp_q15 * (att_u32)(-ex);
-	return -(att_i32)((mag + (1u << 19)) >> 20);
+	neg = (ex < 0) ? 1u : 0u;
+	abs_ex = (att_u32)(neg ? -ex : ex);
+
+	hi = (att_u32)kp_q15 >> 15;          // ≤10
+	lo = (att_u32)kp_q15 & 0x7FFFu;      // <32768
+	a = hi * abs_ex;                     // ≤327680
+	b = lo * abs_ex;                     // ≤2^30
+	q = a >> 5;                          // 高 15 位贡献的整数部分
+	rem = ((a & 31u) << 15) + b;         // 剩余低位，<2^31
+	q += (rem + (1u << 19)) >> 20;       // 对称舍入的剩余部分
+	return neg ? -(att_i32)q : (att_i32)q;
 }
 #endif /* C_ATT_KP_BENCH */
 
@@ -620,10 +623,16 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 		ex = (att_i32)((((att_i32)ay * vz - (att_i32)az * vy)) >> 15);
 		ey = (att_i32)((((att_i32)az * vx - (att_i32)ax * vz)) >> 15);
 		ez = (att_i32)((((att_i32)ax * vy - (att_i32)ay * vx)) >> 15);
-		// 满可信度时 65536×32768=2^31，uint32 内可容纳；
-		// 加半个 LSB 后取 Q15，结果最大 65536，仍用 32 位保存。
-		kp = (att_i32)((((att_u32)kp_q15 * (att_u32)trust
-						 + (1u << 14)) >> 15));
+		// kp_q15 最大 327680（10.0），直接乘 trust 会超过 32 位。
+		// 拆成高/低 15 位分别乘，再按 Q15 组合；结果最大 327680。
+		{
+			att_u32 hi = (att_u32)kp_q15 >> 15;
+			att_u32 lo = (att_u32)kp_q15 & 0x7FFFu;
+			att_u32 lo_prod = lo * (att_u32)trust;
+
+			kp = (att_i32)(hi * (att_u32)trust
+						   + ((lo_prod + (1u << 14)) >> 15));
+		}
 	}
 
 	// 梯形积分：相邻两拍角速度取平均。

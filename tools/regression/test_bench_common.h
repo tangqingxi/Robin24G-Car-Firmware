@@ -132,6 +132,15 @@ u8 AttitudeEstimate_Update(AttitudeEstimate *a, const s32 acc[3],
 	(void)a; (void)acc; (void)gyr; (void)tick; (void)dt;
 	return 1;
 }
+#if C_ATT_KP_BENCH
+u8 AttitudeEstimate_UpdateKp(AttitudeEstimate *a, const s32 acc[3],
+							 const s32 gyr[3], u32 tick, u32 dt,
+							 att_i32 kp_q15)
+{
+	(void)a; (void)acc; (void)gyr; (void)tick; (void)dt; (void)kp_q15;
+	return 1;
+}
+#endif
 u8 AttitudeEstimate_IsReady(const AttitudeEstimate *a) { (void)a; return 1; }
 const euler_q_t *AttitudeEstimate_GetState(const AttitudeEstimate *a)
 {

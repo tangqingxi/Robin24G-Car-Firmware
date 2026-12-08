@@ -30,6 +30,13 @@ void AttitudeEstimate_Reset(AttitudeEstimate *a);
 u8 AttitudeEstimate_Update(AttitudeEstimate *a, const s32 acc_mg[3],
 						   const s32 gyro_q10[3], u32 tick, u32 dt_ticks);
 
+#if C_ATT_KP_BENCH
+/* 带显式 Q15 Kp 的同款更新：台架三组 2.0/6.0/10.0 使用。 */
+u8 AttitudeEstimate_UpdateKp(AttitudeEstimate *a, const s32 acc_mg[3],
+							 const s32 gyro_q10[3], u32 tick, u32 dt_ticks,
+							 att_i32 kp_q15);
+#endif
+
 u8 AttitudeEstimate_IsReady(const AttitudeEstimate *a);
 const euler_q_t *AttitudeEstimate_GetState(const AttitudeEstimate *a);
 u32 AttitudeEstimate_GetStillN(const AttitudeEstimate *a);

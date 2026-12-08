@@ -18,7 +18,7 @@ def make_frame(tick=0x12345678, dt_us=5000, valid=0x0F,
                acc=(0, 1000, 0), gyro=(0, 0, 0),
                qs=((32768, 0, 0, 0), (32768, 0, 0, 0),
                    (32768, 0, 0, 0)),
-               kp=(16384, 32768, 65536), skip=2, drop=1,
+               kp=(65536, 196608, 327680), skip=2, drop=1,
                tmax=1200, seq=7, long_gaps=0):
     return struct.pack(
         ATTK_HDR_V2, ATTK_MAGIC_V2, tick, dt_us, valid,
@@ -32,7 +32,7 @@ def make_v3_frame(pwm=(60, 60, 60, 60), armed=1):
         ATTK_HDR_V3, ATTK_MAGIC_V3, 0x12345678, 5000, 0x0F,
         0, 1000, 0, 0, 0, 0,
         32768, 0, 0, 0, 32768, 0, 0, 0, 32768, 0, 0, 0,
-        16384, 32768, 65536, 0, 0, 1200, 9, 0,
+        65536, 196608, 327680, 0, 0, 1200, 9, 0,
         pwm[0], pwm[1], pwm[2], pwm[3], armed)
 
 
@@ -59,7 +59,7 @@ def test_parse():
     assert (rec["acc_x_mg"], rec["acc_y_mg"], rec["acc_z_mg"]) == (0, 1000, 0)
     assert rec["acc_g"] == "1.0000"
     assert (rec["kp0_q15"], rec["kp1_q15"], rec["kp2_q15"]) == (
-        16384, 32768, 65536)
+        65536, 196608, 327680)
     assert rec["skip"] == 2 and rec["uart_drop"] == 1
     assert rec["tick_max_us"] == 1200 and rec["seq"] == 7
 

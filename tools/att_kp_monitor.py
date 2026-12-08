@@ -28,9 +28,9 @@ ATTK_MAGIC_V3 = b"ATK\x03"
 ATTK_LEN_V3 = 104
 ATTK_HDR_V3 = "<4sIIB3h3h12i3i5H4HB"
 KP_GROUPS = (
-    ("0.5", 16384, "#1f77b4"),
-    ("1.0", 32768, "#2ca02c"),
-    ("2.0", 65536, "#d62728"),
+    ("2.0", 65536, "#1f77b4"),
+    ("6.0", 196608, "#2ca02c"),
+    ("10.0", 327680, "#d62728"),
 )
 
 CSV_FIELDS = [
@@ -288,7 +288,7 @@ class AttKpSampleSource:
                 ATTK_HDR_V3, ATTK_MAGIC_V3, tick, dt_us, 0x0F,
                 ax, ay, az, 0, gyro, 0,
                 *qs[0], *qs[1], *qs[2],
-                16384, 32768, 65536,
+                65536, 196608, 327680,
                 1 if t > 5.0 else 0, 0, 1200, self.seq, long_gaps,
                 pwm_val, pwm_val, pwm_val, pwm_val, armed)
             out += packed
@@ -325,11 +325,21 @@ class AttKpMonitor(BaseMonitor):
         self.hist_t = []
         self.hist_roll = [[], [], []]
         self.hist_pitch = [[], [], []]
+        self._kp_labels = [f"Kp={g[0]}" for g in KP_GROUPS]
 
     def update(self, rec):
         if not rec:
             self.text.set_text("等待 ATTK…（未收到完整帧）")
             return
+        # 帧里带实际 Kp；兼容旧日志时按帧值更新三条曲线的标签。
+        labels = [f"Kp={rec[f'kp{i}_q15'] / 32768.0:g}"
+                  for i in range(3)]
+        if labels != self._kp_labels:
+            self._kp_labels = labels
+            for ax_obj, lines in zip((self.ax_r, self.ax_p), self.lines):
+                for line, label in zip(lines, labels):
+                    line.set_label(label)
+                ax_obj.legend(loc="upper right", ncol=3, fontsize=8)
         t = float(rec["recv_s"])
         self.hist_t.append(t)
         sample_ok = rec["sample_valid"]

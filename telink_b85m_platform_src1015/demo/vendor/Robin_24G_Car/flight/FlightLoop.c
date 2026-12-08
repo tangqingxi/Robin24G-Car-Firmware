@@ -318,12 +318,15 @@ void FlightLoop_Process(void)
 #endif
 #if C_ATT_KP_BENCH
 			AttitudeKpBench_BeforeEstimate(&s_fl.attitude, now);
-#endif
-			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
-				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
-#if C_ATT_KP_BENCH
+			// 台架第 0 组 Kp=2.0；不改变正式基线的 0.5 默认路径。
+			att_updated = AttitudeEstimate_UpdateKp(
+				&s_fl.attitude, imu.acc_mg, imu.gyro_q10, imu.tick,
+				imu.dt_ticks, FLIGHT_ATT_KP_BENCH_0_Q15);
 			AttitudeKpBench_AfterEstimate(&s_fl.attitude, &imu,
 										  att_updated);
+#else
+			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
+				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
 #endif
 			if (att_updated) {
 				FlightSafety_NoteAttitude(&s_fl.safety);

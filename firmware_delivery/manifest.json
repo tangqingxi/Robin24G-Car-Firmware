@@ -1,7 +1,7 @@
 {
   "schema": 3,
   "generated_at": "2026-12-08",
-  "source_commit_latest": "main 新增带桨 Kp 台架并修正 TC32 Kp 定点乘法",
+  "source_commit_latest": "main 带桨 Kp 台架改为 2.0/6.0/10.0",
   "current": {
     "flight_baseline": {
       "role": "当前唯一机载飞控基线：目标力矩驱动四路 PWM + 固定权重饱和退让 + 标准垂向链路 + 10 Hz 姿态遥测",
@@ -341,32 +341,32 @@
       "board_test": "待用户烧录 0x4000；静态噪声、回稳速度和假倾角由用户采集。"
     },
     {
-      "role": "带桨姿态估计 Kp 在线对比台架固件（ATTK v3，motor_on）",
+      "role": "带桨姿态估计 Kp 在线对比台架固件（ATTK v3，Kp 2.0/6.0/10.0）",
       "file": "versions/att_kp_bench_motor_on/Robin_24G_Car_att_kp_bench_motor_on.bin",
-      "bytes": 36820,
-      "sha256": "F707173820E6D0FF5592E9AEFD19E438C5FF7EA10B2128E6D5896586C9C5C43A",
+      "bytes": 35412,
+      "sha256": "6D8A8C9E911B52DFC39A68BC7A3A1023B35E01490E74914ADB01B46904726435",
       "elf": "versions/att_kp_bench_motor_on/Robin_24G_Car_att_kp_bench_motor_on.elf",
-      "elf_bytes": 167821,
-      "elf_sha256": "3EC130F7FE0134754795725C2D6FEF58723B3E3154A7C8251181163E7C39C455",
+      "elf_bytes": 166383,
+      "elf_sha256": "555D8FCC8B89EB42CB6A54EE39F1722C37C063F38768CCD0E860009C3B89CBAF",
       "map": "versions/att_kp_bench_motor_on/Robin_24G_Car_att_kp_bench_motor_on.map",
-      "map_bytes": 222592,
-      "map_sha256": "4AA3C6B76411C20E327218795B3E026A874835296331B48A84A5D0F75BBCEE97",
+      "map_bytes": 224016,
+      "map_sha256": "8CBD590101317C3A713904088D6F602DD9E41A8B34A2C59C07D8206F486BF4C9",
       "doc": "versions/att_kp_bench_motor_on/ATT_KP_BENCH_MOTOR_ON.md",
       "flash_address": "0x4000",
       "build_flag": "-DC_ATT_KP_BENCH=1 -DC_ATT_KP_MOTOR_ON=1 -DC_FLIGHT_CONTROL_EN=1",
       "build": "TC32 独立构建：python tools/build_tc32_flight.py --define=-DC_ATT_KP_BENCH=1 --define=-DC_ATT_KP_MOTOR_ON=1 --define=-DC_FLIGHT_CONTROL_EN=1",
-      "text_bytes": 36332,
+      "text_bytes": 34920,
       "data_bytes": 408,
       "bss_bytes": 2350,
-      "bin_end": "0xCFD4",
-      "flash_free_bytes": 8236,
+      "bin_end": "0xCA54",
+      "flash_free_bytes": 9644,
       "ram_end_bss": "0x841D9E",
       "ram_limit_after_600b_stack": "0x841DA8",
       "spare_below_stack_bytes": 10,
       "uart_data_len": 104,
       "frame_worst_estimate_bytes": 104,
-      "host_regression": "通过：低杆解锁、高油门拒绝、油门四路等 PWM、姿态目标不影响、上锁/急停/失联清零、ATTK v3 PWM/解锁字段；Kp 1.0/2.0 正负满误差、32 位有界纠偏和 UserEuler.o 无 __muldi3；断采恢复、v1/v2/v3 解析和样例窗口。",
-      "board_test": "待用户烧录 0x4000；需比较 Kp=1.0/2.0 的四元数差异，不能只看 Kp 标签。"
+      "host_regression": "通过：低杆解锁、高油门拒绝、油门四路等 PWM、姿态目标不影响、上锁/急停/失联清零、ATTK v3 PWM/解锁字段；Kp 2.0/6.0/10.0 正负满误差（约 326/982/1636）、32 位分段有界纠偏和 UserEuler.o 无 __muldi3；断采恢复、v1/v2/v3 解析和样例窗口。",
+      "board_test": "待用户烧录 0x4000；需比较 2.0/6.0/10.0 的四元数差异，不能只看 Kp 标签。"
     }
   ]
 }
