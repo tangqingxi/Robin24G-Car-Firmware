@@ -112,6 +112,20 @@ static att_i32 euler_round_shift(att_i32 v, att_u8 shift)
 	return -(((-v) + half) >> shift);
 }
 
+#if C_ATT_KP_BENCH
+// 64 位有符号舍入右移：Kp=2.0（Q15 65536）乘满可信度和叉积误差时
+// 乘积会超过 32 位，必须在 64 位上做舍入移位。结果本身仍在 Q10 范围内。
+static att_i32 euler_round_shift64(long long v, att_u8 shift)
+{
+	long long half = 1LL << (shift - 1);
+
+	if (v >= 0) {
+		return (att_i32)((v + half) >> shift);
+	}
+	return (att_i32)-(((-v) + half) >> shift);
+}
+#endif /* C_ATT_KP_BENCH */
+
 // 带余数的平均：avg = sum/2，余数累积到下一拍，长期没有取整偏置
 //   （直接用 >>1 或四舍五入都会让"0/-1 交替"这类输入产生固定方向漂移）
 static att_i32 euler_avg2(att_i32 *rem, att_i32 sum)
@@ -518,6 +532,191 @@ att_u8 Euler_Update(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q1
 	m->t_ms = t_ms;
 	return 1;
 }
+
+#if C_ATT_KP_BENCH
+// 带显式 Kp 的同款更新：三组在线对比固件用。Kp 用 Q15，
+// 0.5/1.0/2.0 分别为 16384/32768/65536；65536 必须用 32 位参数保存。
+att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q10[3],
+                      att_i32 dt_100us, att_u32 t_ms, att_i32 kp_q15)
+{
+	att_i32 q0, q1, q2, q3;
+	att_i32 vx, vy, vz;             // 预测的"上"方向（机体 FRD，Q15）
+	att_i32 ex = 0, ey = 0, ez = 0; // 叉积误差（Q15）
+	att_i32 trust, kp = 0;
+	att_i32 wx, wy, wz;             // 合成角速度（Q10 rad/s）
+	att_i32 t0, t1, t2, t3;         // q⊗ω（Q24）
+	att_u32 n2;
+	att_i32 n;
+
+	// 未完成静止初始化、或没有有效时间差时不推进姿态。
+	// 控制层收到 0 会禁止本拍输出，而不是拿旧姿态继续控制。
+	if (!m->ready || dt_100us <= 0) {
+		return 0;
+	}
+	// 长间隔：线性化增量误差大，先丢弃这一步的积分端点，保持上一拍姿态
+	if (dt_100us > C_ATT_MAX_UPDATE_DT_100US) {
+		euler_abort_step(m, t_ms);
+		return 0;
+	}
+
+	if (!euler_q_sane(m->q)) {
+		euler_abort_step(m, t_ms);
+		return 0;
+	}
+	q0 = m->q[0];
+	q1 = m->q[1];
+	q2 = m->q[2];
+	q3 = m->q[3];
+
+	// 预测静止比力方向：v = R^T × (0,0,-1)，Q15。
+	// 物理含义：如果当前姿态正确，加速度计测到的“向上”应当等于 v；
+	// 它与实测单位加速度的叉积就是姿态误差。
+	// 每项先移位再相减，避免 q 略大时中间和溢出。
+	vx = ((q0 * q2) >> 14) - ((q1 * q3) >> 14);
+	vy = -(((q0 * q1) >> 14) + ((q2 * q3) >> 14));
+	vz = (((q1 * q1) >> 14) + ((q2 * q2) >> 14)) - ATT_Q15_ONE;
+
+	// 加速度模长；太小（自由落体/剧烈运动）时只跳过纠偏，陀螺继续积分
+	n2 = (att_u32)(acc_mg[0] * acc_mg[0] + acc_mg[1] * acc_mg[1] + acc_mg[2] * acc_mg[2]);
+	n = (att_i32)euler_isqrt(n2);
+
+	// 先按模长算纠偏权重：权重为 0（自由落体/剧烈运动）时跳过归一化与叉积，
+	// 只保留陀螺积分，省掉每拍 3 次整数除法。
+	// 0.85g..1.15g 完全信任；0.70..0.85 线性淡入；1.15..1.30 线性淡出；
+	// 超出范围完全不信。这样剧烈机动/自由落体时不会被“假重力”拉歪姿态。
+	trust = 0;
+	if (n >= C_ATT_TRUST_FULL_LO_MG && n <= C_ATT_TRUST_FULL_HI_MG) {
+		trust = ATT_Q15_ONE;
+	} else if (n > C_ATT_TRUST_MIN_MG && n < C_ATT_TRUST_FULL_LO_MG) {
+		trust = (att_i32)(((n - C_ATT_TRUST_MIN_MG) * ATT_Q15_ONE)
+		                  / (C_ATT_TRUST_FULL_LO_MG - C_ATT_TRUST_MIN_MG));
+	} else if (n > C_ATT_TRUST_FULL_HI_MG && n < C_ATT_TRUST_MAX_MG) {
+		trust = (att_i32)(((C_ATT_TRUST_MAX_MG - n) * ATT_Q15_ONE)
+		                  / (C_ATT_TRUST_MAX_MG - C_ATT_TRUST_FULL_HI_MG));
+	}
+	if (trust > 0) {
+		att_i32 ax, ay, az;
+
+		ax = (att_i32)(((att_i32)acc_mg[0] * ATT_Q15_ONE) / n);
+		ay = (att_i32)(((att_i32)acc_mg[1] * ATT_Q15_ONE) / n);
+		az = (att_i32)(((att_i32)acc_mg[2] * ATT_Q15_ONE) / n);
+
+		// 误差 = 实测上方向 × 预测上方向
+		ex = (att_i32)((((att_i32)ay * vz - (att_i32)az * vy)) >> 15);
+		ey = (att_i32)((((att_i32)az * vx - (att_i32)ax * vz)) >> 15);
+		ez = (att_i32)((((att_i32)ax * vy - (att_i32)ay * vx)) >> 15);
+		// 满可信度时 65536×32768 恰好超过 32 位，用 64 位中间量。
+		kp = (att_i32)(((long long)kp_q15 * trust) >> 15);
+	}
+
+	// 梯形积分：相邻两拍角速度取平均。
+	// 比直接用当前拍矩形积分少半个采样周期的系统误差；第一拍没有上一拍，
+	// 直接使用当前角速度并把 have_prev 置 1。
+	if (m->have_prev) {
+		// 相邻两拍取平均：余数累积，避免"0/-1 交替"这类输入的固定漂移
+		wx = euler_avg2(&m->trap_rem[0], m->gyro_prev[0] + gyro_q10[0]);
+		wy = euler_avg2(&m->trap_rem[1], m->gyro_prev[1] + gyro_q10[1]);
+		wz = euler_avg2(&m->trap_rem[2], m->gyro_prev[2] + gyro_q10[2]);
+	} else {
+		wx = gyro_q10[0];
+		wy = gyro_q10[1];
+		wz = gyro_q10[2];
+		m->have_prev = 1;
+	}
+
+	// 单步旋转过大：|ω|×dt 超过 1rad 时线性化四元数增量不可信，
+	// 也容易把 q 推出 Q15 范围导致归一化平方和溢出；本拍直接失败。
+	{
+		att_i32 wmax = wx < 0 ? -wx : wx;
+		att_i32 wa = wy < 0 ? -wy : wy;
+
+		if (wa > wmax) wmax = wa;
+		wa = wz < 0 ? -wz : wz;
+		if (wa > wmax) wmax = wa;
+		if ((att_i32)((att_u32)wmax * (att_u32)dt_100us)
+			> C_ATT_MAX_STEP_Q10 * 10000) {
+			euler_abort_step(m, t_ms);
+			return 0;
+		}
+	}
+	m->gyro_prev[0] = gyro_q10[0];
+	m->gyro_prev[1] = gyro_q10[1];
+	m->gyro_prev[2] = gyro_q10[2];
+
+	// 叠加比例纠正（Q15·Q15 → Q30 → Q10）。
+	// kp 已经是“Kp×trust”的 Q15 值；ex/ey/ez 是 Q15 叉积误差。
+	// 右移 20 位把 Q30 压回 Q10，再与陀螺角速度相加。
+	wx += euler_round_shift64((long long)kp * ex, 20);
+	wy += euler_round_shift64((long long)kp * ey, 20);
+	wz += euler_round_shift64((long long)kp * ez, 20);
+
+	// q̇ = 0.5 × q ⊗ ω（Q24），用更新前的 q。
+	// 展开式：
+	//   t0 = -q1·wx - q2·wy - q3·wz
+	//   t1 =  q0·wx + q2·wz - q3·wy
+	//   t2 =  q0·wy - q1·wz + q3·wx
+	//   t3 =  q0·wz + q1·wy - q2·wx
+	// 每项先乘 0.5；用对称舍入，否则负角速度一侧会多积一点，
+	// 方波/往复输入 60 秒后会累积成可见的偏航漂移。
+	t0 = -euler_round_shift((att_i32)q1 * wx, 1) - euler_round_shift((att_i32)q2 * wy, 1)
+	     - euler_round_shift((att_i32)q3 * wz, 1);
+	t1 =  euler_round_shift((att_i32)q0 * wx, 1) + euler_round_shift((att_i32)q2 * wz, 1)
+	     - euler_round_shift((att_i32)q3 * wy, 1);
+	t2 =  euler_round_shift((att_i32)q0 * wy, 1) - euler_round_shift((att_i32)q1 * wz, 1)
+	     + euler_round_shift((att_i32)q3 * wx, 1);
+	t3 =  euler_round_shift((att_i32)q0 * wz, 1) + euler_round_shift((att_i32)q1 * wy, 1)
+	     - euler_round_shift((att_i32)q2 * wx, 1);
+
+	// Δq = t × dt / 1.024e7（dt 单位 0.1ms）
+	// 整数除法会截断，余数累计到下一拍，避免缓慢旋转系统性偏慢
+	{
+		att_i32 t[4];
+		att_i32 qn[4];
+		att_i32 k;
+
+		t[0] = t0; t[1] = t1; t[2] = t2; t[3] = t3;
+		qn[0] = q0; qn[1] = q1; qn[2] = q2; qn[3] = q3;
+		for (k = 0; k < 4; k++) {
+			// t 是 Q24，先对称舍入到 Q14 再乘 dt（余数由 dq_rem 补偿）
+			att_i32 num = euler_round_shift(t[k], 10) * dt_100us;
+			att_i32 dq = num / 10000;
+#if C_EULER_DIV_OPT
+			// 商已求出，直接用商乘回求余，避免再做一次整数取模。
+			// C 的有符号除法向零截断，这样得到的余数与原 % 同号且逐点相等。
+			att_i32 rem = num - dq * 10000;
+#else
+			att_i32 rem = num % 10000;
+#endif
+
+			m->dq_rem[k] += rem;
+			if (m->dq_rem[k] >= 10000) {
+				dq += 1;
+				m->dq_rem[k] -= 10000;
+			} else if (m->dq_rem[k] <= -10000) {
+				dq -= 1;
+				m->dq_rem[k] += 10000;
+			}
+			m->q[k] = qn[k] + dq;
+		}
+	}
+
+	if (!euler_normalize(m->q)) {
+		// 归一化失败（平方和溢出/分量异常）：恢复上一拍四元数，
+		// 丢弃本拍积分端点，返回失败让控制层禁止本拍输出。
+		m->q[0] = q0;
+		m->q[1] = q1;
+		m->q[2] = q2;
+		m->q[3] = q3;
+		euler_abort_step(m, t_ms);
+		return 0;
+	}
+
+	m->t_ms = t_ms;
+	return 1;
+}
+
+
+#endif /* C_ATT_KP_BENCH */
 
 // 静止判定：加速度模长在 0.70g..1.30g、三轴角速度 <0.1rad/s、
 // 相邻加速度样本变化 <60mg。只有连续满足 500ms 才允许初始化姿态。

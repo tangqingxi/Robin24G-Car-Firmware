@@ -65,6 +65,21 @@
 | 采集 | `python tools\uart_sensor_monitor.py --allocator-perf --port COM14`；默认窗口 + CSV |
 | 验证 | 正式分配链、退让段 1/2、整拍计时、UART 忙保留最大值、重解锁隔离、急停/失联清零和新旧 YBA 解析通过；板测待测 |
 
+### 姿态估计 Kp 对比
+
+| 项目 | 值 |
+|---|---|
+| 文件 | `versions/att_kp_bench/Robin_24G_Car_att_kp_bench.bin` |
+| 同次构建 | `versions/att_kp_bench/Robin_24G_Car_att_kp_bench.elf`、`.map` |
+| 说明 | [ATT_KP_BENCH.md](versions/att_kp_bench/ATT_KP_BENCH.md) |
+| 构建开关 | `-DC_ATT_KP_BENCH=1 -DC_FLIGHT_CONTROL_EN=1`；正式基线默认 0 |
+| 字节数 | BIN 36,692 / ELF 167,453 / map 216,840 |
+| SHA256 | BIN `775007B8479FF79A4AE26FA895572AA915989F9F48318626BB05C42B419FFFF2`；ELF `9754DF16A84F583138E71BB23EDFCBB56F0FC4CF5F3EB1ED5382C4DB5F6A66F4`；map `E77C777A251DA502DFC4938D16FB458948B2562578E487D6CC4FF3098103666C` |
+| 烧录地址 | `0x4000` |
+| 构建 | TC32 独立构建；text 36,200；data 408；bss 2,326；应用区余 8,364；bss 末 `0x841D86`；600 字节栈预留后空档 34；UART 缓冲 96 |
+| 采集 | `python tools\uart_sensor_monitor.py --att-kp --port COM14`；默认窗口 + CSV |
+| 验证 | Kp 0.5/1.0/2.0 定点、0.5 组与基线一致、初始化/IMU 无效/UART 忙/跳拍、ATTK 解析和样例窗口通过；板测待测 |
+
 ## 辅助固件
 
 | 用途 | 文件 | 适用设备 | 烧录地址 | 字节 | SHA256 |

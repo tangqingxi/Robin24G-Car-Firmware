@@ -2522,6 +2522,8 @@ def main():
                       help="hb/h/vz height drift diagnostic")
     mode.add_argument("--baro-comp", action="store_true",
                       help="高度/气压联合采集（B6 温补压力/HB + K6 闭环高度/垂速）")
+    mode.add_argument("--att-kp", action="store_true",
+                      help="姿态估计 Kp 对比（ATTK，默认实时窗口 + CSV）")
     mode.add_argument("--yaw-bias", action="store_true",
                       help="偏航零偏测量（YBS，默认实时窗口 + CSV）")
     mode.add_argument("--allocator-perf", action="store_true",
@@ -2545,6 +2547,9 @@ def main():
     if args.baro_comp:
         from baro_comp_monitor import run_baro_comp
         return run_baro_comp(args, SerialSource, pick_port)
+    if args.att_kp:
+        from att_kp_monitor import run_att_kp
+        return run_att_kp(args, SerialSource, pick_port)
     if args.yaw_bias:
         from bench_monitor import run_yaw_bias
         return run_yaw_bias(args, SerialSource, pick_port)

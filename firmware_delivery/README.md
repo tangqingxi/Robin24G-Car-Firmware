@@ -46,22 +46,25 @@ Clean + Build。
 截止频率按 Hz 填写。`FlightTuning.h` 变化后，IDE 构建会先重跑
 `gen_vertical_alpha.py`，再重编飞控对象；普通 Build 即可更新固件。
 
-## 台架诊断固件（两个独立 BIN）
+## 台架诊断固件（三个独立 BIN）
 
 | 用途 | 镜像 | 说明 |
 |---|---|---|
 | 偏航零偏测量 | [Robin_24G_Car_yaw_bias_bench.bin](versions/yaw_bias_bench/Robin_24G_Car_yaw_bias_bench.bin) | [YAW_BIAS_BENCH.md](versions/yaw_bias_bench/YAW_BIAS_BENCH.md) |
 | 饱和性能测量 | [Robin_24G_Car_allocator_perf_bench.bin](versions/allocator_perf_bench/Robin_24G_Car_allocator_perf_bench.bin) | [ALLOCATOR_PERF_BENCH.md](versions/allocator_perf_bench/ALLOCATOR_PERF_BENCH.md) |
+| 姿态估计 Kp 对比 | [Robin_24G_Car_att_kp_bench.bin](versions/att_kp_bench/Robin_24G_Car_att_kp_bench.bin) | [ATT_KP_BENCH.md](versions/att_kp_bench/ATT_KP_BENCH.md) |
 
 ```text
 偏航零偏 BIN 36,612 字节 SHA256 AA2A474CCD9B5E503724B96491FE03EDAF400BDC96C4430D86E71A0470E474FA
 饱和性能 BIN 39,044 字节 SHA256 0592B67DFC2C8CE422C95ECD8E378F988903B4AC75201F2B0366FA349FDBDF57
+姿态 Kp BIN 36,692 字节 SHA256 775007B8479FF79A4AE26FA895572AA915989F9F48318626BB05C42B419FFFF2
 烧录地址 0x4000
 ```
 
 偏航零偏：`-DC_YAW_BIAS_BENCH=1`，采集 `python tools\uart_sensor_monitor.py --yaw-bias --port COM14`。
 饱和性能：`-DC_ALLOC_PERF_BENCH=1`，采集 `python tools\uart_sensor_monitor.py --allocator-perf --port COM14`。
-两个宏不能同时打开；正式基线默认都为 0。默认打开实时窗口并写 CSV，关闭窗口保存并释放串口。
+三个诊断宏不能同时打开；正式基线默认都为 0。默认打开实时窗口并写 CSV，关闭窗口保存并释放串口。
+姿态 Kp 对比采集：`python tools\uart_sensor_monitor.py --att-kp --port COM14`。
 
 ## 辅助固件
 

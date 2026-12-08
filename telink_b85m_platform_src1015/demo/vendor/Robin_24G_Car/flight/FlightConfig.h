@@ -30,14 +30,18 @@
 #define C_FLIGHT_BARO_EN 0
 #endif
 
-// 联合台架诊断拆成两个独立构建，默认都关闭；两个宏不能同时打开。
+// 联合台架诊断拆成独立构建，默认都关闭；诊断宏不能同时打开。
 // 偏航零偏：显式传 -DC_YAW_BIAS_BENCH=1。
 // 饱和性能：显式传 -DC_ALLOC_PERF_BENCH=1。
+// 姿态估计 Kp 在线对比：显式传 -DC_ATT_KP_BENCH=1。
 #ifndef C_YAW_BIAS_BENCH
 #define C_YAW_BIAS_BENCH 0
 #endif
 #ifndef C_ALLOC_PERF_BENCH
 #define C_ALLOC_PERF_BENCH 0
+#endif
+#ifndef C_ATT_KP_BENCH
+#define C_ATT_KP_BENCH 0
 #endif
 
 // 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
@@ -58,11 +62,11 @@
 #error "机载飞控的垂向链路只允许 64 Hz/OSR8 温补压力"
 #endif
 
-#if C_YAW_BIAS_BENCH && C_ALLOC_PERF_BENCH
-#error "偏航零偏和饱和性能是两个独立诊断构建，不能同时打开"
+#if (C_YAW_BIAS_BENCH && C_ALLOC_PERF_BENCH) 	|| (C_ATT_KP_BENCH && (C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH))
+#error "台架诊断是独立构建，不能同时打开多个诊断宏"
 #endif
 
-#if (C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH) && !C_FLIGHT_CONTROL_EN
+#if (C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH || C_ATT_KP_BENCH) 	&& !C_FLIGHT_CONTROL_EN
 #error "台架诊断构建需要机载飞控"
 #endif
 

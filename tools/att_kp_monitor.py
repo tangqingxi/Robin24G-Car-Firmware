@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""姿态估计 Kp 在线对比采集：ATTK 二进制帧 → 实时窗口 + CSV。
+
+用法：
+  python tools\\uart_sensor_monitor.py --att-kp --port COM14
+  python tools\\uart_sensor_monitor.py --att-kp --simulate --duration 10
+"""
+import csv
+import datetime
+import math
+import struct
+import time
+from pathlib import Path
+
+from bench_monitor import BaseMonitor, run_terminal
+
+ROOT = Path(__file__).resolve().parent.parent
+LOG_DIR = ROOT / "data" / "logs"
+
+ATTK_MAGIC = b"ATK\x01"
+ATTK_LEN = 91
+ATTK_HDR = "<4sIHB3h3h12i3i4H"
+ATTK_HDR_LEN = struct.calcsize(ATTK_HDR)
+KP_GROUPS = (
+    ("0.5", 16384, "#1f77b4"),
+    ("1.0", 32768, "#2ca02c"),
+    ("2.0", 65536, "#d62728"),
+)
+
+CSV_FIELDS = [
+    "recv_s", "recv_epoch", "tick", "dt_us", "valid_mask",
+    "sample_valid", "group0_valid", "group1_valid", "group2_valid",
+    "acc_x_mg", "acc_y_mg", "acc_z_mg", "acc_g",
+    "gyro_x_q10", "gyro_y_q10", "gyro_z_q10",
+    "gyro_x_dps", "gyro_y_dps", "gyro_z_dps",
+    "kp0_q15", "kp1_q15", "kp2_q15",
+    "q0_w", "q0_x", "q0_y", "q0_z",
+    "q1_w", "q1_x", "q1_y", "q1_z",
+    "q2_w", "q2_x", "q2_y", "q2_z",
+    "roll_0_deg", "pitch_0_deg",
+    "roll_1_deg", "pitch_1_deg",
+    "roll_2_deg", "pitch_2_deg",
+    "skip", "uart_drop", "tick_max_us", "seq",
+]
+
+
+def default_csv_path():
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    return LOG_DIR / f"att_kp_{stamp}.csv"
+
+
+def quat_q15_to_deg(q):
+    """Q15 四元数 → (roll, pitch) °，与机载姿态约定一致。"""
+    w, x, y, z = (v / 32768.0 for v in q)
+    roll = math.degrees(math.atan2(2.0 * (w * x + y * z),
+                                   1.0 - 2.0 * (x * x + y * y)))
+    pitch = math.degrees(math.asin(max(-1.0, min(1.0,
+                                                 2.0 * (w * y - z * x)))))
+    return roll, pitch
+
+
+def parse_attk(frame):
+    """解析一条 91 字节 ATTK 帧；头/长度不匹配返回 None。"""
+    if len(frame) != ATTK_LEN or frame[:4] != ATTK_MAGIC:
+        return None
+    (magic, tick, dt_us, valid, ax, ay, az, gx, gy, gz,
+     q00, q01, q02, q03, q10, q11, q12, q13, q20, q21, q22, q23,
+     kp0, kp1, kp2, skip, uart_drop, tick_max_us, seq) = \
+        struct.unpack(ATTK_HDR, frame)
+    qs = [(q00, q01, q02, q03), (q10, q11, q12, q13),
+          (q20, q21, q22, q23)]
+    angles = [quat_q15_to_deg(q) for q in qs]
+    acc_g = math.sqrt(ax * ax + ay * ay + az * az) / 1000.0
+    dps = [g * 180.0 / (math.pi * 1024.0) for g in (gx, gy, gz)]
+    rec = {
+        "tick": tick, "dt_us": dt_us, "valid_mask": valid,
+        "sample_valid": 1 if valid & 0x08 else 0,
+        "group0_valid": 1 if valid & 0x01 else 0,
+        "group1_valid": 1 if valid & 0x02 else 0,
+        "group2_valid": 1 if valid & 0x04 else 0,
+        "acc_x_mg": ax, "acc_y_mg": ay, "acc_z_mg": az,
+        "acc_g": f"{acc_g:.4f}",
+        "gyro_x_q10": gx, "gyro_y_q10": gy, "gyro_z_q10": gz,
+        "gyro_x_dps": f"{dps[0]:.2f}", "gyro_y_dps": f"{dps[1]:.2f}",
+        "gyro_z_dps": f"{dps[2]:.2f}",
+        "kp0_q15": kp0, "kp1_q15": kp1, "kp2_q15": kp2,
+        "skip": skip, "uart_drop": uart_drop,
+        "tick_max_us": tick_max_us, "seq": seq,
+    }
+    for i, (q, (roll, pitch)) in enumerate(zip(qs, angles)):
+        rec[f"q{i}_w"], rec[f"q{i}_x"], rec[f"q{i}_y"], rec[f"q{i}_z"] = q
+        rec[f"roll_{i}_deg"] = f"{roll:.3f}"
+        rec[f"pitch_{i}_deg"] = f"{pitch:.3f}"
+    return rec
+
+
+class AttKpWorker:
+    """串口/样例源读取、ATTK 解析、CSV 保存，并保留最新样本供绘图。"""
+
+    def __init__(self, source, csv_path):
+        self.source = source
+        self.csv_path = Path(csv_path)
+        self.rows = 0
+        self.error = None
+        self.latest = None
+        self.frames = 0
+        self.stop_event = False
+        self.thread = None
+        self.fp = None
+        self.t0 = None
+
+    def start(self):
+        import threading
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stop_event = True
+
+    def join(self, timeout=2.0):
+        if self.thread:
+            self.thread.join(timeout=timeout)
+
+    def run(self):
+        buf = b""
+        try:
+            self.csv_path.parent.mkdir(parents=True, exist_ok=True)
+            self.fp = open(self.csv_path, "w", newline="", encoding="utf-8-sig")
+            writer = csv.DictWriter(self.fp, fieldnames=CSV_FIELDS,
+                                    restval="")
+            writer.writeheader()
+            while not self.stop_event:
+                data = self.source.read()
+                if not data:
+                    continue
+                buf += data
+                while True:
+                    idx = buf.find(ATTK_MAGIC)
+                    if idx < 0:
+                        buf = buf[-3:]
+                        break
+                    if idx:
+                        buf = buf[idx:]
+                    if len(buf) < ATTK_LEN:
+                        break
+                    frame, buf = buf[:ATTK_LEN], buf[ATTK_LEN:]
+                    rec = parse_attk(frame)
+                    if rec is None:
+                        continue
+                    now = time.time()
+                    if self.t0 is None:
+                        self.t0 = now
+                    rec["recv_s"] = f"{now - self.t0:.3f}"
+                    rec["recv_epoch"] = f"{now:.3f}"
+                    writer.writerow(rec)
+                    self.rows += 1
+                    if self.rows % 20 == 0:
+                        self.fp.flush()
+                    self.frames += 1
+                    self.latest = rec
+        except Exception as exc:
+            self.error = str(exc)
+        finally:
+            if self.fp:
+                try:
+                    self.fp.flush()
+                    self.fp.close()
+                except Exception:
+                    pass
+            try:
+                self.source.close()
+            except Exception:
+                pass
+
+    def summary_line(self):
+        rec = self.latest
+        if not rec:
+            return "等待 ATTK…"
+        groups = "".join("1" if rec[f"group{i}_valid"] else "0"
+                         for i in range(3))
+        return (f"ATTK {self.rows} 条 | acc={rec['acc_g']} g "
+                f"valid={rec['valid_mask']:02X} 三组={groups} "
+                f"skip={rec['skip']} drop={rec['uart_drop']} "
+                f"tmax={rec['tick_max_us']}us")
+
+
+class AttKpSampleSource:
+    """样例数据：静置 → 20° 倾斜保持 → 回中 → 短平移假倾角。"""
+
+    def __init__(self, hz=20.0):
+        self.dt = 1.0 / hz
+        self.t0 = time.time()
+        self.n = 0
+        self.seq = 0
+        self.roll = [0.0, 0.0, 0.0]
+
+    def _target(self, t):
+        if t < 2.0:
+            return 0.0
+        if t < 4.0:
+            return 20.0
+        if t < 6.0:
+            return 20.0
+        if t < 8.0:
+            return 0.0
+        # 短平移：加速度扰动带来的小幅假倾角。
+        return 2.0
+
+    def _q(self, roll_deg):
+        r = math.radians(roll_deg)
+        cr, sr = math.cos(r / 2.0), math.sin(r / 2.0)
+        # 只有 roll，pitch=0；Q15。
+        return [int(round(cr * 32768.0)), int(round(sr * 32768.0)),
+                0, 0]
+
+    def read(self):
+        now = time.time()
+        target = int((now - self.t0) / self.dt)
+        if target < self.n:
+            time.sleep(self.dt / 2)
+            return b""
+        out = bytearray()
+        while self.n <= target:
+            t = self.n * self.dt
+            want = self._target(t)
+            # 三组一阶响应，时间常数按 Kp 增大。
+            for i, rate in enumerate((2.0, 4.0, 8.0)):
+                self.roll[i] += (want - self.roll[i]) * rate * self.dt
+            qs = [self._q(r) for r in self.roll]
+            roll_rad = math.radians(self.roll[0])
+            ax = 0
+            ay = int(1000.0 * math.sin(roll_rad))
+            az = int(-1000.0 * math.cos(roll_rad))
+            gyro = int((want - self.roll[0]) * 1024.0)
+            tick = int(t * 24000000.0) & 0xFFFFFFFF
+            packed = struct.pack(
+                ATTK_HDR, ATTK_MAGIC, tick, 5000, 0x0F,
+                ax, ay, az, 0, gyro, 0,
+                *qs[0], *qs[1], *qs[2],
+                16384, 32768, 65536,
+                1 if t > 5.0 else 0, 0, 1200, self.seq)
+            out += packed
+            self.seq += 1
+            self.n += 1
+        return bytes(out)
+
+    def close(self):
+        pass
+
+
+class AttKpMonitor(BaseMonitor):
+    def build(self):
+        self._setup_plt()
+        self.fig = self.plt.figure(figsize=(11, 7.0))
+        ax_r = self.fig.add_subplot(2, 1, 1)
+        ax_p = self.fig.add_subplot(2, 1, 2, sharex=ax_r)
+        self.ax_r, self.ax_p = ax_r, ax_p
+        self.lines = []
+        for ax_obj, ylabel in ((ax_r, "roll (°)"), (ax_p, "pitch (°)")):
+            ax_obj.grid(True, alpha=0.3)
+            ax_obj.set_ylabel(ylabel)
+            lines = []
+            for label, _kp, color in KP_GROUPS:
+                lines.append(ax_obj.plot([], [], color=color, lw=1.0,
+                                         label=f"Kp={label}")[0])
+            ax_obj.legend(loc="upper right", ncol=3, fontsize=8)
+            self.lines.append(lines)
+        ax_p.set_xlabel("时间 (s)")
+        self.text = self.fig.text(0.01, 0.01, "等待 ATTK…", fontsize=9,
+                                  va="bottom")
+        self.fig.subplots_adjust(left=0.07, right=0.99, top=0.95, bottom=0.18)
+        self._setup_window()
+        self.hist_t = []
+        self.hist_roll = [[], [], []]
+        self.hist_pitch = [[], [], []]
+
+    def update(self, rec):
+        if not rec:
+            self.text.set_text("等待 ATTK…（未收到完整帧）")
+            return
+        t = float(rec["recv_s"])
+        self.hist_t.append(t)
+        sample_ok = rec["sample_valid"]
+        for i in range(3):
+            ok = sample_ok and rec[f"group{i}_valid"]
+            self.hist_roll[i].append(float(rec[f"roll_{i}_deg"])
+                                     if ok else float("nan"))
+            self.hist_pitch[i].append(float(rec[f"pitch_{i}_deg"])
+                                      if ok else float("nan"))
+        cut = t - self.window
+        while self.hist_t and self.hist_t[0] < cut:
+            self.hist_t.pop(0)
+            for i in range(3):
+                self.hist_roll[i].pop(0)
+                self.hist_pitch[i].pop(0)
+        for i in range(3):
+            self.lines[0][i].set_data(self.hist_t, self.hist_roll[i])
+            self.lines[1][i].set_data(self.hist_t, self.hist_pitch[i])
+        for ax_obj in (self.ax_r, self.ax_p):
+            ax_obj.set_xlim(cut, max(cut + self.window, t))
+        all_roll = [v for hs in self.hist_roll for v in hs
+                    if not math.isnan(v)]
+        all_pitch = [v for hs in self.hist_pitch for v in hs
+                     if not math.isnan(v)]
+        for ax_obj, vals in ((self.ax_r, all_roll), (self.ax_p, all_pitch)):
+            lo = min(vals + [-1.0])
+            hi = max(vals + [1.0])
+            pad = max(1.0, (hi - lo) * 0.15)
+            ax_obj.set_ylim(lo - pad, hi + pad)
+        groups = "".join("1" if rec[f"group{i}_valid"] else "0"
+                         for i in range(3))
+        sample = "有效" if sample_ok else "无效"
+        self.text.set_text(
+            f"加速度模长 {rec['acc_g']} g | 样本 {sample} | "
+            f"三组有效 {groups} | skip={rec['skip']} | "
+            f"UART漏发={rec['uart_drop']} | 整拍最大={rec['tick_max_us']} µs | "
+            f"Kp={rec['kp0_q15']}/{rec['kp1_q15']}/{rec['kp2_q15']}"
+        )
+
+
+def run_att_kp(args, SerialSource, pick_port):
+    csv_path = Path(args.csv) if args.csv else default_csv_path()
+    if args.simulate:
+        source = AttKpSampleSource()
+        port_name = "样例数据源"
+    else:
+        port_name = pick_port(args.port)
+        source = SerialSource(port_name, args.baud)
+
+    worker = AttKpWorker(source, csv_path)
+    print(f"数据源：{port_name}（姿态估计 Kp 对比，ATTK 二进制 20 Hz）")
+    print(f"CSV：{csv_path}")
+    print("关闭窗口即停止采集、保存 CSV 并释放串口；--no-plot 只写 CSV。")
+    if args.no_plot:
+        run_terminal(worker, args.duration)
+    else:
+        worker.start()
+        monitor = AttKpMonitor(worker, csv_path, args.window,
+                               args.duration, "姿态估计 Kp 对比（0.5/1.0/2.0）")
+        monitor.run()
+    print(f"完成：{worker.rows} 条，CSV：{csv_path}")
+    return 0

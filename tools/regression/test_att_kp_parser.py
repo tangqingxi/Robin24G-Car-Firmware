@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""姿态 Kp 对比 ATTK 二进制帧解析回归。"""
+import math
+import struct
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from att_kp_monitor import (ATTK_HDR, ATTK_LEN, ATTK_MAGIC, CSV_FIELDS,
+                            parse_attk)
+
+
+def make_frame(tick=0x12345678, dt_us=5000, valid=0x0F,
+               acc=(0, 1000, 0), gyro=(0, 0, 0),
+               qs=((32768, 0, 0, 0), (32768, 0, 0, 0),
+                   (32768, 0, 0, 0)),
+               kp=(16384, 32768, 65536), skip=2, drop=1,
+               tmax=1200, seq=7):
+    return struct.pack(
+        ATTK_HDR, ATTK_MAGIC, tick, dt_us, valid,
+        acc[0], acc[1], acc[2], gyro[0], gyro[1], gyro[2],
+        *qs[0], *qs[1], *qs[2], *kp, skip, drop, tmax, seq)
+
+
+def test_parse():
+    frame = make_frame()
+    assert len(frame) == ATTK_LEN
+    rec = parse_attk(frame)
+    assert rec is not None
+    assert rec["tick"] == 0x12345678
+    assert rec["dt_us"] == 5000 and rec["valid_mask"] == 0x0F
+    assert rec["sample_valid"] == 1
+    assert (rec["group0_valid"], rec["group1_valid"],
+            rec["group2_valid"]) == (1, 1, 1)
+    assert (rec["acc_x_mg"], rec["acc_y_mg"], rec["acc_z_mg"]) == (0, 1000, 0)
+    assert rec["acc_g"] == "1.0000"
+    assert (rec["kp0_q15"], rec["kp1_q15"], rec["kp2_q15"]) == (
+        16384, 32768, 65536)
+    assert rec["skip"] == 2 and rec["uart_drop"] == 1
+    assert rec["tick_max_us"] == 1200 and rec["seq"] == 7
+    assert abs(float(rec["roll_0_deg"])) < 1e-6
+    assert abs(float(rec["pitch_0_deg"])) < 1e-6
+
+    # 30° roll 四元数：q=(cos15°, sin15°,0,0)，解析应回到 30°。
+    q30 = (int(round(math.cos(math.radians(15)) * 32768)),
+           int(round(math.sin(math.radians(15)) * 32768)), 0, 0)
+    rec = parse_attk(make_frame(qs=(q30, q30, q30)))
+    assert rec is not None
+    assert abs(float(rec["roll_0_deg"]) - 30.0) < 0.01
+
+
+def test_reject():
+    assert parse_attk(b"") is None
+    assert parse_attk(b"ATK\x01" + b"\0" * 10) is None
+    bad = bytearray(make_frame())
+    bad[0] = ord("X")
+    assert parse_attk(bytes(bad)) is None
+    # CSV 必须包含同拍输入、三组结果和单位。
+    for key in ("acc_x_mg", "gyro_x_q10", "q0_w", "q1_w", "q2_w",
+                "roll_0_deg", "pitch_2_deg", "kp0_q15", "kp2_q15",
+                "valid_mask", "skip", "tick_max_us"):
+        assert key in CSV_FIELDS
+
+
+def main():
+    test_parse()
+    test_reject()
+    print("PASS attitude Kp parser: ATTK fields, 30deg roll, reject bad")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

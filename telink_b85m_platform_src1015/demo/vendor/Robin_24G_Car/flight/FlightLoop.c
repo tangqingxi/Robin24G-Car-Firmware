@@ -11,6 +11,9 @@ extern unsigned int clock_time(void);
 #if C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH
 #include "YawBiasAllocBench.h"
 #endif
+#if C_ATT_KP_BENCH
+#include "AttitudeKpBench.h"
+#endif
 #include "VerticalControl.h"
 #include "RcInput.h"
 #include "AttitudeControl.h"
@@ -176,6 +179,9 @@ void FlightLoop_Init(void)
 #if C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH
 	YawBiasAllocBench_Init(now);
 #endif
+#if C_ATT_KP_BENCH
+	AttitudeKpBench_Init(now);
+#endif
 	s_fl.next_tick = now + FLIGHT_PERIOD_TICKS;
 	s_fl.inited = 1;
 }
@@ -283,6 +289,9 @@ void FlightLoop_Process(void)
 #if C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH
 	YawBiasAllocBench_TickStart(now, s_fl.next_tick);
 #endif
+#if C_ATT_KP_BENCH
+	AttitudeKpBench_TickStart(now);
+#endif
 
 	RcInput_UpdateTimeouts(&s_fl.rc, now);
 	// 必须在下面的 t3488_read_6axis/Euler 之前完成四路清零。
@@ -296,6 +305,9 @@ void FlightLoop_Process(void)
 			AttitudeControl_ClearOutputs(&s_fl.attc);
 			RateTorque_ClearOutputs(&s_fl.rate_torque);
 			FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_ATT);
+#if C_ATT_KP_BENCH
+			AttitudeKpBench_MarkInvalid();
+#endif
 		} else {
 			for (i = 0; i < 3; i++) {
 				s_fl.rate[i] = imu.gyro_q10[i];
@@ -304,8 +316,15 @@ void FlightLoop_Process(void)
 			bench_gyro_raw_z = imu.raw_gyro[2];
 			bench_imu_valid = 1;
 #endif
+#if C_ATT_KP_BENCH
+			AttitudeKpBench_BeforeEstimate(&s_fl.attitude, now);
+#endif
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
+#if C_ATT_KP_BENCH
+			AttitudeKpBench_AfterEstimate(&s_fl.attitude, &imu,
+										  att_updated);
+#endif
 			if (att_updated) {
 				FlightSafety_NoteAttitude(&s_fl.safety);
 			}
@@ -358,7 +377,7 @@ void FlightLoop_Process(void)
 
 	FlightSafety_UpdateFaults(&s_fl.safety, s_fl.rc.link, s_fl.rc.cmd_ok,
 							  att_updated, ctrl_ok);
-#if !C_YAW_BIAS_BENCH
+#if !C_YAW_BIAS_BENCH && !C_ATT_KP_BENCH
 	int base_pwm = MotorMixer_Thrust(thr_cmd);
 #endif
 	{
@@ -380,6 +399,17 @@ void FlightLoop_Process(void)
 			}
 			FlightSafety_Apply(&s_fl.safety, &mix);
 		}
+#elif C_ATT_KP_BENCH
+		// 姿态 Kp 对比构建：电机保持停转，四路零输出仍过安全门锁存。
+		mix.front = 0;
+		mix.rear = 0;
+		mix.left = 0;
+		mix.right = 0;
+		mix.limited = 0;
+		for (i = 0; i < 4; i++) {
+			mix.thrust_q16[i] = 0;
+		}
+		FlightSafety_Apply(&s_fl.safety, &mix);
 #elif C_ALLOC_PERF_BENCH
 		YawBiasAllocBench_AllocStart(clock_time());
 		MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd, &mix);
@@ -402,6 +432,7 @@ void FlightLoop_Process(void)
 		VerticalControl_Service(&s_vertical_control, clock_time(), pwm);
 	}
 #endif
+#if !C_ATT_KP_BENCH
 	{
 		const euler_q_t *att = NULL;
 
@@ -412,6 +443,11 @@ void FlightLoop_Process(void)
 		}
 		AttitudeTelemetry_Service(now, att);
 	}
+#endif
+#if C_ATT_KP_BENCH
+	AttitudeKpBench_Service(clock_time(), &s_fl.attitude, s_fl.missed_ticks);
+	AttitudeKpBench_TickEnd(clock_time());
+#endif
 #if C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH
 	{
 		u16 actual_pwm[4];

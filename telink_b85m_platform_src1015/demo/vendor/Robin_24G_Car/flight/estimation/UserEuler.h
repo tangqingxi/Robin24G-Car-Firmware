@@ -71,6 +71,13 @@ att_u8 Euler_InitFromAccel(euler_q_t *m, const att_i32 acc_mg[3], att_u32 t_ms);
 att_u8 Euler_Update(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q10[3],
                     att_i32 dt_100us, att_u32 t_ms);
 
+#if C_ATT_KP_BENCH
+/* 带显式 Q15 Kp 的同款更新：0.5/1.0/2.0 为 16384/32768/65536。
+ * Kp=2.0 的乘积在函数内部用 64 位中间量，参数和状态仍为 32 位。 */
+att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q10[3],
+                      att_i32 dt_100us, att_u32 t_ms, att_i32 kp_q15);
+#endif
+
 // 陀螺原始计数 → Q10 rad/s（先按 1/64 LSB 扣掉零偏，再乘移）
 //   raw_lsb : 已经映射到 FRD 的原始计数
 //   bias_q6 : 实测零偏，单位 1/64 LSB（例如 -1.1552 LSB → -74）

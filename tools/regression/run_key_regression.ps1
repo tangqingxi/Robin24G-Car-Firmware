@@ -206,6 +206,20 @@ try {
         '-DC_FLIGHT_CONTROL_EN=1', '-DMODEL_INERTIA_ROLL_Q20=74',
         '-fpack-struct')
 
+    Invoke-Case 'attitude_kp' @(
+        (Join-Path $Here 'test_att_kp.c'),
+        (Join-Path $Estimation 'UserEuler.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_ATT_KP_BENCH=1')
+
+    Invoke-Case 'att_kp_bench' @(
+        (Join-Path $Here 'test_att_kp_bench.c'),
+        (Join-Path $Measurement 'AttitudeKpBench.c'),
+        (Join-Path $Estimation 'AttitudeEstimate.c'),
+        (Join-Path $Estimation 'UserEuler.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_ATT_KP_BENCH=1')
+
     Invoke-Case 'attitude_rate_target' @(
         (Join-Path $Here 'test_attitude_rate_target.c'),
         (Join-Path $Control 'AttitudeControl.c')
@@ -270,7 +284,8 @@ try {
     $env:PYTHONIOENCODING = 'utf-8'
     foreach ($test in @('test_baro_export.py', 'test_baro_fixed_v4_export.py',
             'test_package_bin.py', 'test_baro64_ui.py',
-            'test_baro_comp_entry.py', 'test_yaw_bench_parser.py')) {
+            'test_baro_comp_entry.py', 'test_yaw_bench_parser.py',
+            'test_att_kp_parser.py')) {
         python (Join-Path $Here $test)
         if ($LASTEXITCODE -ne 0) { throw ($test + ' failed') }
     }
