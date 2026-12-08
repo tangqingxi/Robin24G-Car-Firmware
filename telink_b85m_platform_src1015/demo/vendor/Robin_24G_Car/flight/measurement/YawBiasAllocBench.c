@@ -1,25 +1,25 @@
 /*
  * YawBiasAllocBench.c
  *
- * 联合台架诊断：
- *   1. 偏航陀螺零偏测量：四路等 PWM 档位，记录 Z 轴原始/校正陀螺和 yaw 目标；
- *   2. 持续饱和性能测量：正常控制路径下统计分配器和整拍耗时、饱和段和丢帧。
+ * 联合台架诊断拆成两个独立构建：
+ *   C_YAW_BIAS_BENCH=1   偏航陀螺零偏测量，只发 YBS，解锁后自动跑一次
+ *                        0 → 176 → 0 → 230 → 0 → 176 → 0；
+ *   C_ALLOC_PERF_BENCH=1 持续饱和性能测量，只发 YBA，解锁后直接走正式
+ *                        控制链，由遥控杆触发饱和。
  *
- * 只在 C_YAW_BIAS_ALLOC_BENCH=1 的诊断构建里编译。正式基线为 0。
+ * 两个宏默认都为 0，且不能同时打开。正式基线不编译本文件内容。
  *
  * 诊断帧（10 Hz，非阻塞）：
  *   YBS,tick,seq,mode,phase,stable,setpoint,p0..p3,gz_raw,gz_q10,ytgt,
- *       temp_valid,temp,valid_n,gz_raw_mean,gz_q10_mean
+ *       temp_valid,temp,valid_n,gz_raw_mean,gz_q10_mean,
+ *       run_state,step,step_total,step_mask,missing_mask
  *   YBA,tick,seq,mode,phase,lim,srp,syaw,seg,win,amean,amax,tmean,tmax,
  *       uamax,samax,utmax,stmax,sat,satrun,s1,s2,udrop,miss,
- *       base_pwm,p0..p3
- *
- * 整拍耗时在诊断组帧和非阻塞 UART 提交之后才测量，并进入下一个窗口统计；
- * 当前帧只回传上一窗口已经完成的统计。
+ *       base_pwm,p0..p3,over5,deadline
  */
 #include "FlightConfig.h"
 
-#if C_YAW_BIAS_ALLOC_BENCH
+#if C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH
 
 #include "YawBiasAllocBench.h"
 
@@ -28,78 +28,17 @@ extern unsigned int clock_time(void);
 u8 UartTrySend(unsigned char *dat, unsigned char len);
 #ifndef FLIGHT_HOST_TEST
 unsigned char *UartIdleTxBuffer(void);
-#else
-static char s_frame[152];
 #endif
 
+#if C_ALLOC_PERF_BENCH
+#define YB_FRAME_MAX 164
+#else
 #define YB_FRAME_MAX 152
+#endif
 
-static u8 s_mode;
-static u8 s_phase;
-static u8 s_armed;
-static u8 s_armed_prev;
-static u8 s_stable;
-static u16 s_key_prev;
-static u32 s_step_start;
-
-static u16 s_setpoint;
-
-static u8 s_limited;
-static u16 s_srp_q15;
-static u16 s_syaw_q15;
-static u8 s_segment;
-
-static u32 s_tick_start;
-static u32 s_alloc_start;
-static u8 s_have_tick_start;
-static u8 s_have_alloc_start;
-static u16 s_alloc_us;
-
-static u8 s_frame_ticks;
-static u8 s_win_ticks;
-static u8 s_win_alloc_n;
-static u32 s_win_alloc_sum;
-static u16 s_win_alloc_max;
-static u8 s_win_tick_n;
-static u32 s_win_tick_sum;
-static u16 s_win_tick_max;
-
-static u16 s_unsat_alloc_max;
-static u16 s_sat_alloc_max;
-static u16 s_unsat_tick_max;
-static u16 s_sat_tick_max;
-static u32 s_sat_ticks;
-static u16 s_sat_run;
-static u16 s_sat_max_run;
-static u32 s_seg1_ticks;
-static u32 s_seg2_ticks;
-static u16 s_uart_drop;
-static u32 s_missed_total;
-static u16 s_last_missed;
-static u16 s_seq;
-
-/* 模式 2 本轮统计只用安全门之后的 armed 状态。 */
-static u8 s_stat_armed;
-static u8 s_pending_armed;
-static u16 s_pending_tick_us;
-static u8 s_pending_limited;
-
-/* 上一拍样本，下一帧使用，避免帧里混入尚未完成的当前拍。 */
-static u16 s_last_setpoint;
-static u8 s_last_phase;
-static u8 s_last_stable;
-static u16 s_last_pwm[4];
-static u16 s_last_base_pwm;
-static s16 s_last_yaw_tgt_q10;
-static s16 s_last_gz_raw;
-static s32 s_last_gz_q10;
-
-/* YBS 稳定窗口：不跨档，不含 IMU 失败或换档过渡拍。 */
-static u16 s_yb_valid_n;
-static s32 s_yb_raw_sum;
-static s32 s_yb_q10_sum;
-static u16 s_yb_last_setpoint;
-static u8 s_yb_have_setpoint;
+#ifdef FLIGHT_HOST_TEST
+static char s_frame[YB_FRAME_MAX];
+#endif
 
 static char *yb_put_str(char *p, const char *s)
 {
@@ -179,16 +118,101 @@ static u16 yb_us16(u32 us)
 	return us > 65535u ? 65535u : (u16)us;
 }
 
-static u16 yb_phase_setpoint(u8 phase)
+/* ---------------- 公共状态 ---------------- */
+static u16 s_seq;
+static u16 s_uart_drop;
+static u8 s_frame_ticks;
+static u32 s_tick_start;
+static u8 s_have_tick_start;
+static u32 s_deadline;
+static u8 s_phase;
+static u16 s_setpoint;
+
+static u16 s_last_setpoint;
+static u8 s_last_phase;
+static u8 s_last_stable;
+static u16 s_last_pwm[4];
+static u16 s_last_base_pwm;
+static s16 s_last_yaw_tgt_q10;
+static s16 s_last_gz_raw;
+static s32 s_last_gz_q10;
+
+#if C_YAW_BIAS_BENCH
+/* 偏航零偏自动档位。 */
+static u8 s_run_state;
+static u8 s_step;
+static u8 s_step_mask;
+static u8 s_missing_mask;
+static u8 s_stable;
+static u8 s_armed_prev;
+static u32 s_step_start;
+
+static u8 s_last_run_state;
+static u8 s_last_step;
+static u8 s_last_step_mask;
+static u8 s_last_missing_mask;
+
+/* YBS 稳定窗口：不跨档，不含 IMU 失败或换档过渡拍。 */
+static u16 s_yb_valid_n;
+static s32 s_yb_raw_sum;
+static s32 s_yb_q10_sum;
+static u16 s_yb_last_setpoint;
+static u8 s_yb_have_setpoint;
+
+static const u16 s_seq_pwm[YB_SEQ_STEPS] = {
+	0u, YB_YAW_PWM_LOW, 0u, YB_YAW_PWM_HIGH, 0u, YB_YAW_PWM_LOW, 0u
+};
+
+static u32 yb_step_ms(u8 step)
 {
-	if (phase == 1 || phase == 5) {
-		return (u16)YB_YAW_PWM_LOW;
-	}
-	if (phase == 3) {
-		return (u16)YB_YAW_PWM_HIGH;
-	}
-	return 0;
+	return (step == 1u || step == 3u || step == 5u)
+		   ? YB_YAW_DWELL_MS : YB_YAW_STOP_MS;
 }
+
+static void yb_reset_yb_window(void)
+{
+	s_yb_valid_n = 0;
+	s_yb_raw_sum = 0;
+	s_yb_q10_sum = 0;
+	s_yb_have_setpoint = 0;
+}
+#else
+/* 饱和性能窗口和累计统计。 */
+static u8 s_limited;
+static u16 s_srp_q15;
+static u16 s_syaw_q15;
+static u8 s_segment;
+static u16 s_alloc_us;
+static u32 s_alloc_start;
+static u8 s_have_alloc_start;
+
+static u8 s_win_ticks;
+static u8 s_win_alloc_n;
+static u32 s_win_alloc_sum;
+static u16 s_win_alloc_max;
+static u8 s_win_tick_n;
+static u32 s_win_tick_sum;
+static u16 s_win_tick_max;
+
+static u16 s_unsat_alloc_max;
+static u16 s_sat_alloc_max;
+static u16 s_unsat_tick_max;
+static u16 s_sat_tick_max;
+static u32 s_sat_ticks;
+static u16 s_sat_run;
+static u16 s_sat_max_run;
+static u32 s_seg1_ticks;
+static u32 s_seg2_ticks;
+static u32 s_missed_total;
+static u16 s_last_missed;
+static u32 s_over5_ticks;
+static u32 s_deadline_miss_ticks;
+
+/* 本轮统计只用安全门之后的 armed 状态。 */
+static u8 s_stat_armed;
+static u8 s_pending_armed;
+static u16 s_pending_tick_us;
+static u8 s_pending_limited;
 
 static void yb_reset_window(void)
 {
@@ -201,18 +225,9 @@ static void yb_reset_window(void)
 	s_win_tick_max = 0;
 }
 
-static void yb_reset_yb_window(void)
-{
-	s_yb_valid_n = 0;
-	s_yb_raw_sum = 0;
-	s_yb_q10_sum = 0;
-	s_yb_have_setpoint = 0;
-}
-
 static void yb_reset_round(void)
 {
 	yb_reset_window();
-	yb_reset_yb_window();
 	s_unsat_alloc_max = 0;
 	s_sat_alloc_max = 0;
 	s_unsat_tick_max = 0;
@@ -224,123 +239,141 @@ static void yb_reset_round(void)
 	s_seg2_ticks = 0;
 	s_missed_total = 0;
 	s_last_missed = 0;
+	s_over5_ticks = 0;
+	s_deadline_miss_ticks = 0;
 	s_pending_armed = 0;
 	s_pending_tick_us = 0;
 	s_pending_limited = 0;
 	s_frame_ticks = 0;
 }
+#endif
 
 static u8 yb_send_frame(u32 now, char *frame)
 {
 	char *p = frame;
 	u32 n;
+	u8 i;
+#if C_ALLOC_PERF_BENCH
 	u32 alloc_mean = 0;
 	u32 tick_mean = 0;
+#endif
+#if C_YAW_BIAS_BENCH
 	s32 raw_mean = 0;
 	s32 q10_mean = 0;
-	u8 i;
 
+	if (s_yb_valid_n) {
+		raw_mean = s_yb_raw_sum / (s32)s_yb_valid_n;
+		q10_mean = s_yb_q10_sum / (s32)s_yb_valid_n;
+	}
+
+	p = yb_put_str(p, "YBS,");
+	p = yb_put_hex32(p, now);
+	*p++ = ',';
+	p = yb_put_u32(p, s_seq);
+	*p++ = ',';
+	p = yb_put_u32(p, 1u);
+	*p++ = ',';
+	p = yb_put_u32(p, s_last_phase);
+	*p++ = ',';
+	p = yb_put_u32(p, s_last_stable);
+	*p++ = ',';
+	p = yb_put_u32(p, s_last_setpoint);
+	for (i = 0; i < 4; i++) {
+		*p++ = ',';
+		p = yb_put_u32(p, s_last_pwm[i]);
+	}
+	*p++ = ',';
+	p = yb_put_s32_lim(p, s_last_gz_raw, 6);
+	*p++ = ',';
+	p = yb_put_s32_lim(p, s_last_gz_q10, 6);
+	*p++ = ',';
+	p = yb_put_s32_lim(p, s_last_yaw_tgt_q10, 6);
+	// 当前 IMU 没有可直接读取的温度，temp_valid=0，温度字段留空。
+	*p++ = ',';
+	p = yb_put_u32(p, 0);
+	*p++ = ',';
+	*p++ = '-';
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_yb_valid_n, 5);
+	*p++ = ',';
+	p = yb_put_s32_lim(p, raw_mean, 6);
+	*p++ = ',';
+	p = yb_put_s32_lim(p, q10_mean, 6);
+	*p++ = ',';
+	p = yb_put_u32(p, s_last_run_state);
+	*p++ = ',';
+	p = yb_put_u32(p, s_last_step);
+	*p++ = ',';
+	p = yb_put_u32(p, YB_SEQ_STEPS);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_last_step_mask, 3);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_last_missing_mask, 3);
+#else
 	if (s_win_alloc_n) {
 		alloc_mean = s_win_alloc_sum / s_win_alloc_n;
 	}
 	if (s_win_tick_n) {
 		tick_mean = s_win_tick_sum / s_win_tick_n;
 	}
-	if (s_yb_valid_n) {
-		raw_mean = s_yb_raw_sum / (s32)s_yb_valid_n;
-		q10_mean = s_yb_q10_sum / (s32)s_yb_valid_n;
-	}
 
-	if (s_mode == YB_MODE_YAW_BIAS) {
-		p = yb_put_str(p, "YBS,");
-		p = yb_put_hex32(p, now);
+	p = yb_put_str(p, "YBA,");
+	p = yb_put_hex32(p, now);
+	*p++ = ',';
+	p = yb_put_u32(p, s_seq);
+	*p++ = ',';
+	p = yb_put_u32(p, 2u);
+	*p++ = ',';
+	p = yb_put_u32(p, s_phase);
+	*p++ = ',';
+	p = yb_put_u32(p, s_limited);
+	*p++ = ',';
+	p = yb_put_u32(p, s_srp_q15);
+	*p++ = ',';
+	p = yb_put_u32(p, s_syaw_q15);
+	*p++ = ',';
+	p = yb_put_u32(p, s_segment);
+	*p++ = ',';
+	p = yb_put_u32(p, s_win_ticks);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, alloc_mean, 4);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_win_alloc_max, 4);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, tick_mean, 4);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_win_tick_max, 4);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_unsat_alloc_max, 4);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_sat_alloc_max, 4);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_unsat_tick_max, 4);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_sat_tick_max, 4);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_sat_ticks, 6);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_sat_max_run, 4);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_seg1_ticks, 6);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_seg2_ticks, 6);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_uart_drop, 6);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_missed_total, 6);
+	*p++ = ',';
+	p = yb_put_u32(p, s_last_base_pwm);
+	for (i = 0; i < 4; i++) {
 		*p++ = ',';
-		p = yb_put_u32(p, s_seq);
-		*p++ = ',';
-		p = yb_put_u32(p, s_mode);
-		*p++ = ',';
-		p = yb_put_u32(p, s_last_phase);
-		*p++ = ',';
-		p = yb_put_u32(p, s_last_stable);
-		*p++ = ',';
-		p = yb_put_u32(p, s_last_setpoint);
-		for (i = 0; i < 4; i++) {
-			*p++ = ',';
-			p = yb_put_u32(p, s_last_pwm[i]);
-		}
-		*p++ = ',';
-		p = yb_put_s32_lim(p, s_last_gz_raw, 6);
-		*p++ = ',';
-		p = yb_put_s32_lim(p, s_last_gz_q10, 6);
-		*p++ = ',';
-		p = yb_put_s32_lim(p, s_last_yaw_tgt_q10, 6);
-		// 当前 IMU 没有可直接读取的温度，temp_valid=0，温度字段留空。
-		*p++ = ',';
-		p = yb_put_u32(p, 0);
-		*p++ = ',';
-		*p++ = '-';
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_yb_valid_n, 5);
-		*p++ = ',';
-		p = yb_put_s32_lim(p, raw_mean, 6);
-		*p++ = ',';
-		p = yb_put_s32_lim(p, q10_mean, 6);
-	} else if (s_mode == YB_MODE_SAT_PERF) {
-		p = yb_put_str(p, "YBA,");
-		p = yb_put_hex32(p, now);
-		*p++ = ',';
-		p = yb_put_u32(p, s_seq);
-		*p++ = ',';
-		p = yb_put_u32(p, s_mode);
-		*p++ = ',';
-		p = yb_put_u32(p, s_phase);
-		*p++ = ',';
-		p = yb_put_u32(p, s_limited);
-		*p++ = ',';
-		p = yb_put_u32(p, s_srp_q15);
-		*p++ = ',';
-		p = yb_put_u32(p, s_syaw_q15);
-		*p++ = ',';
-		p = yb_put_u32(p, s_segment);
-		*p++ = ',';
-		p = yb_put_u32(p, s_win_ticks);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, alloc_mean, 4);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_win_alloc_max, 4);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, tick_mean, 4);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_win_tick_max, 4);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_unsat_alloc_max, 4);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_sat_alloc_max, 4);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_unsat_tick_max, 4);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_sat_tick_max, 4);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_sat_ticks, 6);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_sat_max_run, 4);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_seg1_ticks, 6);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_seg2_ticks, 6);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_uart_drop, 6);
-		*p++ = ',';
-		p = yb_put_u32_lim(p, s_missed_total, 6);
-		*p++ = ',';
-		p = yb_put_u32(p, s_last_base_pwm);
-		for (i = 0; i < 4; i++) {
-			*p++ = ',';
-			p = yb_put_u32(p, s_last_pwm[i]);
-		}
-	} else {
-		return 1;
+		p = yb_put_u32(p, s_last_pwm[i]);
 	}
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_over5_ticks, 6);
+	*p++ = ',';
+	p = yb_put_u32_lim(p, s_deadline_miss_ticks, 6);
+#endif
 	*p++ = '\n';
 	n = (u32)(p - frame);
 	if (n > YB_FRAME_MAX) {
@@ -357,113 +390,123 @@ static u8 yb_send_frame(u32 now, char *frame)
 
 void YawBiasAllocBench_Init(u32 now)
 {
-	s_mode = YB_MODE_OFF;
-	s_phase = 0;
-	s_armed = 0;
-	s_armed_prev = 0;
-	s_stable = 0;
-	s_key_prev = 0;
-	s_step_start = now;
-	s_setpoint = 0;
-	s_last_phase = 0;
-	s_tick_start = now;
-	s_alloc_start = now;
-	s_have_tick_start = 0;
-	s_have_alloc_start = 0;
-	s_alloc_us = 0;
-	s_uart_drop = 0;
+	u8 i;
+
 	s_seq = 0;
-	s_last_missed = 0;
-	s_stat_armed = 0;
-	yb_reset_round();
-}
-
-u8 YawBiasAllocBench_OnKey(u16 key, u8 armed, u32 now)
-{
-	u8 new_key = (key & YB_ENTRY_KEY) && !(s_key_prev & YB_ENTRY_KEY);
-
-	s_key_prev = key;
-	if (!new_key) {
-		return 0;
+	s_uart_drop = 0;
+	s_frame_ticks = 0;
+	s_tick_start = now;
+	s_have_tick_start = 0;
+	s_deadline = now;
+	s_setpoint = 0;
+	s_last_setpoint = 0;
+	s_last_phase = 0;
+	s_last_stable = 0;
+	s_last_base_pwm = 0;
+	s_last_yaw_tgt_q10 = 0;
+	s_last_gz_raw = 0;
+	s_last_gz_q10 = 0;
+	for (i = 0; i < 4; i++) {
+		s_last_pwm[i] = 0;
 	}
-	// 模式切换只允许在上锁时进行；解锁状态下忽略。
-	if (armed) {
-		return 1;
-	}
-	s_mode = (u8)((s_mode + 1u) % 3u);
-	s_phase = 0;
-	s_step_start = now;
+#if C_YAW_BIAS_BENCH
+	s_run_state = YB_RUN_WAIT;
+	s_step = 0;
+	s_step_mask = 0;
+	s_missing_mask = 0;
 	s_stable = 0;
 	s_armed_prev = 0;
-	s_setpoint = 0;
-	s_stat_armed = 0;
-	yb_reset_round();
-	return 1;
-}
-
-void YawBiasAllocBench_Service(u32 now, u8 armed)
-{
-	u32 dur_ms;
-	u32 elapsed_ms;
-
-	s_armed = armed;
-	if (s_mode == YB_MODE_YAW_BIAS) {
-		if (!armed) {
-			s_phase = 0;
-			s_step_start = now;
-			s_stable = 0;
-			s_armed_prev = 0;
-			return;
-		}
-		if (!s_armed_prev) {
-			s_armed_prev = 1;
-			s_phase = 0;
-			s_step_start = now;
-			s_stable = 0;
-			return;
-		}
-		dur_ms = (s_phase == 1 || s_phase == 3 || s_phase == 5)
-				 ? YB_YAW_DWELL_MS : YB_YAW_STOP_MS;
-		elapsed_ms = (now - s_step_start) / FLIGHT_TICKS_PER_MS;
-		if (s_phase < 6 && elapsed_ms >= dur_ms) {
-			s_phase++;
-			s_step_start += dur_ms * FLIGHT_TICKS_PER_MS;
-			s_stable = 0;
-			return;
-		}
-		s_stable = elapsed_ms >= YB_YAW_STABLE_MS;
-	} else if (s_mode == YB_MODE_SAT_PERF) {
-		s_phase = armed ? 1 : 0;
-		s_armed_prev = armed;
-	} else {
-		s_phase = 0;
-		s_armed_prev = armed;
-	}
-}
-
-u8 YawBiasAllocBench_GetPwm(u16 pwm[4])
-{
-	u16 sp = 0;
-
-	if (s_mode != YB_MODE_YAW_BIAS) {
-		return 0;
-	}
-	if (s_armed) {
-		sp = yb_phase_setpoint(s_phase);
-	}
-	pwm[0] = sp;
-	pwm[1] = sp;
-	pwm[2] = sp;
-	pwm[3] = sp;
-	s_setpoint = sp;
-	// 诊断 PWM 模式不经过分配器，分配状态按全量记录。
+	s_step_start = now;
+	s_last_run_state = YB_RUN_WAIT;
+	s_last_step = 0;
+	s_last_step_mask = 0;
+	s_last_missing_mask = 0;
+	yb_reset_yb_window();
+#else
+	s_phase = 0;
 	s_limited = 0;
 	s_srp_q15 = 32768;
 	s_syaw_q15 = 32768;
 	s_segment = 0;
-	return 1;
+	s_alloc_us = 0;
+	s_alloc_start = now;
+	s_have_alloc_start = 0;
+	s_stat_armed = 0;
+	yb_reset_round();
+#endif
 }
 
+void YawBiasAllocBench_Service(u32 now, u8 armed)
+{
+#if C_YAW_BIAS_BENCH
+	if (!armed) {
+		if (s_run_state == YB_RUN_RUNNING) {
+			s_run_state = YB_RUN_ABORT;
+			s_missing_mask = (u8)(0x7Fu & ~s_step_mask);
+		}
+		s_stable = 0;
+		s_setpoint = 0;
+		s_armed_prev = 0;
+		s_phase = s_step;
+		return;
+	}
+	if (!s_armed_prev) {
+		// 原有低杆解锁动作启动一轮自动档位。
+		s_armed_prev = 1;
+		s_run_state = YB_RUN_RUNNING;
+		s_step = 0;
+		s_step_start = now;
+		s_step_mask = 0;
+		s_missing_mask = 0;
+		s_stable = 0;
+		yb_reset_yb_window();
+		s_setpoint = s_seq_pwm[0];
+		s_phase = s_step;
+		return;
+	}
+	if (s_run_state == YB_RUN_RUNNING) {
+		u32 dur = yb_step_ms(s_step) * FLIGHT_TICKS_PER_MS;
+		u32 elapsed = now - s_step_start;
+
+		if (elapsed >= dur) {
+			s_step++;
+			if (s_step >= YB_SEQ_STEPS) {
+				s_step = YB_SEQ_STEPS - 1;
+				s_run_state = YB_RUN_DONE;
+				s_missing_mask = (u8)(0x7Fu & ~s_step_mask);
+				s_setpoint = 0;
+				s_stable = 0;
+			} else {
+				s_step_start += dur;
+				s_setpoint = s_seq_pwm[s_step];
+				s_stable = 0;
+			}
+		} else {
+			s_stable = (elapsed
+						>= YB_YAW_STABLE_MS * FLIGHT_TICKS_PER_MS);
+			s_setpoint = s_seq_pwm[s_step];
+		}
+	} else {
+		s_setpoint = 0;
+		s_stable = 0;
+	}
+	s_phase = s_step;
+#else
+	(void)now;
+	s_phase = armed ? 1u : 0u;
+#endif
+}
+
+#if C_YAW_BIAS_BENCH
+u8 YawBiasAllocBench_GetPwm(u16 pwm[4])
+{
+	pwm[0] = s_setpoint;
+	pwm[1] = s_setpoint;
+	pwm[2] = s_setpoint;
+	pwm[3] = s_setpoint;
+	return 1;
+}
+#else
 void YawBiasAllocBench_RecordMix(const MotorMixerOutput *mix)
 {
 	if (!mix) {
@@ -473,12 +516,6 @@ void YawBiasAllocBench_RecordMix(const MotorMixerOutput *mix)
 	s_srp_q15 = mix->s_rp_q15;
 	s_syaw_q15 = mix->s_yaw_q15;
 	s_segment = mix->segment;
-}
-
-void YawBiasAllocBench_TickStart(u32 now)
-{
-	s_tick_start = now;
-	s_have_tick_start = 1;
 }
 
 void YawBiasAllocBench_AllocStart(u32 now)
@@ -496,15 +533,82 @@ void YawBiasAllocBench_AllocEnd(u32 now, const MotorMixerOutput *mix)
 	s_alloc_us = yb_us16(yb_ticks_to_us(now - s_alloc_start));
 	YawBiasAllocBench_RecordMix(mix);
 }
+#endif
+
+void YawBiasAllocBench_TickStart(u32 now, u32 deadline)
+{
+	s_tick_start = now;
+	s_deadline = deadline;
+	s_have_tick_start = 1;
+}
 
 void YawBiasAllocBench_TickEnd(u32 now, const u16 pwm[4], u16 base_pwm,
 							   s32 yaw_target_q10, s16 gyro_z_raw,
 							   s32 gyro_z_q10, u8 imu_valid, u8 armed,
 							   u16 missed_ticks)
 {
+	u8 i;
+#if C_YAW_BIAS_BENCH
+	if (!s_have_tick_start) {
+		return;
+	}
+	s_have_tick_start = 0;
+
+	if (!armed && s_run_state == YB_RUN_RUNNING) {
+		s_run_state = YB_RUN_ABORT;
+		s_missing_mask = (u8)(0x7Fu & ~s_step_mask);
+		s_stable = 0;
+		s_setpoint = 0;
+	}
+
+	if (!s_yb_have_setpoint || s_setpoint != s_yb_last_setpoint) {
+		yb_reset_yb_window();
+		s_yb_last_setpoint = s_setpoint;
+		s_yb_have_setpoint = 1;
+	}
+	if (armed && s_run_state == YB_RUN_RUNNING && s_stable && imu_valid) {
+		if (s_yb_valid_n < 60000u) {
+			s_yb_valid_n++;
+			s_yb_raw_sum += gyro_z_raw;
+			s_yb_q10_sum += gyro_z_q10;
+		}
+		s_step_mask |= (u8)(1u << s_step);
+	}
+
+	if (s_frame_ticks >= YB_WINDOW_TICKS) {
+#ifdef FLIGHT_HOST_TEST
+		char *frame = s_frame;
+#else
+		char *frame = (char *)UartIdleTxBuffer();
+		if (!frame) {
+			s_uart_drop++;
+		}
+#endif
+		if (frame) {
+			yb_send_frame(now, frame);
+		}
+		s_frame_ticks = 0;
+	}
+
+	s_last_setpoint = s_setpoint;
+	s_last_phase = s_phase;
+	s_last_stable = s_stable;
+	for (i = 0; i < 4; i++) {
+		s_last_pwm[i] = pwm[i];
+	}
+	s_last_base_pwm = base_pwm;
+	s_last_yaw_tgt_q10 = (s16)yaw_target_q10;
+	s_last_gz_raw = gyro_z_raw;
+	s_last_gz_q10 = gyro_z_q10;
+	s_last_run_state = s_run_state;
+	s_last_step = s_step;
+	s_last_step_mask = s_step_mask;
+	s_last_missing_mask = s_missing_mask;
+	s_frame_ticks++;
+#else
 	u16 missed_delta;
 	u16 tick_us;
-	u8 i;
+	u32 now_after;
 
 	if (!s_have_tick_start) {
 		return;
@@ -512,18 +616,14 @@ void YawBiasAllocBench_TickEnd(u32 now, const u16 pwm[4], u16 base_pwm,
 	s_have_tick_start = 0;
 
 	// 以安全门之后的 armed 为准：解锁开始新一轮，统计只覆盖解锁拍。
-	if (s_mode == YB_MODE_SAT_PERF) {
-		s_phase = armed ? 1 : 0;
-		if (armed && !s_stat_armed) {
-			yb_reset_round();
-			s_stat_armed = 1;
-			s_last_missed = missed_ticks;
-		} else if (!armed && s_stat_armed) {
-			s_stat_armed = 0;
-			// 冻结本轮结果：不重置窗口和累计值，后续帧仍可读最终汇总。
-		}
-	} else {
+	s_phase = armed ? 1u : 0u;
+	if (armed && !s_stat_armed) {
+		yb_reset_round();
+		s_stat_armed = 1;
+		s_last_missed = missed_ticks;
+	} else if (!armed && s_stat_armed) {
 		s_stat_armed = 0;
+		// 冻结本轮结果：不重置窗口和累计值，后续帧仍可读最终汇总。
 	}
 
 	// 上一拍的整拍耗时在上一拍组帧/提交之后才测得，这里补进已完成窗口。
@@ -544,29 +644,26 @@ void YawBiasAllocBench_TickEnd(u32 now, const u16 pwm[4], u16 base_pwm,
 	}
 
 	// 10 Hz 帧只回传上一窗口已完成的统计；组帧/提交完成后再测本拍整拍耗时。
-	if (s_mode != YB_MODE_OFF && s_frame_ticks >= YB_WINDOW_TICKS) {
-		{
+	if (s_frame_ticks >= YB_WINDOW_TICKS) {
 #ifdef FLIGHT_HOST_TEST
-			char *frame = s_frame;
+		char *frame = s_frame;
 #else
-			char *frame = (char *)UartIdleTxBuffer();
-			if (!frame) {
-				s_uart_drop++;
-				frame = 0;
-			}
+		char *frame = (char *)UartIdleTxBuffer();
+		if (!frame) {
+			s_uart_drop++;
+		}
 #endif
-			if (frame) {
-				yb_send_frame(now, frame);
-			}
+		if (frame) {
+			yb_send_frame(now, frame);
 		}
 		s_frame_ticks = 0;
-		if (s_mode == YB_MODE_SAT_PERF && s_stat_armed) {
+		if (s_stat_armed) {
 			yb_reset_window();
 		}
 	}
 
-	// 模式 2 的分配/饱和统计只在本拍安全门之后仍解锁时累计。
-	if (s_mode == YB_MODE_SAT_PERF && armed && s_stat_armed) {
+	// 分配/饱和统计只在本拍安全门之后仍解锁时累计。
+	if (armed && s_stat_armed) {
 		s_win_alloc_sum += s_alloc_us;
 		s_win_alloc_n++;
 		if (s_alloc_us > s_win_alloc_max) {
@@ -598,26 +695,10 @@ void YawBiasAllocBench_TickEnd(u32 now, const u16 pwm[4], u16 base_pwm,
 		s_win_ticks++;
 	}
 
-	// YBS 稳定窗口：不跨档，不含 IMU 失败或换档过渡拍。
-	if (s_mode == YB_MODE_YAW_BIAS) {
-		if (!s_yb_have_setpoint || s_setpoint != s_yb_last_setpoint) {
-			yb_reset_yb_window();
-			s_yb_last_setpoint = s_setpoint;
-			s_yb_have_setpoint = 1;
-		}
-		if (armed && s_stable && imu_valid) {
-			if (s_yb_valid_n < 60000u) {
-				s_yb_valid_n++;
-				s_yb_raw_sum += gyro_z_raw;
-				s_yb_q10_sum += gyro_z_q10;
-			}
-		}
-	}
-
 	// 保存本拍样本，下一帧使用。
 	s_last_setpoint = s_setpoint;
 	s_last_phase = s_phase;
-	s_last_stable = s_stable;
+	s_last_stable = 0;
 	for (i = 0; i < 4; i++) {
 		s_last_pwm[i] = pwm[i];
 	}
@@ -626,23 +707,42 @@ void YawBiasAllocBench_TickEnd(u32 now, const u16 pwm[4], u16 base_pwm,
 	s_last_gz_raw = gyro_z_raw;
 	s_last_gz_q10 = gyro_z_q10;
 
-	if (s_mode != YB_MODE_OFF) {
+	if (s_frame_ticks < 255u) {
 		s_frame_ticks++;
 	}
 
 	// 整拍耗时：从控制拍开始到本拍诊断组帧和非阻塞 UART 提交完成之后。
-	tick_us = yb_us16(yb_ticks_to_us(clock_time() - s_tick_start));
+	now_after = clock_time();
+	tick_us = yb_us16(yb_ticks_to_us(now_after - s_tick_start));
+	if (armed && s_stat_armed) {
+		if (tick_us > FLIGHT_PERIOD_US) {
+			s_over5_ticks++;
+		}
+		if ((s32)(now_after - s_deadline) > 0) {
+			s_deadline_miss_ticks++;
+		}
+	}
 	s_pending_tick_us = tick_us;
-	s_pending_armed = (s_mode == YB_MODE_SAT_PERF) && armed && s_stat_armed;
+	s_pending_armed = armed && s_stat_armed;
 	s_pending_limited = s_limited;
+#endif
 }
 
-u8 YawBiasAllocBench_GetMode(void) { return s_mode; }
-u8 YawBiasAllocBench_GetPhase(void) { return s_phase; }
 u32 YawBiasAllocBench_GetUartDrop(void) { return s_uart_drop; }
+
+#if C_YAW_BIAS_BENCH
+u8 YawBiasAllocBench_GetRunState(void) { return s_run_state; }
+u8 YawBiasAllocBench_GetStep(void) { return s_step; }
+u8 YawBiasAllocBench_GetStepMask(void) { return s_step_mask; }
+u8 YawBiasAllocBench_GetMissingMask(void) { return s_missing_mask; }
+#else
+u8 YawBiasAllocBench_GetPhase(void) { return s_phase; }
 u32 YawBiasAllocBench_GetSatTicks(void) { return s_sat_ticks; }
 u32 YawBiasAllocBench_GetSatMaxRun(void) { return s_sat_max_run; }
 u32 YawBiasAllocBench_GetSeg1Ticks(void) { return s_seg1_ticks; }
 u32 YawBiasAllocBench_GetSeg2Ticks(void) { return s_seg2_ticks; }
+u32 YawBiasAllocBench_GetOver5Ticks(void) { return s_over5_ticks; }
+u32 YawBiasAllocBench_GetDeadlineMissTicks(void) { return s_deadline_miss_ticks; }
+#endif
 
-#endif /* C_YAW_BIAS_ALLOC_BENCH */
+#endif /* C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH */

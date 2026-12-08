@@ -2522,8 +2522,12 @@ def main():
                       help="hb/h/vz height drift diagnostic")
     mode.add_argument("--baro-comp", action="store_true",
                       help="高度/气压联合采集（B6 温补压力/HB + K6 闭环高度/垂速）")
+    mode.add_argument("--yaw-bias", action="store_true",
+                      help="偏航零偏测量（YBS，默认实时窗口 + CSV）")
+    mode.add_argument("--allocator-perf", action="store_true",
+                      help="饱和性能测量（YBA，默认实时窗口 + CSV）")
     mode.add_argument("--yaw-bench", action="store_true",
-                      help="联合台架诊断（YBS 偏航零偏 + YBA 分配计时）")
+                      help="旧联合台架终端采集（兼容旧 CSV/旧帧）")
     args = ap.parse_args()
 
     if args.list:
@@ -2541,6 +2545,12 @@ def main():
     if args.baro_comp:
         from baro_comp_monitor import run_baro_comp
         return run_baro_comp(args, SerialSource, pick_port)
+    if args.yaw_bias:
+        from bench_monitor import run_yaw_bias
+        return run_yaw_bias(args, SerialSource, pick_port)
+    if args.allocator_perf:
+        from bench_monitor import run_alloc_perf
+        return run_alloc_perf(args, SerialSource, pick_port)
     if args.yaw_bench:
         from yaw_bench_monitor import run_yaw_bench
         return run_yaw_bench(args, SerialSource, pick_port)

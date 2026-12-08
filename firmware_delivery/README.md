@@ -45,22 +45,22 @@ Clean + Build。
 截止频率按 Hz 填写。`FlightTuning.h` 变化后，IDE 构建会先重跑
 `gen_vertical_alpha.py`，再重编飞控对象；普通 Build 即可更新固件。
 
-## 联合台架诊断固件
+## 台架诊断固件（两个独立 BIN）
 
 | 用途 | 镜像 | 说明 |
 |---|---|---|
-| 偏航零偏 / 分配计时台架 | [Robin_24G_Car_Flash.bin](versions/yaw_bias_allocator_bench/Robin_24G_Car_Flash.bin) | [YAW_BIAS_ALLOCATOR_BENCH.md](versions/yaw_bias_allocator_bench/YAW_BIAS_ALLOCATOR_BENCH.md) |
+| 偏航零偏测量 | [Robin_24G_Car_yaw_bias_bench.bin](versions/yaw_bias_bench/Robin_24G_Car_yaw_bias_bench.bin) | [YAW_BIAS_BENCH.md](versions/yaw_bias_bench/YAW_BIAS_BENCH.md) |
+| 饱和性能测量 | [Robin_24G_Car_allocator_perf_bench.bin](versions/allocator_perf_bench/Robin_24G_Car_allocator_perf_bench.bin) | [ALLOCATOR_PERF_BENCH.md](versions/allocator_perf_bench/ALLOCATOR_PERF_BENCH.md) |
 
 ```text
-BIN  40,356 字节  SHA256 1D9BB6FBCB0BF0A5DABEBC97A778BF30D5860FFA553E67E2C7631204A021FDF4
-ELF 140,800 字节  SHA256 F4827BF32271271A48EB18F18915ED8373580484FF9B969CEE8ACF82F9523374
-map 225,033 字节  SHA256 46D16A6CFA2628444E139188F5B7E6A47BEC85E1969FCC0DCABBA27B5E70655B
+偏航零偏 BIN 36,612 字节 SHA256 AA2A474CCD9B5E503724B96491FE03EDAF400BDC96C4430D86E71A0470E474FA
+饱和性能 BIN 39,044 字节 SHA256 0592B67DFC2C8CE422C95ECD8E378F988903B4AC75201F2B0366FA349FDBDF57
 烧录地址 0x4000
 ```
 
-诊断固件用 `-DC_YAW_BIAS_ALLOC_BENCH=1` 单独构建，正式基线默认关闭。
-采集命令：`python tools\uart_sensor_monitor.py --yaw-bench --port COM14`。
-上锁时按遥控器“微调”键切换：关 → 偏航零偏 → 饱和性能 → 关。
+偏航零偏：`-DC_YAW_BIAS_BENCH=1`，采集 `python tools\uart_sensor_monitor.py --yaw-bias --port COM14`。
+饱和性能：`-DC_ALLOC_PERF_BENCH=1`，采集 `python tools\uart_sensor_monitor.py --allocator-perf --port COM14`。
+两个宏不能同时打开；正式基线默认都为 0。默认打开实时窗口并写 CSV，关闭窗口保存并释放串口。
 
 ## 辅助固件
 

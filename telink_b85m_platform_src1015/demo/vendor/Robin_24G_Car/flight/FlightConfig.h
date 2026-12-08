@@ -30,14 +30,19 @@
 #define C_FLIGHT_BARO_EN 0
 #endif
 
-// 联合台架诊断：1=启用偏航陀螺零偏测量和持续饱和计时诊断，默认关闭。
-// 正式基线不加这个宏；诊断构建显式传 -DC_YAW_BIAS_ALLOC_BENCH=1。
-#ifndef C_YAW_BIAS_ALLOC_BENCH
-#define C_YAW_BIAS_ALLOC_BENCH 0
+// 联合台架诊断拆成两个独立构建，默认都关闭；两个宏不能同时打开。
+// 偏航零偏：显式传 -DC_YAW_BIAS_BENCH=1。
+// 饱和性能：显式传 -DC_ALLOC_PERF_BENCH=1。
+#ifndef C_YAW_BIAS_BENCH
+#define C_YAW_BIAS_BENCH 0
+#endif
+#ifndef C_ALLOC_PERF_BENCH
+#define C_ALLOC_PERF_BENCH 0
 #endif
 
 // 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
 #define FLIGHT_PERIOD_TICKS        (CLOCK_SYS_CLOCK_HZ / FLIGHT_LOOP_HZ)
+#define FLIGHT_PERIOD_US           (1000000u / FLIGHT_LOOP_HZ)
 #define FLIGHT_TICKS_PER_MS        (CLOCK_SYS_CLOCK_HZ / 1000)
 #define FLIGHT_TICKS_PER_100US     (CLOCK_SYS_CLOCK_HZ / 10000)
 #define FLIGHT_TICKS_PER_US        (CLOCK_SYS_CLOCK_HZ / 1000000)
@@ -53,8 +58,12 @@
 #error "机载飞控的垂向链路只允许 64 Hz/OSR8 温补压力"
 #endif
 
-#if C_YAW_BIAS_ALLOC_BENCH && !C_FLIGHT_CONTROL_EN
-#error "C_YAW_BIAS_ALLOC_BENCH 需要机载飞控"
+#if C_YAW_BIAS_BENCH && C_ALLOC_PERF_BENCH
+#error "偏航零偏和饱和性能是两个独立诊断构建，不能同时打开"
+#endif
+
+#if (C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH) && !C_FLIGHT_CONTROL_EN
+#error "台架诊断构建需要机载飞控"
 #endif
 
 #endif /* FLIGHT_CONFIG_H */

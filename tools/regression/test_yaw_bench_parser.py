@@ -24,12 +24,20 @@ def test_ybs():
     assert rec["temp_valid"] == 0 and rec["temp_raw"] is None
     assert "valid_n" not in rec
 
-    new = old + ",120,-381,-12"
-    rec = parse_yaw_bench_line(new)
+    means = old + ",120,-381,-12"
+    rec = parse_yaw_bench_line(means)
     assert rec is not None
     assert rec["valid_n"] == 120
     assert rec["gyro_z_raw_mean"] == -381
     assert rec["gyro_z_q10_mean"] == -12
+    assert "run_state" not in rec
+
+    new = means + ",2,6,7,127,0"
+    rec = parse_yaw_bench_line(new)
+    assert rec is not None
+    assert rec["run_state"] == 2 and rec["seq_step"] == 6
+    assert rec["seq_total"] == 7
+    assert rec["step_mask"] == 127 and rec["missing_mask"] == 0
 
 
 def test_yba():
@@ -53,12 +61,19 @@ def test_yba():
     assert rec["uart_drop"] == 2 and rec["missed_ticks"] == 1
     assert "base_pwm" not in rec
 
-    new = old + ",190,230,231,232,233"
-    rec = parse_yaw_bench_line(new)
+    pwm = old + ",190,230,231,232,233"
+    rec = parse_yaw_bench_line(pwm)
     assert rec is not None
     assert rec["base_pwm"] == 190
     assert (rec["pwm0"], rec["pwm1"], rec["pwm2"], rec["pwm3"]) == (
         230, 231, 232, 233)
+    assert "over5ms_ticks" not in rec
+
+    new = pwm + ",3,1"
+    rec = parse_yaw_bench_line(new)
+    assert rec is not None
+    assert rec["over5ms_ticks"] == 3
+    assert rec["deadline_miss_ticks"] == 1
 
 
 def test_reject_other_and_bad():
@@ -69,7 +84,9 @@ def test_reject_other_and_bad():
     # CSV 必须保留两段实验共用的关键列。
     for key in ("kind", "tick", "seq", "mode", "phase", "pwm0",
                 "gyro_z_raw", "s_rp_q15", "tick_max_us", "uart_drop",
-                "base_pwm", "valid_n", "gyro_z_raw_mean"):
+                "base_pwm", "valid_n", "gyro_z_raw_mean",
+                "run_state", "missing_mask", "over5ms_ticks",
+                "deadline_miss_ticks"):
         assert key in CSV_FIELDS
 
 
@@ -77,7 +94,7 @@ def main():
     test_ybs()
     test_yba()
     test_reject_other_and_bad()
-    print("PASS yaw bench parser: old/new YBS/YBA, means/PWM, reject non-YB")
+    print("PASS yaw bench parser: old/means/new YBS and old/PWM/new YBA")
     return 0
 
 

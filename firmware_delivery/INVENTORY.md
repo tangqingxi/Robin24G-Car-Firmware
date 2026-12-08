@@ -33,20 +33,37 @@
 | 板测 | 待用户烧录 `0x4000` 后地面静止、抬放、回中和试飞验证 |
 
 
-## 联合台架诊断固件
+## 台架诊断固件
+
+### 偏航零偏测量
 
 | 项目 | 值 |
 |---|---|
-| 文件 | `versions/yaw_bias_allocator_bench/Robin_24G_Car_Flash.bin` |
-| 同次构建 | `versions/yaw_bias_allocator_bench/Robin_24G_Car_Flash.elf`、`.map` |
-| 说明 | [YAW_BIAS_ALLOCATOR_BENCH.md](versions/yaw_bias_allocator_bench/YAW_BIAS_ALLOCATOR_BENCH.md) |
-| 构建开关 | `-DC_YAW_BIAS_ALLOC_BENCH=1`；正式基线默认 0 |
-| 字节数 | BIN 40,356 / ELF 140,800 / map 225,033 |
-| SHA256 | BIN `1D9BB6FBCB0BF0A5DABEBC97A778BF30D5860FFA553E67E2C7631204A021FDF4`；ELF `F4827BF32271271A48EB18F18915ED8373580484FF9B969CEE8ACF82F9523374`；map `46D16A6CFA2628444E139188F5B7E6A47BEC85E1969FCC0DCABBA27B5E70655B` |
+| 文件 | `versions/yaw_bias_bench/Robin_24G_Car_yaw_bias_bench.bin` |
+| 同次构建 | `versions/yaw_bias_bench/Robin_24G_Car_yaw_bias_bench.elf`、`.map` |
+| 说明 | [YAW_BIAS_BENCH.md](versions/yaw_bias_bench/YAW_BIAS_BENCH.md) |
+| 构建开关 | `-DC_YAW_BIAS_BENCH=1`；正式基线默认 0 |
+| 字节数 | BIN 36,612 / ELF 168,207 / map 223,138 |
+| SHA256 | BIN `AA2A474CCD9B5E503724B96491FE03EDAF400BDC96C4430D86E71A0470E474FA`；ELF `B9CC1748F0B75B237760FC34BB1D19681C56904E5B1763C7421CA6985265F610`；map `07D1B5DF16A35D2816C7C3DF17A0D18348966CB76CBA4BEAAB850C4B7343C7BB` |
 | 烧录地址 | `0x4000` |
-| 构建 | TC32 独立构建；text 39,864；data 408；bss 2,342；应用区余 4,700；bss 末 `0x841D96`；600 字节栈预留后空档 18；UART 缓冲 152 字节 |
-| 采集 | `python tools\uart_sensor_monitor.py --yaw-bench --port COM14`；CSV 默认 `data\logs\` |
-| 验证 | 诊断全链、整拍计时、UART 忙累计最大值、重新解锁隔离、新旧 YBS/YBA 解析、诊断关闭正式路径通过；板测耗时和丢帧待测 |
+| 构建 | TC32 独立构建；text 36,112；data 408；bss 2,290；应用区余 8,444；bss 末 `0x841D62`；600 字节栈预留后空档 70；UART 缓冲 152 |
+| 采集 | `python tools\uart_sensor_monitor.py --yaw-bias --port COM14`；默认窗口 + CSV |
+| 验证 | 等待解锁、自动档位、缺档/中断、UART 忙、急停/失联清零和新旧 YBS 解析通过；板测待测 |
+
+### 饱和性能测量
+
+| 项目 | 值 |
+|---|---|
+| 文件 | `versions/allocator_perf_bench/Robin_24G_Car_allocator_perf_bench.bin` |
+| 同次构建 | `versions/allocator_perf_bench/Robin_24G_Car_allocator_perf_bench.elf`、`.map` |
+| 说明 | [ALLOCATOR_PERF_BENCH.md](versions/allocator_perf_bench/ALLOCATOR_PERF_BENCH.md) |
+| 构建开关 | `-DC_ALLOC_PERF_BENCH=1`；正式基线默认 0 |
+| 字节数 | BIN 39,044 / ELF 138,941 / map 229,008 |
+| SHA256 | BIN `0592B67DFC2C8CE422C95ECD8E378F988903B4AC75201F2B0366FA349FDBDF57`；ELF `157E1E8285C92032DA56E5CD14330822ADABF6E6F82594C326C7CAF875AA9D22`；map `787E638743D9B4537B716F824FDC4D8DFB8EE4A97A1174AFEF085050FD7682C8` |
+| 烧录地址 | `0x4000` |
+| 构建 | TC32 独立构建；text 38,544；data 408；bss 2,346；应用区余 6,012；bss 末 `0x841D9A`；600 字节栈预留后空档 14；UART 缓冲 164 |
+| 采集 | `python tools\uart_sensor_monitor.py --allocator-perf --port COM14`；默认窗口 + CSV |
+| 验证 | 正式分配链、退让段 1/2、整拍计时、UART 忙保留最大值、重解锁隔离、急停/失联清零和新旧 YBA 解析通过；板测待测 |
 
 ## 辅助固件
 

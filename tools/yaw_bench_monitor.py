@@ -26,13 +26,17 @@ CSV_FIELDS = [
     "sat_ticks", "sat_max_run", "seg1_ticks", "seg2_ticks",
     "uart_drop", "missed_ticks", "base_pwm",
     "valid_n", "gyro_z_raw_mean", "gyro_z_q10_mean",
+    "run_state", "seq_step", "seq_total", "step_mask", "missing_mask",
+    "over5ms_ticks", "deadline_miss_ticks",
 ]
 
 # YBS/YBA 字段数（含帧头）；旧帧新字段留空。
 YBS_FIELDS_OLD = 16
-YBS_FIELDS_NEW = 19
+YBS_FIELDS_MEANS = 19
+YBS_FIELDS_NEW = 24
 YBA_FIELDS_OLD = 24
-YBA_FIELDS_NEW = 29
+YBA_FIELDS_PWM = 29
+YBA_FIELDS_NEW = 31
 
 
 def _dec(value):
@@ -54,7 +58,8 @@ def parse_yaw_bench_line(line):
     kind = parts[0]
     try:
         if kind == "YBS":
-            if len(parts) not in (YBS_FIELDS_OLD, YBS_FIELDS_NEW):
+            if len(parts) not in (YBS_FIELDS_OLD, YBS_FIELDS_MEANS,
+                                  YBS_FIELDS_NEW):
                 return None
             rec = {
                 "kind": "YBS",
@@ -74,15 +79,24 @@ def parse_yaw_bench_line(line):
                 "temp_valid": int(parts[14], 10),
                 "temp_raw": _dec(parts[15]),
             }
-            if len(parts) == YBS_FIELDS_NEW:
+            if len(parts) >= YBS_FIELDS_MEANS:
                 rec.update({
                     "valid_n": int(parts[16], 10),
                     "gyro_z_raw_mean": int(parts[17], 10),
                     "gyro_z_q10_mean": int(parts[18], 10),
                 })
+            if len(parts) == YBS_FIELDS_NEW:
+                rec.update({
+                    "run_state": int(parts[19], 10),
+                    "seq_step": int(parts[20], 10),
+                    "seq_total": int(parts[21], 10),
+                    "step_mask": int(parts[22], 10),
+                    "missing_mask": int(parts[23], 10),
+                })
             return rec
         if kind == "YBA":
-            if len(parts) not in (YBA_FIELDS_OLD, YBA_FIELDS_NEW):
+            if len(parts) not in (YBA_FIELDS_OLD, YBA_FIELDS_PWM,
+                                  YBA_FIELDS_NEW):
                 return None
             rec = {
                 "kind": "YBA",
@@ -110,13 +124,18 @@ def parse_yaw_bench_line(line):
                 "uart_drop": int(parts[22], 10),
                 "missed_ticks": int(parts[23], 10),
             }
-            if len(parts) == YBA_FIELDS_NEW:
+            if len(parts) >= YBA_FIELDS_PWM:
                 rec.update({
                     "base_pwm": int(parts[24], 10),
                     "pwm0": int(parts[25], 10),
                     "pwm1": int(parts[26], 10),
                     "pwm2": int(parts[27], 10),
                     "pwm3": int(parts[28], 10),
+                })
+            if len(parts) == YBA_FIELDS_NEW:
+                rec.update({
+                    "over5ms_ticks": int(parts[29], 10),
+                    "deadline_miss_ticks": int(parts[30], 10),
                 })
             return rec
     except (ValueError, IndexError):

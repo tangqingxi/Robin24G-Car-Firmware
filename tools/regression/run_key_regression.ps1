@@ -206,8 +206,8 @@ try {
         '-DC_FLIGHT_CONTROL_EN=1', '-DMODEL_INERTIA_ROLL_Q20=74',
         '-fpack-struct')
 
-    Invoke-Case 'yaw_bench_flow' @(
-        (Join-Path $Here 'test_yaw_bench_flow.c'),
+    Invoke-Case 'yaw_bias_flow' @(
+        (Join-Path $Here 'test_yaw_bias_flow.c'),
         (Join-Path $Flight 'FlightLoop.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Measurement 'YawBiasAllocBench.c'),
@@ -216,9 +216,22 @@ try {
         (Join-Path $Flight 'FlightSafety.c'),
         (Join-Path $Control 'MotorMixer.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DC_YAW_BIAS_ALLOC_BENCH=1',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_YAW_BIAS_BENCH=1',
         '-DYB_YAW_STOP_MS=100', '-DYB_YAW_DWELL_MS=1000',
         '-DYB_YAW_STABLE_MS=40', '-fpack-struct')
+
+    Invoke-Case 'alloc_perf_flow' @(
+        (Join-Path $Here 'test_alloc_perf_flow.c'),
+        (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'AttitudeTelemetry.c'),
+        (Join-Path $Measurement 'YawBiasAllocBench.c'),
+        (Join-Path $Control 'RateTorque.c'),
+        (Join-Path $App 'RcInput.c'),
+        (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_ALLOC_PERF_BENCH=1',
+        '-fpack-struct')
 
     $startupSources = @(
         (Join-Path $Here 'test_flight_startup.c'),
