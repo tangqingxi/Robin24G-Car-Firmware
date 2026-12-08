@@ -139,9 +139,18 @@
 #error "FLIGHT_YAW_STICK_RATE_GAIN_Q10 不能为负"
 #endif
 
-/* 姿态外环 P=1500/256≈5.86。roll/pitch 目标角速度不再硬限幅，
- * 叉积乘外环增益后直接送入角速度环。 */
-#define FLIGHT_ATT_KP_Q8                1500
+/* 姿态外环：误差四元数向量部 × 2 × 各轴独立 P。
+ * roll/pitch 初值分别 1500/256≈5.859 s⁻¹；yaw 初值 512/256=2.0 s⁻¹，
+ * 标注为台架初值，可单独调整。 */
+#ifndef FLIGHT_ATT_KP_ROLL_Q8
+#define FLIGHT_ATT_KP_ROLL_Q8           1500
+#endif
+#ifndef FLIGHT_ATT_KP_PITCH_Q8
+#define FLIGHT_ATT_KP_PITCH_Q8          1500
+#endif
+#ifndef FLIGHT_ATT_KP_YAW_Q8
+#define FLIGHT_ATT_KP_YAW_Q8            512
+#endif
 
 /* ------------------------------------------------------------------------- */
 /* 角加速度环与目标力矩（唯一驱动链）                                        */

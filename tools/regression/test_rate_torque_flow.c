@@ -99,8 +99,11 @@ void AttitudeControl_ClearOutputs(AttitudeControl *ac)
 	ac->tgt_rate[1] = 0;
 	ac->tgt_rate[2] = 0;
 }
-void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att)
+void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
+							unsigned char armed, s32 total_thrust_q16,
+							u32 dt_ticks)
 {
+	(void)armed; (void)total_thrust_q16; (void)dt_ticks;
 	(void)att;
 	ac->tgt_rate[0] = g_target[0];
 	ac->tgt_rate[1] = g_target[1];
@@ -167,7 +170,7 @@ int main(void)
 	memcpy(alpha_saved, alpha, sizeof(alpha_saved));
 	memcpy(tau_saved, tau, sizeof(tau_saved));
 
-	MotorMixer_Allocate(MotorMixer_Thrust(0), tau, &expect);
+	MotorMixer_AllocateThrust(MotorMixer_ManualThrustQ16(0), tau, &expect);
 	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
 	if (pwm[0] != expect.front || pwm[1] != expect.rear
 		|| pwm[2] != expect.left || pwm[3] != expect.right) {

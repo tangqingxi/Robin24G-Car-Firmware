@@ -26,6 +26,11 @@
 	((s32)(((long long)MODEL_K_PWM_Q30 * MOTOR_PWM_MAX * MOTOR_PWM_MAX \
 			+ 8192LL) >> 14))
 
+// 悬停总推力 = mg，Q16 N；中位手动杆对应值。
+#define MOTOR_HOVER_THRUST_Q16 ((s32)(((long long)MODEL_MASS_MG * MODEL_GRAVITY_Q16 + 500000LL) / 1000000LL))
+// 单路 PWM 上限对应的四路总推力，Q16 N；最高手动杆对应值。
+#define MOTOR_TOTAL_MAX_Q16  (4 * MOTOR_THRUST_MAX_Q16)
+
 typedef struct __attribute__((aligned(4))) {
 	unsigned short front;
 	unsigned short rear;
@@ -36,9 +41,21 @@ typedef struct __attribute__((aligned(4))) {
 } MotorMixerOutput;
 
 int MotorMixer_Thrust(int fb);
-/* 把目标力矩直接分配给四路电机。
- * base_pwm 为手动油门/K3 的基础 PWM；tau_q20 为 roll/pitch/yaw 目标力矩，
- * Q20 N·m。三轴不做优先级或退让，每路独立夹到电机运行推力边界。 */
+/* 手动油门 → 总推力 T，Q16 N；最低杆 0、中位 mg、最高杆四路 PWM 上限
+ * 对应的总推力，以中位为节点分段线性。 */
+s32 MotorMixer_ManualThrustQ16(int fb);
+/* 单路实际 PWM → 推力估算，Q16 N；仅用于日志/诊断。 */
+s32 MotorMixer_ThrustFromPwmQ16(int pwm);
+/* 基础 PWM → 四路总推力，Q16 N；用于台架/旧接口换算。 */
+s32 MotorMixer_TotalFromPwmQ16(int base_pwm);
+
+/* 正式混控入口：总推力 T（Q16 N）和三轴目标力矩（Q20 N·m）。
+ * 四路共同推力为 T/4；T≤0 时四路 PWM 直接写 0，忽略姿态力矩。 */
+void MotorMixer_AllocateThrust(s32 total_q16, const s32 tau_q20[3],
+							   MotorMixerOutput *out);
+
+/* 旧基础 PWM 入口：先换算成等效总推力，再走正式入口。
+ * 台架/历史测试使用；正式飞控使用 AllocateThrust。 */
 void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3],
 						 MotorMixerOutput *out);
 

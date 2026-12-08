@@ -8,6 +8,7 @@ extern unsigned int clock_time(void);
 #include "BaroVerticalEstimate.h"
 #include "BaroTelemetry.h"
 #include "AttitudeTelemetry.h"
+#include "ThrustTelemetry.h"
 #if C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH
 #include "YawBiasAllocBench.h"
 #endif
@@ -176,6 +177,9 @@ void FlightLoop_Init(void)
 #endif
 	now = clock_time();
 	AttitudeTelemetry_Init(now);
+#if C_FLIGHT_THRUST_TELEM
+	ThrustTelemetry_Init(now);
+#endif
 #if C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH
 	YawBiasAllocBench_Init(now);
 #endif
@@ -251,6 +255,9 @@ void FlightLoop_Process(void)
 #endif
 	u8 ctrl_ok = 0;
 	s32 thr_cmd;
+	s32 total_thrust_q16;
+	u32 att_dt_ticks = 0;
+	u8 thrust_limited = 0;
 	int i;
 #if C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH
 	s16 bench_gyro_raw_z = 0;
@@ -292,6 +299,9 @@ void FlightLoop_Process(void)
 #if C_ATT_KP_BENCH
 	AttitudeKpBench_TickStart(now);
 #endif
+#if C_FLIGHT_THRUST_TELEM
+	ThrustTelemetry_TickStart(now);
+#endif
 
 	RcInput_UpdateTimeouts(&s_fl.rc, now);
 	// 必须在下面的 t3488_read_6axis/Euler 之前完成四路清零。
@@ -312,6 +322,7 @@ void FlightLoop_Process(void)
 			for (i = 0; i < 3; i++) {
 				s_fl.rate[i] = imu.gyro_q10[i];
 			}
+			att_dt_ticks = imu.dt_ticks;
 #if C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH
 			bench_gyro_raw_z = imu.raw_gyro[2];
 			bench_imu_valid = 1;
@@ -368,8 +379,13 @@ void FlightLoop_Process(void)
 	}
 #endif
 
+	// 手动/ K3 的虚拟油门统一换算成总推力；零推力时外环暂停偏航积分。
+	total_thrust_q16 = MotorMixer_ManualThrustQ16(thr_cmd);
 	if (att_updated && s_fl.rc.link && s_fl.rc.cmd_ok) {
-		AttitudeControl_Update(&s_fl.attc, AttitudeEstimate_GetState(&s_fl.attitude));
+		AttitudeControl_Update(&s_fl.attc,
+							   AttitudeEstimate_GetState(&s_fl.attitude),
+							   s_fl.safety.armed, total_thrust_q16,
+							   att_dt_ticks);
 		// 同一拍、同一组角速度样本：姿态外环 → 角速度误差 → α → τ。
 		RateTorque_Update(&s_fl.rate_torque, s_fl.attc.tgt_rate, s_fl.rate);
 		ctrl_ok = 1;
@@ -380,7 +396,7 @@ void FlightLoop_Process(void)
 
 	FlightSafety_UpdateFaults(&s_fl.safety, s_fl.rc.link, s_fl.rc.cmd_ok,
 							  att_updated, ctrl_ok);
-#if !C_YAW_BIAS_BENCH && !C_ATT_KP_BENCH
+#if C_ALLOC_PERF_BENCH
 	int base_pwm = MotorMixer_Thrust(thr_cmd);
 #endif
 	{
@@ -437,9 +453,11 @@ void FlightLoop_Process(void)
 		YawBiasAllocBench_AllocEnd(clock_time(), &mix);
 		FlightSafety_Apply(&s_fl.safety, &mix);
 #else
-		MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd, &mix);
+		MotorMixer_AllocateThrust(total_thrust_q16,
+								  s_fl.rate_torque.tau_cmd, &mix);
 		FlightSafety_Apply(&s_fl.safety, &mix);
 #endif
+		thrust_limited = mix.limited;
 	}
 
 #if C_FLIGHT_BARO_EN
@@ -463,6 +481,23 @@ void FlightLoop_Process(void)
 			att = AttitudeEstimate_GetState(&s_fl.attitude);
 		}
 		AttitudeTelemetry_Service(now, att);
+	}
+#endif
+#if C_FLIGHT_THRUST_TELEM
+	{
+		u16 actual_pwm[4];
+		u8 vmode = 0;
+
+		FlightSafety_GetPwm(&s_fl.safety, actual_pwm);
+#if C_FLIGHT_BARO_EN
+		vmode = s_vertical_control.mode;
+#endif
+		ThrustTelemetry_Service(clock_time(), vmode, s_fl.safety.armed,
+								s_fl.rc.cmd, total_thrust_q16,
+								&s_fl.attc, s_fl.rate_torque.tau_cmd,
+								s_fl.rate, actual_pwm, thrust_limited,
+								s_fl.missed_ticks);
+		ThrustTelemetry_TickEnd(clock_time());
 	}
 #endif
 #if C_ATT_KP_BENCH

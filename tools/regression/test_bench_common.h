@@ -164,8 +164,11 @@ void AttitudeControl_ClearOutputs(AttitudeControl *ac)
 	ac->tgt_rate[1] = 0;
 	ac->tgt_rate[2] = 0;
 }
-void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att)
+void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
+							unsigned char armed, s32 total_thrust_q16,
+							u32 dt_ticks)
 {
+	(void)armed; (void)total_thrust_q16; (void)dt_ticks;
 	(void)att;
 	ac->tgt_rate[0] = g_target[0];
 	ac->tgt_rate[1] = g_target[1];

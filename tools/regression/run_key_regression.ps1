@@ -52,6 +52,7 @@ try {
     Invoke-Case 'flight_order' @(
         (Join-Path $Here 'test_flight_order.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'ThrustTelemetry.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Control 'RateTorque.c'),
         (Join-Path $Estimation 'AttitudeEstimate.c'),
@@ -128,6 +129,7 @@ try {
     Invoke-Case 'vertical_flow' @(
         (Join-Path $Here 'test_vertical_flow.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'ThrustTelemetry.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Control 'RateTorque.c'),
         (Join-Path $App 'RcInput.c'),
@@ -186,6 +188,7 @@ try {
     Invoke-Case 'rate_torque_flow' @(
         (Join-Path $Here 'test_rate_torque_flow.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'ThrustTelemetry.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Control 'RateTorque.c'),
         (Join-Path $App 'RcInput.c'),
@@ -197,6 +200,7 @@ try {
     Invoke-Case 'rate_torque_flow_inertia_override' @(
         (Join-Path $Here 'test_rate_torque_flow.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'ThrustTelemetry.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Control 'RateTorque.c'),
         (Join-Path $App 'RcInput.c'),
@@ -223,6 +227,7 @@ try {
     Invoke-Case 'att_kp_motor_on_flow' @(
         (Join-Path $Here 'test_att_kp_motor_on_flow.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'ThrustTelemetry.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Measurement 'AttitudeKpBench.c'),
         (Join-Path $Estimation 'UserEuler.c'),
@@ -234,6 +239,20 @@ try {
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_ATT_KP_BENCH=1',
         '-DC_ATT_KP_MOTOR_ON=1', '-fpack-struct')
 
+    Invoke-Case 'thrust_telemetry' @(
+        (Join-Path $Here 'test_thrust_telemetry.c'),
+        (Join-Path $Measurement 'ThrustTelemetry.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_THRUST_TELEM=1',
+        '-fpack-struct')
+
+    Invoke-Case 'thrust_alloc' @(
+        (Join-Path $Here 'test_thrust_alloc.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-fpack-struct')
+
     Invoke-Case 'rate_mixer_e2e' @(
         (Join-Path $Here 'test_rate_mixer_e2e.c'),
         (Join-Path $Control 'RateTorque.c'),
@@ -241,15 +260,23 @@ try {
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-fpack-struct')
 
-    Invoke-Case 'attitude_rate_target' @(
-        (Join-Path $Here 'test_attitude_rate_target.c'),
-        (Join-Path $Control 'AttitudeControl.c')
-    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DFLIGHT_YAW_STICK_RATE_GAIN_Q10=4096')
+    $attSources = @(
+        (Join-Path $Here 'test_attitude_quat.c'),
+        (Join-Path $Control 'AttitudeControl.c'),
+        (Join-Path $Estimation 'UserEuler.c')
+    )
+    $attFlags = @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-D_USE_MATH_DEFINES')
+    Invoke-Case 'attitude_quat' $attSources $attFlags
+    Invoke-Case 'attitude_quat_roll_gain' $attSources ($attFlags + @(
+        '-DFLIGHT_ATT_KP_ROLL_Q8=3000'))
+    Invoke-Case 'attitude_quat_pitch_gain' $attSources ($attFlags + @(
+        '-DFLIGHT_ATT_KP_PITCH_Q8=3000'))
 
     Invoke-Case 'yaw_bias_flow' @(
         (Join-Path $Here 'test_yaw_bias_flow.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'ThrustTelemetry.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Measurement 'YawBiasAllocBench.c'),
         (Join-Path $Control 'RateTorque.c'),
@@ -264,6 +291,7 @@ try {
     Invoke-Case 'alloc_perf_flow' @(
         (Join-Path $Here 'test_alloc_perf_flow.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'ThrustTelemetry.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Measurement 'YawBiasAllocBench.c'),
         (Join-Path $Control 'RateTorque.c'),
@@ -277,6 +305,7 @@ try {
     $startupSources = @(
         (Join-Path $Here 'test_flight_startup.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'ThrustTelemetry.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Control 'RateTorque.c'),
         (Join-Path $Estimation 'AttitudeEstimate.c'),
@@ -306,7 +335,7 @@ try {
     foreach ($test in @('test_baro_export.py', 'test_baro_fixed_v4_export.py',
             'test_package_bin.py', 'test_baro64_ui.py',
             'test_baro_comp_entry.py', 'test_yaw_bench_parser.py',
-            'test_att_kp_parser.py')) {
+            'test_att_kp_parser.py', 'test_elf_gate.py')) {
         python (Join-Path $Here $test)
         if ($LASTEXITCODE -ne 0) { throw ($test + ' failed') }
     }

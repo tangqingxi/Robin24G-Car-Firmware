@@ -27,6 +27,7 @@
 #include "AttitudeEstimate.h"
 #include "UserEuler.h"
 #include "ImuMeasure.h"
+#include "MotorMixer.h"
 #include "my_t3488.h"
 
 const VerticalControl *FlightLoop_VerticalTestState(void);
@@ -96,8 +97,11 @@ void AttitudeControl_OnStick(AttitudeControl *ac, const int cmd[4])
 }
 void AttitudeControl_Inhibit(AttitudeControl *ac) { (void)ac; }
 void AttitudeControl_ClearOutputs(AttitudeControl *ac) { (void)ac; }
-void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att)
+void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
+							unsigned char armed, s32 total_thrust_q16,
+							u32 dt_ticks)
 {
+	(void)armed; (void)total_thrust_q16; (void)dt_ticks;
 	(void)att;
 	ac->tgt_rate[0] = 0;
 	ac->tgt_rate[1] = 0;
@@ -169,13 +173,15 @@ static int pwm_equal(u16 v)
 		&& RBmotDuty == v && RFmotDuty == v;
 }
 
-/* MotorMixer_Thrust 的手动映射参考值，用于核对无差动时的四路输出。 */
+/* 手动总推力 → 四路等 PWM 参考值。 */
 static u16 thrust_of(int cmd)
 {
-	int t = 190 + (cmd * 140) / 307;
-	if (t > 340) t = 340;
-	if (t < 60) t = 60;
-	return (u16)t;
+	MotorMixerOutput o;
+	s32 tau[3] = { 0, 0, 0 };
+
+	memset(&o, 0, sizeof(o));
+	MotorMixer_AllocateThrust(MotorMixer_ManualThrustQ16(cmd), tau, &o);
+	return o.front;
 }
 
 int main(void)

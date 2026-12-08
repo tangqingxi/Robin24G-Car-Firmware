@@ -47,6 +47,14 @@
 #ifndef C_ATT_KP_MOTOR_ON
 #define C_ATT_KP_MOTOR_ON 0
 #endif
+// 正式飞控的拆桨台架 UART 遥测；诊断构建各自使用专用帧，默认关闭。
+#ifndef C_FLIGHT_THRUST_TELEM
+#if C_FLIGHT_CONTROL_EN && !C_YAW_BIAS_BENCH && !C_ALLOC_PERF_BENCH 	&& !C_ATT_KP_BENCH
+#define C_FLIGHT_THRUST_TELEM 1
+#else
+#define C_FLIGHT_THRUST_TELEM 0
+#endif
+#endif
 
 // 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
 #define FLIGHT_PERIOD_TICKS        (CLOCK_SYS_CLOCK_HZ / FLIGHT_LOOP_HZ)

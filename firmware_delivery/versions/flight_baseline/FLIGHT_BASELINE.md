@@ -15,9 +15,9 @@ firmware_delivery/versions/flight_baseline/Robin_24G_Car_Flash.map
 ```
 
 - 烧录地址：`0x4000`
-- BIN：34,724 字节，SHA256 `B5F96618EE8FEAC3A825FC0B9930E024B9102293A2317AC8885A933309F955B6`
-- ELF：164,318 字节，SHA256 `00717A2593FAE3C35F610CF9E939EB55833C178673D3764A6D9C0B91F2744CF3`
-- map：150,820 字节，SHA256 `7C91A4A3EF16193C455E814124FE29316023BD5F77C785DFA35E192531375EF3`
+- BIN：37,332 字节，SHA256 `9F7E41A6D1F006EB863F92CAAD93A31F9EF5E810BCC9BFA0B3857B8953F2CCE1`
+- ELF：167,999 字节，SHA256 `5F890E043A3CF4AB7F4476E47C7B3498001D36E4589CA3C598957BFD9C879F4E`
+- map：153,974 字节，SHA256 `084BEE2C39E28DDA7759137084FA54900A980ACC3CCEE60127112BB5316565EE`
 
 BIN、ELF 和 map 来自同一次 IoT Studio `Robin_24G_Car_Flash`
 Clean + Build。
@@ -37,33 +37,42 @@ Clean + Build。
 开关。200 Hz 是 `FLIGHT_LOOP_HZ` 的运行频率，不再作为版本宏。IDE 工程
 仍为 `Robin_24G_Car_Flash`。
 
-## 姿态控制与推力分配
+## 总推力、K3 与四元数姿态外环
 
 ```text
-姿态估计 → 姿态外环目标角速度
-  → 减去陀螺实测角速度
-  → 三轴 P：roll 30 / pitch 18 / yaw 19 s⁻¹
-  → α = Kp·eω（Q16 rad/s²）
-  → τ = diag(J)·α（Q20 N·m）
-  → MotorMixer_Allocate：b=K_F·u0²，
-      r=τ_roll/(2·roll 力臂)，p=τ_pitch/(2·pitch 力臂)，
-      y=τ_yaw/(4·κ)
-  → 四路请求推力 [b+p−y, b−p−y, b+r+y, b−r+y]
-  → 每路独立夹到 45..400 PWM 对应的推力边界，再开方
+手动/K3 杆量 → 总推力 T（Q16 N）
+姿态估计 → q_des = q_yaw ⊗ q_pitch ⊗ q_roll
+  → q_err = inverse(q_est) ⊗ q_des
+  → 2×q_err 向量部 × 三轴独立 P + 偏航前馈
+  → 目标角速度（Q10 rad/s）
+  → 角速度 P → α（Q16）→ τ = diag(J)·α（Q20）
+  → MotorMixer_AllocateThrust(T, τ)
+  → 四路共同推力 T/4 + 力矩分量，逐路夹紧后开方
   → FlightSafety
 ```
 
-- 基础 PWM `u0` 来自手动油门/K3 换算；176 PWM 只用于模型系数和增益初值。
-- roll/pitch 目标角速度不再做 ±4 rad/s 硬限幅；姿态叉积乘外环增益后
-  直接送入角速度环。yaw 目标不再做 ±3 rad/s 硬限幅，改为归一化杆量
-  线性乘 `FLIGHT_YAW_STICK_RATE_GAIN_Q10`，默认 3072（满杆 3 rad/s）；
-  提高增益后，超过 3 rad/s 的请求原样进入角速度环。
-- 正常遥控 ±30° 目标倾角、RC 输入有效范围、IMU 异常保护和最终电机
-  物理边界继续保留。
-- 三轴不做优先级、统一缩放或补偿性重分配。四路独立夹紧，负推力请求
-  先夹到物理下限再开方；单路或多路碰限后，实际总推力和力矩可能偏离
-  请求。旧 `FLIGHT_RP_PRIORITY_Q15`、`s_rp/s_yaw` 和两段退让已删除。
-- 本版同时纳入 Z 轴陀螺固定零偏 Q6=-251（装壳后停桨均值，约 -3.92 LSB）。
+- 手动油门：最低杆 T=0，中位 T=mg（model.h 质量和重力），最高杆
+  T=4×PWM 上限对应总推力；以中位为节点分段线性，沿用现有油门校准
+  和有效输入范围。
+- 混控：正式入口接收总推力 T 和三轴目标力矩；四路共同 T/4，沿用
+  十字机型力矩符号和每路推力边界。T≤0 时四路 PWM 直接写 0，姿态
+  误差不产生输出；解锁门槛与最低杆停机分别处理。
+- K3：杆感保持原样，中位锁高、离中控垂速（满杆上升 0.50 m/s、
+  下降 0.25 m/s），保留高度 P、垂速 PI 和气压桨风补偿。K3 也走同一
+  总推力接口；接管首拍继承切换前总推力，退出/气压失效从当前 K3 总
+  推力平滑回手动，首拍不重复叠加修正。
+- 姿态外环：复用现有横滚/俯仰目标角度和偏航摇杆方向；q_yaw 积分
+  期望偏航，q_err 取短路径（q_err 与 -q_err 同输出）。三轴独立增益：
+  roll/pitch 1500/256≈5.859 s⁻¹，yaw 512/256=2.0 s⁻¹（台架初值）。
+  偏航杆世界竖直角速度投影到机体系后作为前馈；水平时直接产生 Z 轴
+  目标角速度，倾斜时按姿态投影，回中后前馈归零。
+- 偏航积分只在已解锁、控制输入和姿态有效且总推力 >0 时按实际 dt
+  进行；上锁/零推力保持期望航向。重新建立参考时从当前估计偏航初始化，
+  不追赶停机前旧航向；±180° 用四元数短路径处理。
+- 沿用 Mahony Kp=0.5、现有角速度 P、惯量模型；保持取消 ±4/±3 rad/s
+  硬限幅和固定轴优先权重。
+- TC32 定点硬门禁：正式和独立构建 ELF 扫描 64 位乘/除/模运行库调用，
+  发现 `__muldi3` 等立即失败；编译期常量折叠和正常 32 位除法不受影响。
 
 ## 桨风线性压力补偿
 
@@ -90,7 +99,7 @@ FlightLoop（200 Hz 调度）
       最近 130 个滤后高度点最小二乘拟合垂速）
   → VerticalControl（K3 按键接管；中位锁高/离中杆量控垂速）
   → AttitudeControl / RateTorque（角速度环 → α → τ）
-  → MotorMixer_Allocate（四路直接解算 → 独立夹紧 → 开方 PWM）
+  → MotorMixer_AllocateThrust（T/4 共同推力 + 力矩 → 独立夹紧 → 开方 PWM）
   → FlightSafety（急停/失联/姿态/上锁）
   → 四路 PWM
   → B6（温补原始压力、补偿后 HB、时间戳、PWM）+ K6（闭环高度、
@@ -122,8 +131,12 @@ telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightTuning.h
 姿态/角速度环：
 
 ```text
-FLIGHT_ATT_KP_Q8                 1500（1500/256）
+FLIGHT_ATT_KP_ROLL_Q8            1500（1500/256≈5.859 s⁻¹）
+FLIGHT_ATT_KP_PITCH_Q8           1500（1500/256≈5.859 s⁻¹）
+FLIGHT_ATT_KP_YAW_Q8             512（2.0 s⁻¹，台架初值）
 FLIGHT_YAW_STICK_RATE_GAIN_Q10   3072（默认满杆 3 rad/s，可调高）
+MOTOR_HOVER_THRUST_Q16           mg，Q16 N
+MOTOR_TOTAL_MAX_Q16              4×PWM400 单路推力，Q16 N
 FLIGHT_ALPHA_KP_ROLL_Q16         30 s⁻¹
 FLIGHT_ALPHA_KP_PITCH_Q16        18 s⁻¹
 FLIGHT_ALPHA_KP_YAW_Q16          19 s⁻¹
@@ -178,12 +191,13 @@ C_VERTICAL_VZ_I_NUM / _DIV       垂速 I
 | IDE 构建 | 通过。IoT Studio `Robin_24G_Car_Flash` Clean + Build，0 error；6 个 warning 均来自既有驱动。 |
 | 直接推力分配回归 | 通过。零力矩四路等于基础 PWM；三轴正负号；未碰限时四路逐路等于直接解算；负推力先夹到下限再开方；单路/多路各自独立截断；低高油门和基础 PWM 0/500；旧边界 235 PWM 仍不越界；未碰限 PWM 量化误差 ≤57 Q16（约 0.00087 N）；基础推力和开方使用 32 位运算。 |
 | TC32 定点乘法 | 通过。`RateTorque_Update` 和 `MotorMixer_Allocate` 的源对象均无 `__muldi3` 引用；最终 IoT Studio 正式 ELF 不再包含 `__muldi3` 符号。 |
-| 端到端力矩/PWM | 通过。基础 PWM 190、零误差四路 190；仅俯仰 +1 rad/s 时 τ=+1134 Q20、前/后=199/181；-1 rad/s 时 τ=-1134 Q20、前/后=181/199。判据日志见 `RATE_MIXER_E2E.log`。 |
-| 目标角速度回归 | 通过。roll/pitch 目标 6000 Q10（>4 rad/s）不被夹紧；提高 yaw 摇杆增益到 4096 后满杆目标 4096 Q10（>3 rad/s）原样通过，中位为 0；±30° 目标倾角仍夹紧。 |
+| 端到端力矩/PWM | 通过。基础 PWM 190 是分配器直接输入（不是手动中位；手动中位 T=mg 对应约 176），零误差四路 190；仅俯仰 +1 rad/s 时 τ=+1134 Q20、前/后=199/181；-1 rad/s 时 τ=-1134 Q20、前/后=181/199。判据日志见 `RATE_MIXER_E2E.log`。 |
+| 总推力/K3/四元数外环 | 通过。手动 T=0/mg/四路上限；中位无差动 176、满杆 400；零推力带姿态误差四路 0；K3 接管/回切首拍连续、最低杆下降、气压失效交回；纯 roll/pitch 正反和独立 Kp；偏航前馈水平/倾斜投影/回中；q 与 -q 等价、±180 跨界、零推力暂停和重新解锁从当前偏航初始化。 |
+| 台架 UART/ELF 门禁 | 通过。FTB 帧 140 字节（<224），含模式、杆量、T、目标、速率、力矩、PWM、估算推力、耗时/跳拍/漏发；3987bb9 归档 ELF 被门禁拒绝，新 IDE 和独立 TC32 ELF 通过。 |
 | 惯量影响回归 | 通过。覆盖 `MODEL_INERTIA_ROLL_Q20=74` 后，同一角速度误差下真实 FlightLoop 的 left-right PWM 差动由 17 增至 34。 |
-| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 构建；ELF 含 `RateTorque_Update` 和 `MotorMixer_Allocate`，不含旧 `RateControl`/`MotorMixer_Mix`；BIN 34,724 字节，应用区余 10,332；bss 末 `0x841CF6`，600 字节栈后余 178；SHA256 `6E01E3CE6716CDF8E9F5C0165398609740FEE6889C26C9C8F0FE991682C6FD72`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
-| 应用区 | text 34,228；data 408；bss 2,178；BIN 34,724；BIN 末 `0xC7A4`；`0x4000` 起应用区剩余 10,332 字节。 |
-| RAM | `_end_bss_ = 0x841CF2`；按链接脚本保留 600 字节栈后上限 `0x841DA8`，余 182 字节。 |
-| 定点与栈 | `RateTorque_Update` 和 `MotorMixer_Allocate` 不使用 64 位乘法；角速度误差×Kp 和 J×α 用 16 位分段 32 位乘法，基础推力和开方也走 32 位。主机 `-fstack-usage` 估算 `MotorMixer_Allocate` 64 字节、`MotorMixer_Thrust` 4 字节，调用链约 68 字节，600 字节栈预留余约 532 字节。板测需复核中断和调用链实际栈。 |
+| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 构建；ELF 含 `RateTorque_Update` 和 `MotorMixer_Allocate`，不含旧 `RateControl`/`MotorMixer_Mix`；BIN 37,332 字节，应用区余 7,724；bss 末 `0x841D92`，600 字节栈后余 22；SHA256 `A6699BAE236718B8F33579C6E782D371A79D1F9A369364B30FE6455F24580B18`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
+| 应用区 | text 36,836；data 408；bss 2,330；BIN 37,332；BIN 末 `0xD1D4`；`0x4000` 起应用区剩余 7,724 字节。 |
+| RAM | `_end_bss_ = 0x841D8A`；按链接脚本保留 600 字节栈后上限 `0x841DA8`，余 30 字节。独立 TC32 bss 末 `0x841D92`，余 22 字节。 |
+| 定点与栈 | 力矩、总推力和开方不使用 64 位乘法；四元数乘法和三角函数同样走有界 32 位。链接脚本保留 600 字节栈；bss 后空档 30 字节（独立构建 22 字节）。控制中断和调用链实际栈由板测复核。 |
 | 调度预算 | 200 Hz 周期 5 ms。分配器为一次四路直接解算和三轴乘除，无两段区间搜索；TC32 实际耗时待板测。 |
 | 板测 | 待用户烧录 `0x4000` 后地面静止、抬放、回中和试飞验证。 |

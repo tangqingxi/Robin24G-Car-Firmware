@@ -49,8 +49,11 @@ void AttitudeControl_OnStick(AttitudeControl *ac, const int cmd[4])
 }
 void AttitudeControl_Inhibit(AttitudeControl *ac) { (void)ac; }
 void AttitudeControl_ClearOutputs(AttitudeControl *ac) { (void)ac; }
-void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att)
-{ (void)ac; (void)att; }
+void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
+							unsigned char armed, s32 total_thrust_q16,
+							u32 dt_ticks)
+{
+	(void)armed; (void)total_thrust_q16; (void)dt_ticks; (void)ac; (void)att; }
 
 // FlightLoop 其他路径的链接桩；顺序测试不进入这些函数。
 u8 t3488_bench_init(u8 lpf, u8 *rb) { (void)lpf; if (rb) *rb = 0; return 1; }

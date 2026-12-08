@@ -4,12 +4,12 @@
 
 | 用途 | 版本 | BIN | 说明 |
 |---|---|---|---|
-| 机载飞控 | 目标力矩直接解算四路 PWM（无轴优先级/退让），TC32 定点乘法和开方去 64 位，标准垂向链路，机载姿态遥测，桨风线性压力补偿，200 Hz 控制，5 Hz 高度、130 点最小二乘垂速 | [Robin_24G_Car_Flash.bin](versions/flight_baseline/Robin_24G_Car_Flash.bin) | [FLIGHT_BASELINE.md](versions/flight_baseline/FLIGHT_BASELINE.md) |
+| 机载飞控 | 手动总推力 + K3 无跳变 + 四元数姿态外环/偏航前馈，目标力矩直接解算四路 PWM，FTB 台架遥测，TC32 定点门禁，标准垂向链路，机载姿态遥测，桨风线性压力补偿，200 Hz 控制，5 Hz 高度、130 点最小二乘垂速 | [Robin_24G_Car_Flash.bin](versions/flight_baseline/Robin_24G_Car_Flash.bin) | [FLIGHT_BASELINE.md](versions/flight_baseline/FLIGHT_BASELINE.md)、[THRUST_BENCH.md](versions/flight_baseline/THRUST_BENCH.md) |
 
 ```text
-BIN   34,724 字节  SHA256 B5F96618EE8FEAC3A825FC0B9930E024B9102293A2317AC8885A933309F955B6
-ELF  164,318 字节  SHA256 00717A2593FAE3C35F610CF9E939EB55833C178673D3764A6D9C0B91F2744CF3
-map  150,820 字节  SHA256 7C91A4A3EF16193C455E814124FE29316023BD5F77C785DFA35E192531375EF3
+BIN   37,332 字节  SHA256 9F7E41A6D1F006EB863F92CAAD93A31F9EF5E810BCC9BFA0B3857B8953F2CCE1
+ELF  167,999 字节  SHA256 5F890E043A3CF4AB7F4476E47C7B3498001D36E4589CA3C598957BFD9C879F4E
+map  153,974 字节  SHA256 084BEE2C39E28DDA7759137084FA54900A980ACC3CCEE60127112BB5316565EE
 烧录地址 0x4000
 ```
 
@@ -19,9 +19,10 @@ Clean + Build。
 桨风线性压力补偿和机载姿态遥测属于基线固定行为，不需要额外开关。
 补偿量为 `ΔP = 0.062 × 四路实际 PWM 均值`（Pa），在取零和 HB 换算之前
 扣除，补偿后的 HB 进入高度与垂速估计；ATT 以 10 Hz 回传姿态四元数。
-姿态控制链为：姿态外环（roll/pitch 不限幅，yaw 摇杆增益）→ 角速度 P →
-目标角加速度 → 目标力矩 → 四路直接解算、独立夹紧 → 各路开方 PWM。
-旧 RateControl/差动混控、轴优先级和退让权重已移除。
+控制链为：手动/K3 → 总推力 T；姿态 → q_des/q_err 四元数外环 + 偏航前馈
+→ 角速度 P → 目标角加速度 → 目标力矩 → 总推力与力矩直接解算、逐路夹紧
+→ 各路开方 PWM。旧 RateControl/差动混控、轴优先级和退让权重已移除。
+拆桨台架使用 FTB 10 Hz 文本帧，步骤与判据见 `THRUST_BENCH.md`。
 
 ## 调参与烧录
 

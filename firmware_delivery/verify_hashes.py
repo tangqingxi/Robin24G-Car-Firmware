@@ -8,6 +8,7 @@
 """
 import hashlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -56,6 +57,19 @@ def check_version(entry: dict) -> bool:
     return ok
 
 
+def gate_baseline_elf(elf: Path) -> bool:
+    """交付门禁：扫描正式 ELF 的 64 位乘除法运行库符号。"""
+    gate = ROOT / "tools" / "check_tc32_elf.py"
+    nm = Path("E:/Tools/TelinkIoTStudio/opt/tc32/bin/tc32-elf-nm.exe")
+    if not gate.is_file() or not nm.is_file() or not elf.is_file():
+        print("[参考-跳过] 无本地 ELF 门禁工具，跳过 64 位运行库扫描")
+        return True
+    r = subprocess.run([sys.executable, str(gate), "--elf", str(elf),
+                        "--nm", str(nm)], capture_output=True, text=True, errors="replace")
+    print(r.stdout.strip())
+    return r.returncode == 0
+
+
 def main() -> int:
     manifest = json.loads((DELIVERY / "manifest.json").read_text(encoding="utf-8"))
     current = manifest["current"]
@@ -64,6 +78,9 @@ def main() -> int:
     print("== 当前唯一飞控 baseline ==")
     for entry in current.values():
         ok &= check_version(entry)
+    baseline = current.get("flight_baseline")
+    if baseline and baseline.get("elf"):
+        ok &= gate_baseline_elf(DELIVERY / baseline["elf"])
 
     print("== 台架诊断固件 ==")
     for entry in manifest.get("diagnostic", []):

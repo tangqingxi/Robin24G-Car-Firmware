@@ -80,7 +80,7 @@ typedef struct{
 #elif defined(C_ATT_KP_BENCH) && C_ATT_KP_BENCH
 #define UART_DATA_LEN    96
 #elif defined(C_FLIGHT_CONTROL_EN) && C_FLIGHT_CONTROL_EN 	&& defined(C_FLIGHT_BARO_EN) && C_FLIGHT_BARO_EN
-#define UART_DATA_LEN    128
+#define UART_DATA_LEN    224
 #else
 #define UART_DATA_LEN    96
 #endif

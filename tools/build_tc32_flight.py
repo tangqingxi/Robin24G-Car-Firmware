@@ -75,6 +75,10 @@ def build(source_root, toolchain, out_dir, extra_defines=None):
     run([sdk / "tools" / "tl_check_fw_tool" / "tl_check_fw2.exe", bin_file])
     if not check_bin_size(bin_file):
         raise ValueError(f"应用区容量检查失败：{bin_file}")
+    # 交付门禁：ELF 不允许未经验证的 64 位乘除法运行库调用。
+    run([sys.executable, source_root / "tools" / "check_tc32_elf.py",
+         "--elf", elf,
+         "--nm", toolchain / "bin" / "tc32-elf-nm.exe"])
     print(f"{bin_file} {bin_file.stat().st_size} {hashlib.sha256(bin_file.read_bytes()).hexdigest().upper()}")
 
 
