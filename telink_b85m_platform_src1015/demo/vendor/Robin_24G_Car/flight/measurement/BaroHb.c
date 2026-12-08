@@ -89,14 +89,9 @@ void BaroHb_OnSample(u32 now, const BaroMeasureSample *sample,
 		return;
 	}
 	s_last_seq = sample->sequence;
-	// s_last_pa 保留芯片温补原始压力，供 B6/PM 遥测；HB 用补偿后压力。
+	// s_last_pa 保留芯片温补原始压力，供 B6 遥测；HB 使用补偿后压力。
 	s_last_pa = sample->pressure_01pa;
-#if C_BARO_PWM_LINEAR_COMP
 	comp_pa = BaroPwmLinearComp_Apply(sample->pressure_01pa, pwm);
-#else
-	(void)pwm;
-	comp_pa = sample->pressure_01pa;
-#endif
 
 	if (!s_zero_ready) {
 		if (!s_zero_n) s_zero_start = sample->tick;

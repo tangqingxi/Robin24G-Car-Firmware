@@ -68,11 +68,8 @@ typedef struct{
  unsigned char Reserve[2];
 }uart_rxdata_t;
 
-// 桨风测量 PM 帧包含温度字段，最坏情况按 160 字节预留；
 // 标准机载飞控 B6/K6 约 100 字节，留 128 字节；其他镜像保持 96 字节。
-#if defined(C_BARO_PWM_MEASURE) && C_BARO_PWM_MEASURE
-#define UART_DATA_LEN    160
-#elif defined(C_FLIGHT_CONTROL_EN) && C_FLIGHT_CONTROL_EN \
+#if defined(C_FLIGHT_CONTROL_EN) && C_FLIGHT_CONTROL_EN \
 	&& defined(C_FLIGHT_BARO_EN) && C_FLIGHT_BARO_EN
 #define UART_DATA_LEN    128
 #else

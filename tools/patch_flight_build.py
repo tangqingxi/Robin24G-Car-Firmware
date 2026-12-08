@@ -22,7 +22,7 @@ MODULES = [
     "AttitudeEstimate", "UserEuler", "BaroVerticalEstimate", "BaroHb",
     # 测量
     "BaroFixed", "BaroMeasure", "ImuMeasure", "BaroTelemetry",
-    "BaroPwmMeasure", "BaroPwmLinearComp",
+    "BaroPwmLinearComp", "AttitudeTelemetry",
 ]
 FLIGHT_PATHS = {
     "RcInput": "app",
@@ -35,8 +35,8 @@ FLIGHT_PATHS = {
     "BaroVerticalEstimate": "flight/estimation", "BaroHb": "flight/measurement",
     "BaroFixed": "flight/measurement", "BaroMeasure": "flight/measurement",
     "ImuMeasure": "flight/measurement", "BaroTelemetry": "flight/measurement",
-    "BaroPwmMeasure": "flight/measurement",
     "BaroPwmLinearComp": "flight/measurement",
+    "AttitudeTelemetry": "flight/measurement",
 }
 SOURCE_PREFIX = "../../../../demo/vendor/Robin_24G_Car/"
 

@@ -1,7 +1,7 @@
 /*
  * 桨风线性压力补偿主机回归。
  *
- * 覆盖：补偿关闭、PWM 为零、60/190/330、四路不相等、固定点公式、
+ * 覆盖：PWM 为零、60/190/330、四路不相等、固定点公式、
  * HB 修正方向、重复样本不累加补偿、原始压力保留，以及补偿后的 HB
  * 进入高度估计。
  * 所有注释使用中文。
@@ -60,7 +60,6 @@ int main(void)
 		return fail("330 PWM counts");
 	if (BaroPwmLinearComp_Counts(mixed) != 90)
 		return fail("mixed PWM counts");
-#if C_BARO_PWM_LINEAR_COMP
 	if (BaroPwmLinearComp_Apply(raw, pwm60) != raw - 37)
 		return fail("60 PWM apply");
 	if (BaroPwmLinearComp_Apply(raw, pwm190) != raw - 118)
@@ -69,11 +68,6 @@ int main(void)
 		return fail("330 PWM apply");
 	if (BaroPwmLinearComp_Apply(raw, mixed) != raw - 90)
 		return fail("mixed apply");
-#else
-	if (BaroPwmLinearComp_Apply(raw, pwm60) != raw
-		|| BaroPwmLinearComp_Apply(raw, pwm190) != raw)
-		return fail("disabled apply");
-#endif
 
 	/* 停桨取零，再用 190 PWM 看 HB 修正方向和原始压力保留。 */
 	BaroHb_Init();
@@ -87,12 +81,8 @@ int main(void)
 		return fail("raw pressure not preserved");
 	BaroHb_GetQ16(&hb_q16);
 	hb_mm = BaroHb_Q16ToMM(hb_q16);
-#if C_BARO_PWM_LINEAR_COMP
 	if (hb_mm < 990 || hb_mm > 1015)
 		return fail("compensated hb direction");
-#else
-	if (hb_mm != 0) return fail("disabled hb");
-#endif
 
 	/* 同一 seq/tick 的重复样本不能再次扣补偿。 */
 	feed(tick, seq, raw, pwm330);
@@ -113,16 +103,11 @@ int main(void)
 	if (abs(BaroHb_Q16ToMM(h) - hb_mm) > 20)
 		return fail("compensated hb not in estimate");
 
-#if C_BARO_PWM_LINEAR_COMP
-	printf("PASS baro pwm linear comp ON: 60/190/330=%u/%u/%u counts, "
+	printf("PASS baro pwm linear comp: 60/190/330=%u/%u/%u counts, "
 		   "HB %d mm, estimate %d mm\n",
 		   BaroPwmLinearComp_Counts(pwm60),
 		   BaroPwmLinearComp_Counts(pwm190),
 		   BaroPwmLinearComp_Counts(pwm330), hb_mm,
 		   BaroHb_Q16ToMM(h));
-#else
-	printf("PASS baro pwm linear comp OFF: HB %d mm, estimate %d mm\n",
-		   hb_mm, BaroHb_Q16ToMM(h));
-#endif
 	return 0;
 }

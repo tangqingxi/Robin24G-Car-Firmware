@@ -7,9 +7,7 @@ extern unsigned int clock_time(void);
 #include "BaroHb.h"
 #include "BaroVerticalEstimate.h"
 #include "BaroTelemetry.h"
-#if C_BARO_PWM_MEASURE
-#include "BaroPwmMeasure.h"
-#endif
+#include "AttitudeTelemetry.h"
 #include "VerticalControl.h"
 #include "RcInput.h"
 #include "AttitudeControl.h"
@@ -125,8 +123,8 @@ static void flight_baro_step(void)
 		if (BaroMeasure_GetSample(now, &sample)) {
 			u16 pwm[4];
 
-			// 在消费该压力样本的控制拍锁存四路实际 PWM；
-			// PM 帧的 ctrl_tick 就是本拍，和 sample_tick 的差为对齐误差。
+			// 在消费该压力样本的控制拍锁存 FlightSafety 之后的四路实际 PWM，
+			// 供线性压力补偿和 HB 使用。
 			FlightSafety_GetPwm(&s_fl.safety, pwm);
 			BaroHb_OnSample(now, &sample, pwm);
 			{
@@ -135,25 +133,10 @@ static void flight_baro_step(void)
 				BaroHb_GetQ16(&hb_q16);
 				BaroVerticalEstimate_OnSample(sample.tick, sample.sequence, hb_q16,
 									BaroHb_GetFlags());
-#if C_BARO_PWM_MEASURE
-				{
-					s32 h_q16;
-					s32 vz_q16;
-
-					(void)BaroVerticalEstimate_GetControl(now, &h_q16, &vz_q16, NULL);
-					BaroPwmMeasure_OnSample(now, &sample, pwm, hb_q16,
-											h_q16, vz_q16,
-											BaroHb_GetFlags(), s_fl.safety.armed);
-				}
-#endif
 			}
 		}
 	}
 	BaroHb_Service(now);
-#if C_BARO_PWM_MEASURE
-	// 上一帧未发出时在后续控制拍重试；UART 忙时只累计丢帧，不阻塞。
-	BaroPwmMeasure_Service();
-#endif
 }
 #endif
 
@@ -184,9 +167,6 @@ void FlightLoop_Init(void)
 #if C_FLIGHT_BARO_EN
 	BaroMeasure_Init(clock_time());
 	BaroHb_Init();
-#if C_BARO_PWM_MEASURE
-	BaroPwmMeasure_Init();
-#endif
 	// K3 200 Hz 估计链：64 Hz HB 入队，200 Hz 每拍更新。
 	BaroVerticalEstimate_Init();
 	VerticalControl_Init(&s_vertical_control);
@@ -194,6 +174,7 @@ void FlightLoop_Init(void)
 	BaroTelemetry_Init(clock_time());
 #endif
 	now = clock_time();
+	AttitudeTelemetry_Init(now);
 	s_fl.next_tick = now + FLIGHT_PERIOD_TICKS;
 	s_fl.inited = 1;
 }
@@ -389,6 +370,16 @@ void FlightLoop_Process(void)
 		VerticalControl_Service(&s_vertical_control, clock_time(), pwm);
 	}
 #endif
+	{
+		const euler_q_t *att = NULL;
+
+		// 姿态组帧排在控制和原有遥测之后，给下一拍留出 500 微秒。
+		if (att_updated && (s32)(s_fl.next_tick - clock_time())
+				>= (s32)(500u * FLIGHT_TICKS_PER_US)) {
+			att = AttitudeEstimate_GetState(&s_fl.attitude);
+		}
+		AttitudeTelemetry_Service(now, att);
+	}
 }
 
 // 供地面工具读取当前安全状态和控制调度统计；不改变控制行为。

@@ -17,6 +17,14 @@ unsigned short LFmotDuty;
 unsigned short LBmotDuty;
 unsigned short RBmotDuty;
 unsigned short RFmotDuty;
+volatile unsigned char uart_send_end = 1;
+
+u8 UartTrySend(u8 *d, u8 n)
+{
+	(void)d;
+	(void)n;
+	return 1;
+}
 
 static int seq;
 static int zero_writes;

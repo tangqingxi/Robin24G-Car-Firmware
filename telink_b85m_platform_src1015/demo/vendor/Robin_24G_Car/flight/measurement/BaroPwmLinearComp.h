@@ -12,8 +12,6 @@
  *       补偿计数 = (sum × 31 + 100) / 200，四舍五入。
  * 60/190/330 PWM 分别约扣 3.7/11.8/20.5 Pa。
  * 现有数据覆盖 0–330 PWM，高于 330 属于线性外推。
- * 正式基线默认开启；显式 -DC_BARO_PWM_LINEAR_COMP=0 时 Apply
- * 原样返回压力，用作关闭回退。
  */
 u32 BaroPwmLinearComp_Counts(const u16 pwm[4]);
 s32 BaroPwmLinearComp_Apply(s32 pressure_01pa, const u16 pwm[4]);

@@ -14,10 +14,5 @@ u32 BaroPwmLinearComp_Counts(const u16 pwm[4])
 
 s32 BaroPwmLinearComp_Apply(s32 pressure_01pa, const u16 pwm[4])
 {
-#if C_BARO_PWM_LINEAR_COMP
 	return pressure_01pa - (s32)BaroPwmLinearComp_Counts(pwm);
-#else
-	(void)pwm;
-	return pressure_01pa;
-#endif
 }

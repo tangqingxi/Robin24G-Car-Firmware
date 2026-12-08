@@ -1,8 +1,8 @@
 # 机载飞控基线
 
-这是当前唯一的机载飞控基线。标准飞控配置直接接入垂向估计和垂向控制，
-并在取零和 HB 换算之前扣除桨风线性压力补偿。K3 只保留为遥控按键映射、
-操作说明和已有 UART 兼容字段（K6、k3_*）。
+这是当前唯一的机载飞控基线。标准飞控配置直接接入垂向估计、垂向控制
+和机载姿态遥测，并在取零和 HB 换算之前扣除桨风线性压力补偿。K3 只保留
+为遥控按键映射、操作说明和已有 UART 兼容字段（K6、k3_*）。
 
 ## 镜像
 
@@ -13,9 +13,9 @@ firmware_delivery/versions/flight_baseline/Robin_24G_Car_Flash.map
 ```
 
 - 烧录地址：`0x4000`
-- BIN：34,100 字节，SHA256 `FDA6C54E0BD692C23CD686B39CDC223FB699F96C88ED5FFE04699F7C55C7CE63`
-- ELF：163,247 字节，SHA256 `A2114D8E06996BD9D383E6BD4071AFC953AC1F828B59EDE5E7F017D683DCAA4D`
-- map：149,345 字节，SHA256 `6C59B02856B568CC9B1D223261D52608060A3249453284C95B261D97DFEDECDE`
+- BIN：35,316 字节，SHA256 `CB9E6E344BDF5B945E1631B0CC900D00273B9F7D99F0F8CD1F8BAF67EA8A3FE6`
+- ELF：165,100 字节，SHA256 `F23871C327917F8667F2F23E730AADCE99BDB9D0C12DD4EC3469E2BB98E874B0`
+- map：151,364 字节，SHA256 `D8BA76FB9FDFE302F5199A3E669E72FA5E397A7CA56235DAA01CC5FB18D0C97D`
 
 BIN 和 ELF 来自同一次 IoT Studio `Robin_24G_Car_Flash` Clean + Build；
 map 由同一批对象和同一组链接参数重新链接生成，重新链接的 ELF 与正式
@@ -32,13 +32,9 @@ ELF 逐字节一致。
 -DC_BARO_TEMP_OSR=1
 ```
 
-桨风线性压力补偿在飞控气压链路下默认开启（`C_BARO_PWM_LINEAR_COMP=1`）；
-需要关闭回退时显式增加 `-DC_BARO_PWM_LINEAR_COMP=0`。PM 桨风测量仍为
-诊断构建开关，正式基线保持默认 `C_BARO_PWM_MEASURE=0`，需要采集时加
-`-DC_BARO_PWM_MEASURE=1`。
-
-200 Hz 是 `FLIGHT_LOOP_HZ` 的运行频率，不再作为版本宏。IDE 工程仍为
-`Robin_24G_Car_Flash`。
+桨风线性压力补偿和机载姿态遥测属于基线固定行为，不再作为独立构建
+开关。200 Hz 是 `FLIGHT_LOOP_HZ` 的运行频率，不再作为版本宏。IDE 工程
+仍为 `Robin_24G_Car_Flash`。
 
 ## 桨风线性压力补偿
 
@@ -67,7 +63,7 @@ FlightLoop（200 Hz 调度）
   → MotorMixer → FlightSafety（急停/失联/姿态/上锁）
   → 四路 PWM
   → B6（温补原始压力、补偿后 HB、时间戳、PWM）+ K6（闭环高度、
-      垂速、目标垂速、修正、请求油门、PWM）
+      垂速、目标垂速、修正、请求油门、PWM）+ ATT（10 Hz 姿态四元数）
 ```
 
 只有拟合窗口填满且压力样本未过期时，`BaroVerticalEstimate_GetControl`
@@ -117,18 +113,19 @@ C_VERTICAL_VZ_I_NUM / _DIV       垂速 I
   `k3_target_vz_up_mm_s`、修正 `k3_trim`、请求油门和四路 PWM。
 - K6 的离中标志 `0x40` 允许与修正限幅、变化率、输出限幅和积分冻结
   标志组合；CSV 解析上限为 `0x7F`。
-- 实时图用 K6 画闭环高度/垂速，用 B6 画 HB。
-- COM14 采集：`python tools\uart_sensor_monitor.py --baro-comp --port COM14`。B6 提供温补原始压力和补偿后 HB，K6 提供闭环高度和垂速。
+- ATT 以 10 Hz 回传飞控估计的四元数 `w/x/y/z`（Q15），与 B6/K6 共用串口。
+- 实时图用 K6 画闭环高度/垂速，用 B6 画 HB，用 ATT 画姿态。
+- COM14 采集：`python tools\uart_sensor_monitor.py --baro-comp --port COM14`。B6 提供温补原始压力和补偿后 HB，K6 提供闭环高度和垂速，ATT 提供姿态。
 
 ## 验证状态
 
 | 项目 | 状态 |
 |---|---|
 | 主机关键回归 | 通过。覆盖 130 点就绪门槛、升降符号、中位输出不受杆量限幅、回中重锁、气压失效交回、失联/急停清零、B6/K6 混合 CSV 和界面数据源。 |
-| 线性补偿回归 | 通过。覆盖 0/60/190/330 PWM（0/37/118/205 计数）、四路不等（60/190/330/0 = 90 计数）、补偿开/关、HB 修正方向、重复样本不重复扣补偿、原始压力保留，以及补偿后 HB 进入高度和垂速估计链。 |
-| IDE 构建 | 通过。IoT Studio `Robin_24G_Car_Flash` Clean + Build，0 error；6 个 warning 均来自既有驱动或未启用诊断路径，补偿与 PM 关闭路径无新增告警。 |
-| 显式关闭构建 | 通过。`python tools\build_tc32_flight.py --define=-DC_BARO_PWM_LINEAR_COMP=0` 构建成功，BIN 34,036 字节，应用区余 11,020 字节；关闭时 `BaroPwmLinearComp_Apply` 原样返回压力。 |
-| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 按 TC32 工程默认配置构建；ELF 含 `BaroPwmLinearComp_Counts`、`BaroPwmLinearComp_Apply`、`BaroVerticalEstimate_Step` 和 `VerticalControl_Update`；BIN 34,100 字节，应用区余 10,956 字节；bss 末 `0x841CDA`，保留 600 字节栈后余 206 字节；SHA256 `8EA7E85780BE25753425CE4F2601B92DAFEE973EC114FF9330C3A2211B02B600`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
-| 应用区 | text 33,604；data 408；bss 2,150；BIN 34,100；BIN 末 `0xC534`；`0x4000` 起应用区剩余 10,956 字节。 |
-| RAM | `_end_bss_ = 0x841CD6`；按链接脚本保留 600 字节栈后上限 `0x841DA8`，余 210 字节。 |
+| 线性补偿回归 | 通过。覆盖 0/60/190/330 PWM（0/37/118/205 计数）、四路不等（60/190/330/0 = 90 计数）、HB 修正方向、重复样本不重复扣补偿、原始压力保留，以及补偿后 HB 进入高度和垂速估计链。 |
+| 姿态遥测回归 | 通过。初始就绪前不发 ATT，UART 忙时不丢帧，解锁后按 100 ms 节奏发送，tick 回绕正确。 |
+| IDE 构建 | 通过。IoT Studio `Robin_24G_Car_Flash` Clean + Build，0 error；6 个 warning 均来自既有驱动。 |
+| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 构建；ELF 含 `BaroPwmLinearComp_Counts`、`BaroPwmLinearComp_Apply`、`BaroVerticalEstimate_Step`、`VerticalControl_Update` 和 `AttitudeTelemetry_Service`；BIN 35,316 字节，应用区余 9,740 字节；bss 末 `0x841D02`，保留 600 字节栈后余 166 字节；SHA256 `A1759A9B5A8741EC7988FB66633E78A1018D956C06EB579438CFC5E3F009DE86`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
+| 应用区 | text 34,828；data 408；bss 2,190；BIN 35,316；BIN 末 `0xC9F4`；`0x4000` 起应用区剩余 9,740 字节。 |
+| RAM | `_end_bss_ = 0x841CFE`；按链接脚本保留 600 字节栈后上限 `0x841DA8`，余 170 字节。 |
 | 板测 | 待用户烧录 `0x4000` 后地面静止、抬放、回中和试飞验证。 |

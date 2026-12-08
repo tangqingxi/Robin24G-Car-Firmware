@@ -15,13 +15,69 @@
 #include "FlightConfig.h"
 #include "UserEuler.h"
 
+static u32 g_now = 1000000;
+u32 clock_time(void) { return g_now; }
+
 // PWM 桩
 unsigned short LFmotDuty;
 unsigned short LBmotDuty;
 unsigned short RBmotDuty;
 unsigned short RFmotDuty;
 volatile unsigned char uart_send_end = 1;
-u8 UartTrySend(u8 *d, u8 n) { (void)d; (void)n; return 1; }
+
+#include "AttitudeTelemetry.h"
+
+void FlightLoop_StartupTestQ(int out[4]);
+static u32 g_start_tick;
+static u32 g_last_att_ms;
+static unsigned int g_att_frames;
+static int g_bad_att;
+
+u8 UartTrySend(u8 *d, u8 n)
+{
+	char frame[80];
+	char newline;
+	u32 ms;
+	int q[4], current_q[4];
+
+	if (n < 4 || memcmp(d, "ATT ", 4) != 0) return 1;
+	++g_att_frames;
+	if (n >= sizeof(frame) || !uart_send_end) {
+		g_bad_att = 1;
+		return 1;
+	}
+	memcpy(frame, d, n);
+	frame[n] = 0;
+	if (sscanf(frame, "ATT t=%u rdy=1 q=%d/%d/%d/%d%c",
+			   &ms, &q[0], &q[1], &q[2], &q[3], &newline) != 6
+		|| newline != '\n' || ms != (g_now - g_start_tick) / FLIGHT_TICKS_PER_MS
+		|| ms <= g_last_att_ms) {
+		g_bad_att = 1;
+		return 1;
+	}
+	FlightLoop_StartupTestQ(current_q);
+	if (memcmp(q, current_q, sizeof(q)) != 0) g_bad_att = 1;
+	g_last_att_ms = ms;
+	return 1;
+}
+
+static int check_attitude_tick_wrap(void)
+{
+	euler_q_t att = {0};
+
+	FlightLoop_StartupTestQ(att.q);
+	att.ready = 1;
+	g_now = 0xFFFFFFFFu - 10u * FLIGHT_PERIOD_TICKS;
+	g_start_tick = g_now;
+	g_last_att_ms = 0;
+	g_att_frames = 0;
+	AttitudeTelemetry_Init(g_now);
+	for (int step = 0; step < 40; ++step) {
+		g_now += FLIGHT_PERIOD_TICKS;
+		AttitudeTelemetry_Service(g_now, &att);
+	}
+	return !g_bad_att && g_att_frames == 2 && g_last_att_ms == 200;
+}
 void User_pwm_init_func(void) {}
 void Update4MotPwmDuty(void) {}
 
@@ -40,9 +96,6 @@ u8 t3488_read_6axis(short *a, short *g)
 	return 0;
 }
 
-static u32 g_now = 1000000;
-u32 clock_time(void) { return g_now; }
-
 unsigned char FlightLoop_StartupTestReady(void);
 unsigned char FlightLoop_StartupTestArmed(void);
 unsigned int FlightLoop_StartupTestStillN(void);
@@ -54,6 +107,7 @@ int main(void)
 	int i;
 	int ready = 0;
 
+	g_start_tick = g_now;
 	FlightLoop_Init();
 	for (i = 0; i < 140; i++) {
 		g_now += FLIGHT_PERIOD_TICKS;
@@ -74,6 +128,20 @@ int main(void)
 			   FlightLoop_StartupTestLpf(2));
 		return 1;
 	}
+	if (g_att_frames) {
+		printf("FAIL ATT emitted before the first valid estimate\n");
+		return 1;
+	}
+	uart_send_end = 0;
+	for (int step = 0; step < 4; ++step) {
+		g_now += FLIGHT_PERIOD_TICKS;
+		FlightLoop_Process();
+	}
+	if (g_att_frames) {
+		printf("FAIL ATT attempted a send while UART was busy\n");
+		return 1;
+	}
+	uart_send_end = 1;
 	g_now += FLIGHT_PERIOD_TICKS;
 	FlightLoop_Process();              // 就绪后的第一个完整控制拍
 	printf("PASS startup ready at sample %d\n", i);
@@ -85,6 +153,20 @@ int main(void)
 		return 1;
 	}
 	printf("PASS valid 0002 unlocks after startup\n");
+	for (int step = 0; step < 100; ++step) {
+		g_now += FLIGHT_PERIOD_TICKS;
+		FlightLoop_Process();
+	}
+	if (g_bad_att || g_att_frames < 5 || g_att_frames > 6) {
+		printf("FAIL flight ATT frames=%u error=%d\n", g_att_frames, g_bad_att);
+		return 1;
+	}
+	printf("PASS flight ATT frames=%u, estimator quaternion and UART busy\n", g_att_frames);
+	if (!check_attitude_tick_wrap()) {
+		printf("FAIL flight ATT tick wrap\n");
+		return 1;
+	}
+	printf("PASS flight ATT tick wrap, 100 ms cadence\n");
 	printf("RESULT OK\n");
 	return 0;
 }

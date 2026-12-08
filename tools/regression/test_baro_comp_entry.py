@@ -10,6 +10,7 @@ import contextlib
 import csv
 import io
 import os
+import queue
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ sys.path.insert(0, str(TOOLS))
 os.environ["BARO_COMP_HEADLESS"] = "1"
 
 from baro_comp_monitor import run_baro_comp
+from uart_sensor_monitor import ATT_CSV_FIELDS, AttitudeWorker
 
 
 def _b6_line(tick, seq, hb, flags=3):
@@ -40,6 +42,7 @@ class FakeSource:
     def __init__(self):
         self.chunks = [
             _b6_line(0xFFFFFFFF, 1, 850).encode(),
+            b"ATT t=500 rdy=1 q=23170/23170/0/0\n",
             _k6_line(0xFFFFFFFF, 1, 1, 0x40, 800, 100, 100).encode(),
             _b6_line(0xFFFFFFFE, 2, -100).encode(),
             _k6_line(0xFFFFFFFE, 2, 1, 0x4C, -90, -20, -20).encode(),
@@ -88,6 +91,7 @@ def test_mixed_entry_csv():
     assert "B6 提供温补压力和 HB" in out
     assert "K6 提供闭环高度/垂速" in out
     assert "B6 2，K6 2" in out
+    assert "无法识别 0 行" in out
 
     with open(path, newline="", encoding="utf-8-sig") as fp:
         rows = list(csv.DictReader(fp))
@@ -103,9 +107,28 @@ def test_mixed_entry_csv():
     tmp.rmdir()
 
 
+def test_attitude_with_baseline_frames():
+    """机载姿态模式能在 B6/K6 混合流里显示并记录角度。"""
+    fp = io.StringIO()
+    writer = csv.DictWriter(fp, fieldnames=ATT_CSV_FIELDS)
+    writer.writeheader()
+    worker = AttitudeWorker(None, None, None, queue.SimpleQueue())
+    worker._handle_line(_b6_line(0, 1, 0).strip(), writer, None)
+    worker._handle_line("ATT t=500 rdy=1 q=23170/23170/0/0", writer, None)
+    worker._handle_line(_k6_line(0, 1, 0, 0, 0, 0).strip(), writer, None)
+
+    assert worker.bad == 0 and worker.frames == 1
+    assert worker.state == "姿态就绪"
+    assert abs(worker.queue.get_nowait()["roll"] - 90.0) < 0.01
+    fp.seek(0)
+    row, = csv.DictReader(fp)
+    assert row["t_ms"] == "500" and row["roll_deg"] == "90.00"
+
+
 def main():
     test_cli_entry()
     test_mixed_entry_csv()
+    test_attitude_with_baseline_frames()
     print("PASS baro-comp entry: CLI help, mixed B6/K6, 0x40/0x4C CSV")
     return 0
 

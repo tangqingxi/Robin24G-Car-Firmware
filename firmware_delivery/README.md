@@ -4,22 +4,21 @@
 
 | 用途 | 版本 | BIN | 说明 |
 |---|---|---|---|
-| 机载飞控 | 标准垂向链路，默认桨风线性压力补偿，200 Hz 控制，5 Hz 高度、130 点最小二乘垂速 | [Robin_24G_Car_Flash.bin](versions/flight_baseline/Robin_24G_Car_Flash.bin) | [FLIGHT_BASELINE.md](versions/flight_baseline/FLIGHT_BASELINE.md) |
+| 机载飞控 | 标准垂向链路，机载姿态遥测，桨风线性压力补偿，200 Hz 控制，5 Hz 高度、130 点最小二乘垂速 | [Robin_24G_Car_Flash.bin](versions/flight_baseline/Robin_24G_Car_Flash.bin) | [FLIGHT_BASELINE.md](versions/flight_baseline/FLIGHT_BASELINE.md) |
 
 ```text
-BIN   34,100 字节  SHA256 FDA6C54E0BD692C23CD686B39CDC223FB699F96C88ED5FFE04699F7C55C7CE63
-ELF  163,247 字节  SHA256 A2114D8E06996BD9D383E6BD4071AFC953AC1F828B59EDE5E7F017D683DCAA4D
-map  149,345 字节  SHA256 6C59B02856B568CC9B1D223261D52608060A3249453284C95B261D97DFEDECDE
+BIN   35,316 字节  SHA256 CB9E6E344BDF5B945E1631B0CC900D00273B9F7D99F0F8CD1F8BAF67EA8A3FE6
+ELF  165,100 字节  SHA256 F23871C327917F8667F2F23E730AADCE99BDB9D0C12DD4EC3469E2BB98E874B0
+map  151,364 字节  SHA256 D8BA76FB9FDFE302F5199A3E669E72FA5E397A7CA56235DAA01CC5FB18D0C97D
 烧录地址 0x4000
 ```
 
 同一目录的 BIN、ELF、map 来自同一次 IoT Studio `Robin_24G_Car_Flash`
 Clean + Build。
 
-正式基线默认开启桨风线性压力补偿：`ΔP = 0.062 × 四路实际 PWM 均值`
-（Pa），在取零和 HB 换算之前扣除，补偿后的 HB 进入高度与垂速估计。
-需要关闭回退时显式增加 `-DC_BARO_PWM_LINEAR_COMP=0`。PM 桨风测量仍为
-诊断构建开关，正式基线默认 `C_BARO_PWM_MEASURE=0`。
+桨风线性压力补偿和机载姿态遥测属于基线固定行为，不需要额外开关。
+补偿量为 `ΔP = 0.062 × 四路实际 PWM 均值`（Pa），在取零和 HB 换算之前
+扣除，补偿后的 HB 进入高度与垂速估计；ATT 以 10 Hz 回传姿态四元数。
 
 ## 调参与烧录
 
@@ -29,14 +28,15 @@ Clean + Build。
 | 构建开关和公共时间常量 | `.../flight/FlightConfig.h` |
 | 周期调度和完整链路 | `.../flight/FlightLoop.c` |
 | 气压零点/HB | `.../flight/measurement/BaroHb.c` |
-| 桨风线性补偿 | `.../flight/measurement/BaroPwmLinearComp.c`；0.062 Pa/PWM，默认开启，显式 `-DC_BARO_PWM_LINEAR_COMP=0` 关闭 |
+| 桨风线性补偿 | `.../flight/measurement/BaroPwmLinearComp.c`；0.062 Pa/PWM，基线固定启用 |
+| 姿态遥测 | `.../flight/measurement/AttitudeTelemetry.c`；10 Hz Q15 四元数 |
 | 垂向估计 | `.../flight/estimation/BaroVerticalEstimate.c` |
 | 垂向控制 | `.../flight/control/VerticalControl.c` |
 | B6 遥测 | `.../flight/measurement/BaroTelemetry.c` |
 | 截止频率换算 | `tools/gen_vertical_alpha.py` → `.../flight/estimation/BaroVerticalAlpha.h` |
 | IDE 构建目标 | IoT Studio `Robin_24G_Car_Flash`；Clean + Build 后直接烧录 `Robin_24G_Car_Flash/Robin_24G_Car_Flash.bin` 到 `0x4000` |
 | 独立 TC32 构建 | `python tools\build_tc32_flight.py`；无参数即当前基线，默认飞控/气压开启、64 Hz/OSR8、温度 1 Hz/OSR1 |
-| COM14 采集 | `python tools\uart_sensor_monitor.py --baro-comp --port COM14`；B6 提供温补原始压力/补偿后 HB，K6 提供闭环高度/垂速 |
+| COM14 采集 | `python tools\uart_sensor_monitor.py --baro-comp --port COM14`；B6 提供温补原始压力/补偿后 HB，K6 提供闭环高度/垂速，ATT 提供姿态 |
 
 截止频率按 Hz 填写。`FlightTuning.h` 变化后，IDE 构建会先重跑
 `gen_vertical_alpha.py`，再重编飞控对象；普通 Build 即可更新固件。

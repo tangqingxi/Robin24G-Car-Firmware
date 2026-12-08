@@ -1122,6 +1122,9 @@ class AttitudeWorker(threading.Thread):
                 f"无法识别 {self.bad} 行  状态 {self.state}")
 
     def _handle_line(self, line, writer, stat_writer, cat_writer=None):
+        # 机载姿态版共用串口，姿态视图仅采集本协议的数据。
+        if line.startswith(("B6,", "K6,", "PM,")):
+            return
         parsed = parse_attitude_line(line)
         if parsed is None:
             self.bad += 1
@@ -1132,6 +1135,8 @@ class AttitudeWorker(threading.Thread):
 
         if kind == "att":
             self.frames += 1
+            if payload["rdy"] and self.state == "等待数据":
+                self.state = "姿态就绪"
             writer.writerow({
                 "recv_s": f"{now - self.start_wall:.3f}",
                 "recv_epoch": f"{now:.3f}",

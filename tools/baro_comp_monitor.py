@@ -482,7 +482,9 @@ class HeightEstWorker(threading.Thread):
                             continue
                         rec = parse_line(line)
                         if rec is None:
-                            self.bad += 1
+                            # 姿态帧与 B6/K6 共用串口，气压模式只保存气压日志。
+                            if not line.startswith("ATT t="):
+                                self.bad += 1
                             continue
                         self._accept(rec, writer)
                         try:
