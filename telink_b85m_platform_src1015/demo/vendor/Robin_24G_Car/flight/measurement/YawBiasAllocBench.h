@@ -48,8 +48,9 @@ void YawBiasAllocBench_RecordMix(const MotorMixerOutput *mix);
 void YawBiasAllocBench_TickStart(u32 now);
 void YawBiasAllocBench_AllocStart(u32 now);
 void YawBiasAllocBench_AllocEnd(u32 now, const MotorMixerOutput *mix);
-void YawBiasAllocBench_TickEnd(u32 now, const u16 pwm[4], s32 yaw_target_q10,
-							   s16 gyro_z_raw, s32 gyro_z_q10,
+void YawBiasAllocBench_TickEnd(u32 now, const u16 pwm[4], u16 base_pwm,
+							   s32 yaw_target_q10, s16 gyro_z_raw,
+							   s32 gyro_z_q10, u8 imu_valid, u8 armed,
 							   u16 missed_ticks);
 
 /* 主机回归/交付自检读取。 */

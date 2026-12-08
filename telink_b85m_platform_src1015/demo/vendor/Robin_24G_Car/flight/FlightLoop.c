@@ -252,6 +252,7 @@ void FlightLoop_Process(void)
 	int i;
 #if C_YAW_BIAS_ALLOC_BENCH
 	s16 bench_gyro_raw_z = 0;
+	u8 bench_imu_valid = 0;
 #endif
 
 	if (!s_fl.inited) {
@@ -305,6 +306,7 @@ void FlightLoop_Process(void)
 			}
 #if C_YAW_BIAS_ALLOC_BENCH
 			bench_gyro_raw_z = imu.raw_gyro[2];
+			bench_imu_valid = 1;
 #endif
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
@@ -360,9 +362,9 @@ void FlightLoop_Process(void)
 
 	FlightSafety_UpdateFaults(&s_fl.safety, s_fl.rc.link, s_fl.rc.cmd_ok,
 							  att_updated, ctrl_ok);
+	int base_pwm = MotorMixer_Thrust(thr_cmd);
 	{
 		MotorMixerOutput mix;
-		int base_pwm = MotorMixer_Thrust(thr_cmd);
 
 #if C_YAW_BIAS_ALLOC_BENCH
 		{
@@ -424,9 +426,10 @@ void FlightLoop_Process(void)
 
 		// 整拍结束：读取实际 PWM，连同 yaw 目标、Z 轴陀螺和调度统计送给诊断模块。
 		FlightSafety_GetPwm(&s_fl.safety, actual_pwm);
-		YawBiasAllocBench_TickEnd(clock_time(), actual_pwm,
+		YawBiasAllocBench_TickEnd(clock_time(), actual_pwm, (u16)base_pwm,
 								  s_fl.attc.tgt_rate[2],
 								  bench_gyro_raw_z, s_fl.rate[2],
+								  bench_imu_valid, s_fl.safety.armed,
 								  s_fl.missed_ticks);
 	}
 #endif

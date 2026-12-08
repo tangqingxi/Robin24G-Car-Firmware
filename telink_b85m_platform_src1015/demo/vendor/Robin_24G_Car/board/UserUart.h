@@ -68,8 +68,11 @@ typedef struct{
  unsigned char Reserve[2];
 }uart_rxdata_t;
 
-// 标准机载飞控 B6/K6 约 100 字节，留 128 字节；其他镜像保持 96 字节。
-#if defined(C_FLIGHT_CONTROL_EN) && C_FLIGHT_CONTROL_EN \
+// 联合台架诊断帧最长约 142 字节，留 152 字节；标准机载飞控 B6/K6
+// 约 100 字节，留 128 字节；其他镜像保持 96 字节。
+#if defined(C_YAW_BIAS_ALLOC_BENCH) && C_YAW_BIAS_ALLOC_BENCH
+#define UART_DATA_LEN    152
+#elif defined(C_FLIGHT_CONTROL_EN) && C_FLIGHT_CONTROL_EN \
 	&& defined(C_FLIGHT_BARO_EN) && C_FLIGHT_BARO_EN
 #define UART_DATA_LEN    128
 #else

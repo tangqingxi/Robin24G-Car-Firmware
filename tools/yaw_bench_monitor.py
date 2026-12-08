@@ -24,12 +24,15 @@ CSV_FIELDS = [
     "unsat_alloc_max_us", "sat_alloc_max_us",
     "unsat_tick_max_us", "sat_tick_max_us",
     "sat_ticks", "sat_max_run", "seg1_ticks", "seg2_ticks",
-    "uart_drop", "missed_ticks",
+    "uart_drop", "missed_ticks", "base_pwm",
+    "valid_n", "gyro_z_raw_mean", "gyro_z_q10_mean",
 ]
 
-# YBS/YBA 字段数（含帧头）。
-YBS_FIELDS = 16
-YBA_FIELDS = 24
+# YBS/YBA 字段数（含帧头）；旧帧新字段留空。
+YBS_FIELDS_OLD = 16
+YBS_FIELDS_NEW = 19
+YBA_FIELDS_OLD = 24
+YBA_FIELDS_NEW = 29
 
 
 def _dec(value):
@@ -51,9 +54,9 @@ def parse_yaw_bench_line(line):
     kind = parts[0]
     try:
         if kind == "YBS":
-            if len(parts) != YBS_FIELDS:
+            if len(parts) not in (YBS_FIELDS_OLD, YBS_FIELDS_NEW):
                 return None
-            return {
+            rec = {
                 "kind": "YBS",
                 "tick": int(parts[1], 16),
                 "seq": int(parts[2], 10),
@@ -71,10 +74,17 @@ def parse_yaw_bench_line(line):
                 "temp_valid": int(parts[14], 10),
                 "temp_raw": _dec(parts[15]),
             }
+            if len(parts) == YBS_FIELDS_NEW:
+                rec.update({
+                    "valid_n": int(parts[16], 10),
+                    "gyro_z_raw_mean": int(parts[17], 10),
+                    "gyro_z_q10_mean": int(parts[18], 10),
+                })
+            return rec
         if kind == "YBA":
-            if len(parts) != YBA_FIELDS:
+            if len(parts) not in (YBA_FIELDS_OLD, YBA_FIELDS_NEW):
                 return None
-            return {
+            rec = {
                 "kind": "YBA",
                 "tick": int(parts[1], 16),
                 "seq": int(parts[2], 10),
@@ -100,6 +110,15 @@ def parse_yaw_bench_line(line):
                 "uart_drop": int(parts[22], 10),
                 "missed_ticks": int(parts[23], 10),
             }
+            if len(parts) == YBA_FIELDS_NEW:
+                rec.update({
+                    "base_pwm": int(parts[24], 10),
+                    "pwm0": int(parts[25], 10),
+                    "pwm1": int(parts[26], 10),
+                    "pwm2": int(parts[27], 10),
+                    "pwm3": int(parts[28], 10),
+                })
+            return rec
     except (ValueError, IndexError):
         return None
     return None

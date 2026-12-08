@@ -41,26 +41,40 @@ void User_pwm_init_func(void) {}
 void Update4MotPwmDuty(void) {}
 
 static unsigned int g_yb_frames;
+static unsigned int g_yba_frames;
 static unsigned int g_max_frame;
 static int g_bad_frame;
+static char g_last_yba[160];
+static u32 g_uart_delay_ticks;
+static u32 g_now = 1000000;
 u8 UartTrySend(u8 *d, u8 n)
 {
-	if (!uart_send_end) {
-		return 0;
+	// 模拟诊断组帧/提交占用的 CPU 时间；忙时也要先计入，随后才丢弃。
+	if (n >= 3 && d[0] == 'Y' && d[1] == 'B') {
+		if (g_uart_delay_ticks) {
+			g_now += g_uart_delay_ticks;
+		}
+		if (n >= 4 && d[2] == 'A' && d[3] == ',') {
+			if (n < sizeof(g_last_yba)) {
+				memcpy(g_last_yba, d, n);
+				g_last_yba[n] = 0;
+			}
+			g_yba_frames++;
+		}
+		g_yb_frames++;
 	}
-	if (n >= 128) {
+	if (n >= 152) {
 		g_bad_frame = 1;
 	}
 	if (n > g_max_frame) {
 		g_max_frame = n;
 	}
-	if (n >= 3 && d[0] == 'Y' && (d[1] == 'B' || d[1] == 'S')) {
-		g_yb_frames++;
+	if (!uart_send_end) {
+		return 0;
 	}
 	return 1;
 }
 
-static u32 g_now = 1000000;
 unsigned int clock_time(void) { return g_now; }
 
 static int g_gyro[3];
@@ -177,6 +191,26 @@ static void check_equal(const u16 pwm[4], u16 want, const char *what)
 	}
 }
 
+static long yba_field(int idx)
+{
+	char buf[160];
+	char *p;
+	int n = 0;
+
+	if (!g_last_yba[0]) {
+		return -1;
+	}
+	strncpy(buf, g_last_yba, sizeof(buf) - 1);
+	buf[sizeof(buf) - 1] = 0;
+	for (p = strtok(buf, ","); p; p = strtok(NULL, ",")) {
+		if (n == idx) {
+			return strtol(p, NULL, 10);
+		}
+		n++;
+	}
+	return -1;
+}
+
 int main(void)
 {
 	u16 pwm[4];
@@ -280,13 +314,73 @@ int main(void)
 		fail("sat perf direction");
 	}
 
+	/* 组帧/提交耗时计入整拍：注入 480 tick（20 µs），
+	 * YBA 的 tmax 应至少 5020 µs。 */
+	g_uart_delay_ticks = 480;
+	for (i = 0; i < 60; i++) {
+		rc_packet(0, 0);
+		step();
+	}
+	if (g_yba_frames == 0) fail("no YBA frame");
+	if (yba_field(13) < 20) {
+		printf("FAIL frame time not counted tmax=%ld", yba_field(13));
+		putchar(10);
+		exit(1);
+	}
+	if (yba_field(24) < 60 || yba_field(24) > 340) {
+		fail("YBA base pwm");
+	}
+	for (i = 25; i <= 28; i++) {
+		long v = yba_field(i);
+		if (v < 45 || v > 400) fail("YBA actual pwm");
+	}
+
+	/* UART 忙：控制继续，累计最大耗时仍保留。 */
+	uart_send_end = 0;
+	for (i = 0; i < 60; i++) {
+		rc_packet(0, 0);
+		step();
+	}
+	uart_send_end = 1;
+	for (i = 0; i < 60; i++) {
+		rc_packet(0, 0);
+		step();
+	}
+	if (yba_field(16) < 20 && yba_field(17) < 20) {
+		fail("busy max not preserved");
+	}
+
+	/* 上锁期间的大耗时/丢拍不能污染下一轮解锁。 */
+	rc_packet(-307, FLIGHT_EVENT_ESTOP);
+	step();
+	g_now += 3u * FLIGHT_PERIOD_TICKS;  // 制造调度丢拍
+	step();
+	g_uart_delay_ticks = 0;
+	rc_packet(-307, FLIGHT_EVENT_UNLOCK);
+	step();
+	if (!get_pwm(pwm)) fail("re-arm after estop");
+	for (i = 0; i < 60; i++) {
+		rc_packet(0, 0);
+		step();
+	}
+	if (yba_field(13) > 0) {
+		printf("FAIL new round tmax=%ld", yba_field(13));
+		putchar(10);
+		exit(1);
+	}
+	if (yba_field(23) != 0) {
+		printf("FAIL new round miss=%ld", yba_field(23));
+		putchar(10);
+		exit(1);
+	}
+
 	/* 失联清零。 */
 	for (i = 0; i < 130; i++) step();
 	get_pwm(pwm);
 	check_equal(pwm, 0, "link loss pwm");
 	if (get_pwm(pwm)) fail("link loss still armed");
 
-	if (g_bad_frame || g_max_frame >= 128) {
+	if (g_bad_frame || g_max_frame >= 152) {
 		fail("diagnostic frame too long");
 	}
 	printf("PASS yaw bench flow: mode=%u frames=%u max_frame=%u uart_drop=%u",

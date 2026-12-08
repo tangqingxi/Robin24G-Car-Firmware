@@ -10,9 +10,9 @@ from yaw_bench_monitor import CSV_FIELDS, parse_yaw_bench_line
 
 
 def test_ybs():
-    line = ("YBS,000186A0,17,1,3,1,230,230,230,230,230,"
-            "-381,-12,0,0,-")
-    rec = parse_yaw_bench_line(line)
+    old = ("YBS,000186A0,17,1,3,1,230,230,230,230,230,"
+           "-381,-12,0,0,-")
+    rec = parse_yaw_bench_line(old)
     assert rec is not None
     assert rec["kind"] == "YBS"
     assert rec["tick"] == 0x186A0
@@ -22,13 +22,21 @@ def test_ybs():
     assert rec["gyro_z_raw"] == -381 and rec["gyro_z_q10"] == -12
     assert rec["yaw_target_q10"] == 0
     assert rec["temp_valid"] == 0 and rec["temp_raw"] is None
+    assert "valid_n" not in rec
+
+    new = old + ",120,-381,-12"
+    rec = parse_yaw_bench_line(new)
+    assert rec is not None
+    assert rec["valid_n"] == 120
+    assert rec["gyro_z_raw_mean"] == -381
+    assert rec["gyro_z_q10_mean"] == -12
 
 
 def test_yba():
-    line = ("YBA,000186A1,18,2,1,1,27533,11832,1,20,"
-            "12,31,4800,5120,25,40,4900,5200,"
-            "120,45,80,40,2,1")
-    rec = parse_yaw_bench_line(line)
+    old = ("YBA,000186A1,18,2,1,1,27533,11832,1,20,"
+           "12,31,4800,5120,25,40,4900,5200,"
+           "120,45,80,40,2,1")
+    rec = parse_yaw_bench_line(old)
     assert rec is not None
     assert rec["kind"] == "YBA"
     assert rec["tick"] == 0x186A1 and rec["seq"] == 18
@@ -43,6 +51,14 @@ def test_yba():
     assert rec["sat_ticks"] == 120 and rec["sat_max_run"] == 45
     assert rec["seg1_ticks"] == 80 and rec["seg2_ticks"] == 40
     assert rec["uart_drop"] == 2 and rec["missed_ticks"] == 1
+    assert "base_pwm" not in rec
+
+    new = old + ",190,230,231,232,233"
+    rec = parse_yaw_bench_line(new)
+    assert rec is not None
+    assert rec["base_pwm"] == 190
+    assert (rec["pwm0"], rec["pwm1"], rec["pwm2"], rec["pwm3"]) == (
+        230, 231, 232, 233)
 
 
 def test_reject_other_and_bad():
@@ -52,7 +68,8 @@ def test_reject_other_and_bad():
     assert parse_yaw_bench_line("") is None
     # CSV 必须保留两段实验共用的关键列。
     for key in ("kind", "tick", "seq", "mode", "phase", "pwm0",
-                "gyro_z_raw", "s_rp_q15", "tick_max_us", "uart_drop"):
+                "gyro_z_raw", "s_rp_q15", "tick_max_us", "uart_drop",
+                "base_pwm", "valid_n", "gyro_z_raw_mean"):
         assert key in CSV_FIELDS
 
 
@@ -60,7 +77,7 @@ def main():
     test_ybs()
     test_yba()
     test_reject_other_and_bad()
-    print("PASS yaw bench parser: YBS/YBA fields, temp blank, reject non-YB")
+    print("PASS yaw bench parser: old/new YBS/YBA, means/PWM, reject non-YB")
     return 0
 
 
