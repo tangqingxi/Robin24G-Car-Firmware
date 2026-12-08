@@ -7,7 +7,7 @@
  *   - 遥控杆量 cmd[4]：thr, yaw, pitch, roll，范围约 ±307；
  *   - 目标横滚/俯仰 tgt_att：0.01°，右滚/抬头为正；
  *   - 目标向上比力 tgt_up[3]：Q15，机体 FRD 表达；
- *   - 输出 tgt_rate[3]：Q10 rad/s，依次为横滚/俯仰/偏航，送入 RateControl。
+ *   - 输出 tgt_rate[3]：Q10 rad/s，依次为 roll/pitch/yaw，送入 RateTorque。
  *
  * 设计取舍：
  *   - 外环只做横滚/俯仰的姿态保持，偏航不闭环姿态角，只把摇杆映射成

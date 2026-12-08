@@ -24,7 +24,6 @@
 #include "BaroVerticalEstimate.h"
 #include "RcInput.h"
 #include "AttitudeControl.h"
-#include "RateControl.h"
 #include "AttitudeEstimate.h"
 #include "UserEuler.h"
 #include "ImuMeasure.h"
@@ -104,21 +103,6 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att)
 	ac->tgt_rate[1] = 0;
 	ac->tgt_rate[2] = 0;
 }
-void RateControl_Init(RateControl *rc) { memset(rc, 0, sizeof(*rc)); }
-void RateControl_ClearOutputs(RateControl *rc)
-{
-	rc->corr[0] = 0;
-	rc->corr[1] = 0;
-	rc->corr[2] = 0;
-}
-void RateControl_Update(RateControl *rc, const int target[3], const int gyro[3])
-{
-	(void)target; (void)gyro;
-	rc->corr[0] = 0;
-	rc->corr[1] = 0;
-	rc->corr[2] = 0;
-}
-
 /* 气压测量桩：按 64 Hz 注入当前压力，tick 使用当前板端时间。 */
 static u32 g_baro_next;
 static u32 g_baro_seq;

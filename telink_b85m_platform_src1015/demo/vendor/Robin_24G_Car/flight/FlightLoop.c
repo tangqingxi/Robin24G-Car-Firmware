@@ -11,7 +11,6 @@ extern unsigned int clock_time(void);
 #include "VerticalControl.h"
 #include "RcInput.h"
 #include "AttitudeControl.h"
-#include "RateControl.h"
 #include "RateTorque.h"
 #include "FlightSafety.h"
 #include "MotorMixer.h"
@@ -54,7 +53,6 @@ static u8 s_vertical_key_press;
 typedef struct __attribute__((aligned(4))) {
 	RcInput rc __attribute__((aligned(4)));
 	AttitudeControl attc __attribute__((aligned(4)));
-	RateControl ratec __attribute__((aligned(4)));
 	RateTorque rate_torque __attribute__((aligned(4)));
 	FlightSafety safety __attribute__((aligned(4)));
 
@@ -76,7 +74,6 @@ static FlightLoopState s_fl;
 #define FLIGHT_ALIGN4(expr) ((expr) & 3u)
 typedef char flight_align_rc[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, rc)) ? -1 : 1];
 typedef char flight_align_attc[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, attc)) ? -1 : 1];
-typedef char flight_align_ratec[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, ratec)) ? -1 : 1];
 typedef char flight_align_rate_torque[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, rate_torque)) ? -1 : 1];
 typedef char flight_align_attitude[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, attitude)) ? -1 : 1];
 typedef char flight_align_imu[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, imu)) ? -1 : 1];
@@ -87,7 +84,6 @@ typedef char flight_align_event_cmd[FLIGHT_ALIGN4(__builtin_offsetof(RcInputEven
 typedef char flight_align_euler_q[FLIGHT_ALIGN4(__builtin_offsetof(euler_q_t, q)) ? -1 : 1];
 typedef char flight_align_euler_t[FLIGHT_ALIGN4(__builtin_offsetof(euler_q_t, t_ms)) ? -1 : 1];
 typedef char flight_align_att_tgt[FLIGHT_ALIGN4(__builtin_offsetof(AttitudeControl, tgt_rate)) ? -1 : 1];
-typedef char flight_align_rate_corr[FLIGHT_ALIGN4(__builtin_offsetof(RateControl, corr)) ? -1 : 1];
 typedef char flight_align_mix_front[(__builtin_offsetof(MotorMixerOutput, front) & 1u) ? -1 : 1];
 
 static void flight_state_reset(void)
@@ -96,7 +92,6 @@ static void flight_state_reset(void)
 
 	RcInput_Init(&s_fl.rc);
 	AttitudeControl_Init(&s_fl.attc);
-	RateControl_Init(&s_fl.ratec);
 	RateTorque_Init(&s_fl.rate_torque);
 	FlightSafety_Init(&s_fl.safety);
 
@@ -224,12 +219,10 @@ void FlightLoop_PreSampleSafety(void)
 {
 	if (!s_fl.rc.link) {
 		AttitudeControl_Inhibit(&s_fl.attc);
-		RateControl_ClearOutputs(&s_fl.ratec);
 		RateTorque_ClearOutputs(&s_fl.rate_torque);
 		FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_LINK);
 	} else if (!s_fl.rc.cmd_ok) {
 		AttitudeControl_Inhibit(&s_fl.attc);
-		RateControl_ClearOutputs(&s_fl.ratec);
 		RateTorque_ClearOutputs(&s_fl.rate_torque);
 		FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_CMD);
 	}
@@ -288,8 +281,7 @@ void FlightLoop_Process(void)
 
 		if (read_fail) {
 			AttitudeControl_ClearOutputs(&s_fl.attc);
-			RateControl_ClearOutputs(&s_fl.ratec);
-			RateTorque_ClearOutputs(&s_fl.rate_torque);
+				RateTorque_ClearOutputs(&s_fl.rate_torque);
 			FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_ATT);
 		} else {
 			for (i = 0; i < 3; i++) {
@@ -336,14 +328,11 @@ void FlightLoop_Process(void)
 
 	if (att_updated && s_fl.rc.link && s_fl.rc.cmd_ok) {
 		AttitudeControl_Update(&s_fl.attc, AttitudeEstimate_GetState(&s_fl.attitude));
-		RateControl_Update(&s_fl.ratec, s_fl.attc.tgt_rate, s_fl.rate);
-		// 同一拍、同一组角速度样本：先在物理域算 α，再由主轴惯量算 τ。
-		// 现有 PWM 仍由上面的 RateControl.corr 经 MotorMixer 输出。
+		// 同一拍、同一组角速度样本：姿态外环 → 角速度误差 → α → τ。
 		RateTorque_Update(&s_fl.rate_torque, s_fl.attc.tgt_rate, s_fl.rate);
 		ctrl_ok = 1;
 	} else {
 		AttitudeControl_ClearOutputs(&s_fl.attc);
-		RateControl_ClearOutputs(&s_fl.ratec);
 		RateTorque_ClearOutputs(&s_fl.rate_torque);
 	}
 
@@ -353,9 +342,8 @@ void FlightLoop_Process(void)
 		MotorMixerOutput mix;
 		int base_pwm = MotorMixer_Thrust(thr_cmd);
 
-		MotorMixer_Mix(base_pwm,
-					   s_fl.ratec.corr[0], s_fl.ratec.corr[1],
-					   s_fl.ratec.corr[2], &mix);
+		MotorMixer_Allocate(base_pwm, s_fl.rate_torque.tau_cmd,
+							FLIGHT_RP_PRIORITY_Q15, &mix);
 		FlightSafety_Apply(&s_fl.safety, &mix);
 	}
 
@@ -410,7 +398,7 @@ void FlightLoop_GetDiagStatus(u8 *armed, u16 pwm[4], u16 *max_gap_ms,
 // 供地面工具/主机回归读取当前拍的目标角加速度和目标力矩。
 // 不改变控制行为，也不改变原有姿态遥测帧或 PWM 输出。
 void FlightLoop_GetRateTorqueDiag(s32 alpha_cmd[3], s32 tau_cmd[3],
-								  u8 *inertia_valid, u8 *tau_calibrated)
+								  u8 *tau_calibrated)
 {
 	int i;
 
@@ -423,9 +411,6 @@ void FlightLoop_GetRateTorqueDiag(s32 alpha_cmd[3], s32 tau_cmd[3],
 		for (i = 0; i < 3; i++) {
 			tau_cmd[i] = s_fl.rate_torque.tau_cmd[i];
 		}
-	}
-	if (inertia_valid) {
-		*inertia_valid = s_fl.rate_torque.inertia_valid;
 	}
 	if (tau_calibrated) {
 		*tau_calibrated = s_fl.rate_torque.tau_calibrated;
@@ -467,7 +452,6 @@ void FlightLoop_OrderTestReset(void)
 {
 	RcInput_Init(&s_fl.rc);
 	AttitudeControl_Init(&s_fl.attc);
-	RateControl_Init(&s_fl.ratec);
 	RateTorque_Init(&s_fl.rate_torque);
 	FlightSafety_Init(&s_fl.safety);
 	FlightSafety_InitPwm(&s_fl.safety);

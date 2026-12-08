@@ -11,7 +11,6 @@
 
 #include "FlightLoop.h"
 #include "AttitudeControl.h"
-#include "RateControl.h"
 
 unsigned short LFmotDuty;
 unsigned short LBmotDuty;
@@ -52,11 +51,6 @@ void AttitudeControl_Inhibit(AttitudeControl *ac) { (void)ac; }
 void AttitudeControl_ClearOutputs(AttitudeControl *ac) { (void)ac; }
 void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att)
 { (void)ac; (void)att; }
-
-void RateControl_Init(RateControl *rc) { (void)rc; }
-void RateControl_ClearOutputs(RateControl *rc) { (void)rc; }
-void RateControl_Update(RateControl *rc, const int target[3], const int gyro[3])
-{ (void)rc; (void)target; (void)gyro; }
 
 // FlightLoop 其他路径的链接桩；顺序测试不进入这些函数。
 u8 t3488_bench_init(u8 lpf, u8 *rb) { (void)lpf; if (rb) *rb = 0; return 1; }

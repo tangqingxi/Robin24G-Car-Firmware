@@ -13,7 +13,6 @@
 #include <stdlib.h>
 
 #include "model.h"
-#include "MotorMixer.h"
 
 /* 两组构建的期望值：默认 42.1 g / 176 PWM，覆盖 50.0 g / 200 PWM。 */
 #if (MODEL_MASS_MG == 42100) && (MODEL_HOVER_PWM == 176)
@@ -41,6 +40,11 @@ int main(void)
 	if (MODEL_ARM_ROLL_MM != 40 || MODEL_ARM_PITCH_MM != 48) {
 		return fail("arm mm", MODEL_ARM_ROLL_MM, 40);
 	}
+	if (MODEL_ARM_ROLL_Q16 != 2621 || MODEL_ARM_PITCH_Q16 != 3146) {
+		printf("FAIL arm Q16=%d/%d", MODEL_ARM_ROLL_Q16, MODEL_ARM_PITCH_Q16);
+		putchar(10);
+		return 1;
+	}
 	if (MODEL_INERTIA_ROLL_Q20 != 37 || MODEL_INERTIA_PITCH_Q20 != 63
 		|| MODEL_INERTIA_YAW_Q20 != 94) {
 		printf("FAIL inertia Q20=%d/%d/%d\n",
@@ -60,9 +64,6 @@ int main(void)
 	if (MODEL_K_TAU_Q40 != EXPECT_K_TAU_Q40) {
 		return fail("k_tau Q40", MODEL_K_TAU_Q40, EXPECT_K_TAU_Q40);
 	}
-	if (MOTOR_PITCH_DIFF_GAIN_Q16 != 2400) {
-		return fail("pitch mixer gain", MOTOR_PITCH_DIFF_GAIN_Q16, 2400);
-	}
 
 	/* 一致性检查：k_tau_Q40 应与 κ × k_pwm 在少量舍入误差内一致。
 	 * k_pwm_Q30 × κ_Q16 / 65536 得到 Q30 的 k_tau，再乘 1024 换成 Q40。 */
@@ -75,12 +76,11 @@ int main(void)
 	}
 
 	printf("PASS model %s: mass=%d mg hover=%d PWM arm=%d/%d mm "
-		   "J=%d/%d/%d Q20 k_pwm=%lld Q30 k_tau=%lld Q40 pitch_gain=%d\n",
+		   "J=%d/%d/%d Q20 k_pwm=%lld Q30 k_tau=%lld Q40\n",
 		   CASE_NAME, MODEL_MASS_MG, MODEL_HOVER_PWM,
 		   MODEL_ARM_ROLL_MM, MODEL_ARM_PITCH_MM,
 		   MODEL_INERTIA_ROLL_Q20, MODEL_INERTIA_PITCH_Q20,
 		   MODEL_INERTIA_YAW_Q20,
-		   (long long)MODEL_K_PWM_Q30, (long long)MODEL_K_TAU_Q40,
-		   MOTOR_PITCH_DIFF_GAIN_Q16);
+		   (long long)MODEL_K_PWM_Q30, (long long)MODEL_K_TAU_Q40);
 	return 0;
 }

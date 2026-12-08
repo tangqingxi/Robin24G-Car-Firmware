@@ -1,13 +1,13 @@
 /*
- * 角加速度/目标力矩全链主机回归（真实 FlightLoop 入口）。
+ * 目标力矩驱动四路 PWM 的全链回归（真实 FlightLoop 入口）。
  *
  * 覆盖：
- *   1. 解锁后同一控制拍能读取 α（Q16 rad/s²）和 τ（Q20 N·m）；
- *   2. α 的三轴正负号和限幅在真实入口生效；
- *   3. τ 使用占位惯量计算，tau_calibrated=0；
- *   4. 原 PWM 仍由 RateControl.corr → MotorMixer 输出，与 τ 无关；
- *   5. 失联后 α/τ 清零。
- * 传感器和姿态估计用主机桩，其余控制/安全/混控使用真实实现。
+ *   1. 解锁后同一控制拍得到 α、τ，并实际进入 MotorMixer 分配；
+ *   2. 实际四路 PWM 与按同一 τ 手工调用分配器的结果一致；
+ *   3. roll/pitch/yaw 三轴差动方向正确；
+ *   4. 覆盖 model.h 的 roll 惯量后，同一角速度误差下实际 PWM 差动变大；
+ *   5. 失联后 α/τ 清零且四路 PWM 为 0。
+ * 传感器和姿态估计用主机桩，控制/安全/分配使用真实实现。
  * 所有注释使用中文。
  */
 #include <stdio.h>
@@ -20,7 +20,6 @@
 #include "FlightSafety.h"
 #include "RcInput.h"
 #include "AttitudeControl.h"
-#include "RateControl.h"
 #include "MotorMixer.h"
 #include "AttitudeEstimate.h"
 #include "UserEuler.h"
@@ -46,7 +45,6 @@ unsigned char UartTrySend(unsigned char *d, unsigned char n)
 static u32 g_now = 1000000;
 unsigned int clock_time(void) { return g_now; }
 
-/* 本拍注入的角速度和目标角速度，均为 Q10 rad/s。 */
 static int g_gyro[3];
 static int g_target[3];
 
@@ -88,7 +86,7 @@ const euler_q_t *AttitudeEstimate_GetState(const AttitudeEstimate *a)
 	return &q;
 }
 
-/* 外环桩：本拍目标角速度直接取注入值，便于核对内环物理量。 */
+/* 外环桩：本拍目标角速度直接取注入值。 */
 void AttitudeControl_Init(AttitudeControl *ac) { memset(ac, 0, sizeof(*ac)); }
 void AttitudeControl_OnStick(AttitudeControl *ac, const int cmd[4])
 {
@@ -133,98 +131,86 @@ int main(void)
 	u16 pwm[4];
 	s32 alpha[3];
 	s32 tau[3];
-	u8 inertia_valid, tau_calibrated;
+	s32 alpha_saved[3];
+	s32 tau_saved[3];
+	u8 tau_calibrated;
 	MotorMixerOutput expect;
-	int corr[3];
+	int roll_diff;
 
 	memset(g_gyro, 0, sizeof(g_gyro));
 	memset(g_target, 0, sizeof(g_target));
 
 	FlightLoop_Init();
 	step();
-	/* 低油门、三轴回中、解锁事件；等待一个完整控制拍后确认解锁。 */
 	rc_packet(-307, FLIGHT_EVENT_UNLOCK);
 	step();
 	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
 	if (!armed) fail("not armed");
 
-	/* 油门回中，保持遥控包有效；注入 err=(1,-1,1) rad/s。 */
+	/* err=(1,1,1) rad/s；roll/pitch/yaw 分别得到 30/18/19 rad/s²。 */
 	g_target[0] = 1024;
-	g_target[1] = -1024;
+	g_target[1] = 1024;
 	g_target[2] = 1024;
 	rc_packet(0, 0);
 	step();
 
-	FlightLoop_GetRateTorqueDiag(alpha, tau, &inertia_valid, &tau_calibrated);
-	if (alpha[0] != 4 * 65536 || alpha[1] != -4 * 65536
-		|| alpha[2] != 2 * 65536) {
-		fail("flight alpha sign");
+	FlightLoop_GetRateTorqueDiag(alpha, tau, &tau_calibrated);
+	if (alpha[0] != 30 * 65536 || alpha[1] != 18 * 65536
+		|| alpha[2] != 19 * 65536) {
+		fail("flight alpha");
 	}
-	if (!inertia_valid) fail("inertia not valid");
-	if (tau_calibrated != 0) fail("tau should be uncalibrated");
-	if (tau[0] != 4 * MODEL_INERTIA_ROLL_Q20
-		|| tau[1] != -4 * MODEL_INERTIA_PITCH_Q20
-		|| tau[2] != 2 * MODEL_INERTIA_YAW_Q20) {
-		fail("flight tau value");
+	if (tau[0] != 30 * MODEL_INERTIA_ROLL_Q20
+		|| tau[1] != 18 * MODEL_INERTIA_PITCH_Q20
+		|| tau[2] != 19 * MODEL_INERTIA_YAW_Q20) {
+		fail("flight tau");
 	}
+	memcpy(alpha_saved, alpha, sizeof(alpha_saved));
+	memcpy(tau_saved, tau, sizeof(tau_saved));
 
-	/* 原 PWM 路径：corr 仍按旧增益，τ 不参与混控。 */
-	corr[0] = (1024 * FLIGHT_KP_Q8) >> 8;
-	corr[1] = (-1024 * FLIGHT_KP_Q8) >> 8;
-	corr[2] = (1024 * FLIGHT_YAW_KP_Q8) >> 8;
-	MotorMixer_Mix(MotorMixer_Thrust(0), corr[0], corr[1], corr[2], &expect);
+	MotorMixer_Allocate(MotorMixer_Thrust(0), tau, FLIGHT_RP_PRIORITY_Q15,
+						&expect);
 	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
 	if (pwm[0] != expect.front || pwm[1] != expect.rear
 		|| pwm[2] != expect.left || pwm[3] != expect.right) {
-		printf("FAIL pwm changed: got %u/%u/%u/%u want %u/%u/%u/%u\n",
+		printf("FAIL pwm allocator mismatch got %u/%u/%u/%u want %u/%u/%u/%u\n",
 			   pwm[0], pwm[1], pwm[2], pwm[3],
 			   expect.front, expect.rear, expect.left, expect.right);
 		return 1;
 	}
-
-	/* 大误差：α 在真实入口限幅到 ±32 rad/s²，PWM 仍按旧路径。 */
-	g_target[0] = 102400;
-	g_target[1] = -102400;
-	g_target[2] = 102400;
-	rc_packet(0, 0);
-	step();
-	FlightLoop_GetRateTorqueDiag(alpha, tau, &inertia_valid, &tau_calibrated);
-	if (alpha[0] != FLIGHT_ALPHA_LIMIT_Q16
-		|| alpha[1] != -FLIGHT_ALPHA_LIMIT_Q16
-		|| alpha[2] != FLIGHT_ALPHA_LIMIT_Q16) {
-		fail("flight alpha limit");
+	if (!(pwm[2] > pwm[3] && pwm[0] > pwm[1]
+		  && (int)pwm[2] + pwm[3] > (int)pwm[0] + pwm[1])) {
+		fail("flight pwm direction");
 	}
-	if (tau[0] != 32 * MODEL_INERTIA_ROLL_Q20
-		|| tau[1] != -32 * MODEL_INERTIA_PITCH_Q20
-		|| tau[2] != 32 * MODEL_INERTIA_YAW_Q20) {
-		fail("flight tau at alpha limit");
+
+	/* 同一角速度误差下，覆盖 roll 惯量必须放大实际 left-right 差动。 */
+	roll_diff = (int)pwm[2] - (int)pwm[3];
+#if MODEL_INERTIA_ROLL_Q20 == 74
+	if (roll_diff < 20) fail("inertia override did not increase roll diff");
+#else
+	if (roll_diff < 8) fail("default roll diff too small");
+#endif
+
+	/* 停止遥控包，等待指令/链路超时；安全门应清零 α/τ 和 PWM。 */
+	for (int i = 0; i < 130; i++) {
+		step();
 	}
-	/* 留一份限幅拍结果用于最终打印，清零后再核对安全门。 */
-	{
-		s32 alpha_saved[3];
-		s32 tau_saved[3];
-
-		memcpy(alpha_saved, alpha, sizeof(alpha_saved));
-		memcpy(tau_saved, tau, sizeof(tau_saved));
-
-		/* 停止遥控包，等待指令/链路超时；安全门应把 α/τ 清零。 */
-		for (int i = 0; i < 130; i++) {
-			step();
-		}
-		FlightLoop_GetRateTorqueDiag(alpha, tau, &inertia_valid,
-									 &tau_calibrated);
-		if (alpha[0] || alpha[1] || alpha[2]
-			|| tau[0] || tau[1] || tau[2]) {
-			fail("link loss did not clear alpha/tau");
-		}
-		FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
-		if (armed) fail("still armed after link loss");
-
-		printf("PASS rate torque flow: alpha=(%d,%d,%d) Q16, "
-			   "tau=(%d,%d,%d) Q20, calibrated=%u, pwm unchanged, "
-			   "link loss cleared alpha/tau\n",
-			   alpha_saved[0], alpha_saved[1], alpha_saved[2],
-			   tau_saved[0], tau_saved[1], tau_saved[2], tau_calibrated);
+	FlightLoop_GetRateTorqueDiag(alpha, tau, &tau_calibrated);
+	if (alpha[0] || alpha[1] || alpha[2]
+		|| tau[0] || tau[1] || tau[2]) {
+		fail("link loss did not clear alpha/tau");
 	}
+	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
+	if (armed) fail("still armed after link loss");
+	if (pwm[0] || pwm[1] || pwm[2] || pwm[3]) {
+		fail("link loss did not zero pwm");
+	}
+
+	printf("PASS rate torque flow: alpha=(%d,%d,%d) Q16, "
+		   "tau=(%d,%d,%d) Q20, pwm=%u/%u/%u/%u, roll_diff=%d, "
+		   "link loss cleared\n",
+		   alpha_saved[0], alpha_saved[1], alpha_saved[2],
+		   tau_saved[0], tau_saved[1], tau_saved[2],
+		   expect.front, expect.rear, expect.left, expect.right,
+		   roll_diff);
 	return 0;
 }

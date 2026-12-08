@@ -1,8 +1,10 @@
 # 机载飞控基线
 
-这是当前唯一的机载飞控基线。标准飞控配置直接接入垂向估计、垂向控制
-和机载姿态遥测，并在取零和 HB 换算之前扣除桨风线性压力补偿。K3 只保留
-为遥控按键映射、操作说明和已有 UART 兼容字段（K6、k3_*）。
+这是当前唯一的机载飞控基线。标准飞控配置直接接入姿态物理控制链、
+垂向估计、垂向控制和机载姿态遥测：姿态外环给出目标角速度，角速度 P 环
+给出目标角加速度，再乘惯量得到目标力矩，最终在推力域分配成四路 PWM。
+取零和 HB 换算之前仍会扣除桨风线性压力补偿。K3 只保留为遥控按键映射、
+操作说明和已有 UART 兼容字段（K6、k3_*）。
 
 ## 镜像
 
@@ -13,9 +15,9 @@ firmware_delivery/versions/flight_baseline/Robin_24G_Car_Flash.map
 ```
 
 - 烧录地址：`0x4000`
-- BIN：35,316 字节，SHA256 `CB9E6E344BDF5B945E1631B0CC900D00273B9F7D99F0F8CD1F8BAF67EA8A3FE6`
-- ELF：165,100 字节，SHA256 `F23871C327917F8667F2F23E730AADCE99BDB9D0C12DD4EC3469E2BB98E874B0`
-- map：151,364 字节，SHA256 `D8BA76FB9FDFE302F5199A3E669E72FA5E397A7CA56235DAA01CC5FB18D0C97D`
+- BIN：36,580 字节，SHA256 `DBD6AEFC25AA75A2FD3E8D113D4E28C4249D07D1BCC5018458961FB04161CD61`
+- ELF：166,379 字节，SHA256 `5FC94139B9B0DF1E3C2CF5DD6481AAF3B997D8ED1507995D7D52202CE1EF238C`
+- map：150,641 字节，SHA256 `904249B0EEF49A9D1684F61DC2B0A3544C7099A6A93F5B15F6D1E9DE4F485167`
 
 BIN 和 ELF 来自同一次 IoT Studio `Robin_24G_Car_Flash` Clean + Build；
 map 由同一批对象和同一组链接参数重新链接生成，重新链接的 ELF 与正式
@@ -35,6 +37,30 @@ ELF 逐字节一致。
 桨风线性压力补偿和机载姿态遥测属于基线固定行为，不再作为独立构建
 开关。200 Hz 是 `FLIGHT_LOOP_HZ` 的运行频率，不再作为版本宏。IDE 工程
 仍为 `Robin_24G_Car_Flash`。
+
+## 姿态控制与推力分配
+
+```text
+姿态估计 → 姿态外环目标角速度（roll/pitch ±4 rad/s，yaw 满杆 ±3 rad/s）
+  → 减去陀螺实测角速度
+  → 三轴 P：roll 30 / pitch 18 / yaw 19 s⁻¹
+  → α = Kp·eω（Q16 rad/s²）
+  → τ = diag(J)·α（Q20 N·m）
+  → MotorMixer_Allocate：b=K_F·u0²，按 s_rp/s_yaw 分配四路推力
+  → PWM = round(sqrt(F/K_F))
+  → FlightSafety
+```
+
+- 基础 PWM `u0` 来自手动油门/K3 换算；176 PWM 只用于模型系数和增益初值。
+- 未饱和时 `s_rp=s_yaw=1`，`w` 不参与；饱和时从 `(1,1)` 按
+  `s_rp=max(0,1-(1-w)t)`、`s_yaw=max(0,1-wt)` 退让。
+- 实现为最多两段：第一段 `(1,1)` 到先到零的保留比例，第二段到 `(0,0)`。
+  每段令 `u∈[0,1]`，逐路从推力上下限求 `u` 的可行区间，取四路交集；
+  先查第一段，取最早可行点，第一段无解才查第二段。斜率为零/正/负都按
+  区间处理，执行次数固定。
+- `FLIGHT_RP_PRIORITY_Q15=26214`（≈0.8）：yaw 下降速度是 roll/pitch 的
+  4 倍；`w=1` 先减 yaw，`w=0` 先减 roll/pitch。旧 `RateControl.corr`、
+  旧 PWM 差动混控及其死参数已移除。
 
 ## 桨风线性压力补偿
 
@@ -60,7 +86,9 @@ FlightLoop（200 Hz 调度）
   → BaroVerticalEstimate（200 Hz 每拍更新 5 Hz 高度低通，
       最近 130 个滤后高度点最小二乘拟合垂速）
   → VerticalControl（K3 按键接管；中位锁高/离中杆量控垂速）
-  → MotorMixer → FlightSafety（急停/失联/姿态/上锁）
+  → AttitudeControl / RateTorque（角速度环 → α → τ）
+  → MotorMixer_Allocate（推力域分配 → 开方 PWM）
+  → FlightSafety（急停/失联/姿态/上锁）
   → 四路 PWM
   → B6（温补原始压力、补偿后 HB、时间戳、PWM）+ K6（闭环高度、
       垂速、目标垂速、修正、请求油门、PWM）+ ATT（10 Hz 姿态四元数）
@@ -82,12 +110,31 @@ FlightLoop（200 Hz 调度）
 
 ## 调参位置
 
-唯一入口：
+控制参数入口：
 
 ```text
 telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightTuning.h
 ```
 
+姿态/角速度环：
+
+```text
+FLIGHT_ATT_KP_Q8                 1500（1500/256）
+FLIGHT_RATE_LIMIT_Q10            4096（±4 rad/s）
+FLIGHT_YAW_RATE_MAX_Q10          3072（±3 rad/s）
+FLIGHT_ALPHA_KP_ROLL_Q16         30 s⁻¹
+FLIGHT_ALPHA_KP_PITCH_Q16        18 s⁻¹
+FLIGHT_ALPHA_KP_YAW_Q16          19 s⁻¹
+FLIGHT_RP_PRIORITY_Q15           26214（≈0.8）
+```
+
+机型物理参数唯一入口：
+
+```text
+telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/model.h
+```
+
+质量、悬停 PWM、三轴惯量、力臂、推力系数和反扭矩比都在这里定义。
 “垂向估计与控制（唯一飞控链路）”区块集中保留：
 
 ```text
@@ -125,7 +172,11 @@ C_VERTICAL_VZ_I_NUM / _DIV       垂速 I
 | 线性补偿回归 | 通过。覆盖 0/60/190/330 PWM（0/37/118/205 计数）、四路不等（60/190/330/0 = 90 计数）、HB 修正方向、重复样本不重复扣补偿、原始压力保留，以及补偿后 HB 进入高度和垂速估计链。 |
 | 姿态遥测回归 | 通过。初始就绪前不发 ATT，UART 忙时不丢帧，解锁后按 100 ms 节奏发送，tick 回绕正确。 |
 | IDE 构建 | 通过。IoT Studio `Robin_24G_Car_Flash` Clean + Build，0 error；6 个 warning 均来自既有驱动。 |
-| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 构建；ELF 含 `BaroPwmLinearComp_Counts`、`BaroPwmLinearComp_Apply`、`BaroVerticalEstimate_Step`、`VerticalControl_Update` 和 `AttitudeTelemetry_Service`；BIN 35,316 字节，应用区余 9,740 字节；bss 末 `0x841D02`，保留 600 字节栈后余 166 字节；SHA256 `A1759A9B5A8741EC7988FB66633E78A1018D956C06EB579438CFC5E3F009DE86`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
-| 应用区 | text 34,828；data 408；bss 2,190；BIN 35,316；BIN 末 `0xC9F4`；`0x4000` 起应用区剩余 9,740 字节。 |
-| RAM | `_end_bss_ = 0x841CFE`；按链接脚本保留 600 字节栈后上限 `0x841DA8`，余 170 字节。 |
+| 目标力矩/分配回归 | 通过。零力矩四路等于基础 PWM；三轴正负号；w=0/0.5/0.8/1 固定退让路径；第一段中间可行、第一段无解转第二段；高低油门与电机上下界；取整前总推力守恒；整数开方量化误差 57 Q16（约 0.00087 N）。 |
+| 惯量影响回归 | 通过。覆盖 `MODEL_INERTIA_ROLL_Q20=74` 后，同一角速度误差下真实 FlightLoop 的 left-right PWM 差动由 17 增至 34。 |
+| TC32 独立构建 | 通过。无参数 `python tools\build_tc32_flight.py` 构建；ELF 含 `RateTorque_Update` 和 `MotorMixer_Allocate`，不含旧 `RateControl`/`MotorMixer_Mix`；BIN 36,580 字节，应用区余 8,476；bss 末 `0x841CF6`，600 字节栈后余 178；SHA256 `054E91D6D97270360D6F8BA10D4669529725C86B49CB1994DFB9ADB7E153DE09`。与 IDE BIN 因链接路径/对象顺序不同而字节不同。 |
+| 应用区 | text 36,088；data 408；bss 2,178；BIN 36,580；BIN 末 `0xCEE4`；`0x4000` 起应用区剩余 8,476 字节。 |
+| RAM | `_end_bss_ = 0x841CF2`；按链接脚本保留 600 字节栈后上限 `0x841DA8`，余 182 字节。 |
+| 定点与栈 | 分配器不使用 64 位除法；两段退让的 `u` 边界用 16 次定长 Q15 移位减法；主机 `-fstack-usage` 估算 `MotorMixer_Allocate` 128 字节、`motor_segment_interval` 80 字节，分配器调用链约 208 字节，600 字节栈预留余约 392 字节。板测需复核中断和调用链实际栈。 |
+| 调度预算 | 200 Hz 周期 5 ms。主机 x86 实测分配器约 0.088 µs/次（仅量级参考）；TC32 实际耗时待板测。分配器最坏为 2 段 × 4 路区间计算，执行次数固定。 |
 | 板测 | 待用户烧录 `0x4000` 后地面静止、抬放、回中和试飞验证。 |

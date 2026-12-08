@@ -121,47 +121,42 @@
 #define FLIGHT_MAX_TILT_DEG100          3000
 #define FLIGHT_YAW_RATE_MAX_Q10         3072
 
-/* 姿态外环 P 为 1500/256≈5.86。角速度上限为 4096/1024=4 rad/s。
- * roll 与 pitch 内环 P 为 0.25，yaw 内环 P 为 2.0。 */
+/* 姿态外环 P 为 1500/256≈5.86。roll/pitch 目标角速度上限 ±4 rad/s，
+ * yaw 摇杆满量程 ±3 rad/s（FLIGHT_YAW_RATE_MAX_Q10）。 */
 #define FLIGHT_ATT_KP_Q8                1500
 #define FLIGHT_RATE_LIMIT_Q10           4096
-#define FLIGHT_KP_Q8                    64
-#define FLIGHT_YAW_KP_Q8                512
-
-/* 角速度内环 I/D 与积分/纠偏限幅。 */
-#define FLIGHT_KI_Q16                   0
-#define FLIGHT_KD_Q8                    0
-#define FLIGHT_RATE_INT_MAX             1000000
-#define FLIGHT_CORR_LIMIT_Q10           4096
 
 /* ------------------------------------------------------------------------- */
-/* 角加速度环与目标力矩接口（第一版纯 P，尚未进入混控）                      */
+/* 角加速度环与目标力矩（唯一驱动链）                                        */
 /* ------------------------------------------------------------------------- */
 /* 角速度误差 eω = ω目标 − ω实测，单位 rad/s（沿用 Q10）。
- * 目标角加速度 α = Kp·eω，Kp 单位 1/s；第一版只保留 P，I/D 暂不启用。
+ * 目标角加速度 α = Kp·eω，Kp 单位 1/s；当前只保留 P。
  * α 用 Q16 rad/s²，即 1 LSB = 1/65536 rad/s²。
- * 下面三个 Kp 是独立的新增益，不替换上面原 RateControl 的
- * FLIGHT_KP_Q8 / FLIGHT_YAW_KP_Q8；原 PWM 纠偏路径仍使用旧增益。
- * 第一版数值为接口占位，尚未按实机角加速度响应标定。 */
+ * 30/18/19 s⁻¹ 是在 176 PWM 附近贴近旧基线小信号响应的初值。 */
 #ifndef FLIGHT_ALPHA_KP_ROLL_Q16
-#define FLIGHT_ALPHA_KP_ROLL_Q16        (4 * 65536)   /* 4 1/s */
+#define FLIGHT_ALPHA_KP_ROLL_Q16        (30 * 65536)  /* 30 1/s */
 #endif
 #ifndef FLIGHT_ALPHA_KP_PITCH_Q16
-#define FLIGHT_ALPHA_KP_PITCH_Q16       (4 * 65536)   /* 4 1/s */
+#define FLIGHT_ALPHA_KP_PITCH_Q16       (18 * 65536)  /* 18 1/s */
 #endif
 #ifndef FLIGHT_ALPHA_KP_YAW_Q16
-#define FLIGHT_ALPHA_KP_YAW_Q16         (2 * 65536)   /* 2 1/s */
+#define FLIGHT_ALPHA_KP_YAW_Q16         (19 * 65536)  /* 19 1/s */
 #endif
 
-/* 角加速度域限幅，单位 rad/s²；Q16。第一版取 ±32 rad/s²，
- * 与原角速度限幅 ±4 rad/s 相互独立。 */
-#ifndef FLIGHT_ALPHA_LIMIT_Q16
-#define FLIGHT_ALPHA_LIMIT_Q16          (32 * 65536)  /* ±32 rad/s² */
+/* 推力分配饱和时的退让权重 w，Q15。
+ *   s_rp  = max(0, 1 - (1-w)×t)
+ *   s_yaw = max(0, 1 - w×t)
+ * 0 = yaw 严格优先；32768 = roll/pitch 严格优先；26214 ≈ 0.8。
+ * 未饱和时 roll/pitch/yaw 全量输出，w 不参与计算。 */
+#ifndef FLIGHT_RP_PRIORITY_Q15
+#define FLIGHT_RP_PRIORITY_Q15          26214
+#endif
+#if FLIGHT_RP_PRIORITY_Q15 < 0 || FLIGHT_RP_PRIORITY_Q15 > 32768
+#error "FLIGHT_RP_PRIORITY_Q15 必须在 0..32768"
 #endif
 
-/* 三轴惯量、质量和力臂统一放在 flight/model.h，本文件不再重复定义。
- * 第一版按主轴解耦：τ = diag(Ixx, Iyy, Izz) · α，只实现 τ = J·α。
- * 惯量为模型估算值，未标定；第一版只提供 τ 接口，不把 τ 分配成电机 PWM。 */
+/* 三轴惯量、力臂、推力系数和反扭矩比统一在 flight/model.h。
+ * τ = diag(Ixx, Iyy, Izz) · α，随后进入 MotorMixer 的推力分配。 */
 
 /* ------------------------------------------------------------------------- */
 /* 垂向估计与控制（唯一飞控链路）                                            */

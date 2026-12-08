@@ -4,12 +4,12 @@
 
 | 用途 | 版本 | BIN | 说明 |
 |---|---|---|---|
-| 机载飞控 | 标准垂向链路，机载姿态遥测，桨风线性压力补偿，200 Hz 控制，5 Hz 高度、130 点最小二乘垂速 | [Robin_24G_Car_Flash.bin](versions/flight_baseline/Robin_24G_Car_Flash.bin) | [FLIGHT_BASELINE.md](versions/flight_baseline/FLIGHT_BASELINE.md) |
+| 机载飞控 | 目标力矩驱动四路 PWM，标准垂向链路，机载姿态遥测，桨风线性压力补偿，200 Hz 控制，5 Hz 高度、130 点最小二乘垂速 | [Robin_24G_Car_Flash.bin](versions/flight_baseline/Robin_24G_Car_Flash.bin) | [FLIGHT_BASELINE.md](versions/flight_baseline/FLIGHT_BASELINE.md) |
 
 ```text
-BIN   35,316 字节  SHA256 CB9E6E344BDF5B945E1631B0CC900D00273B9F7D99F0F8CD1F8BAF67EA8A3FE6
-ELF  165,100 字节  SHA256 F23871C327917F8667F2F23E730AADCE99BDB9D0C12DD4EC3469E2BB98E874B0
-map  151,364 字节  SHA256 D8BA76FB9FDFE302F5199A3E669E72FA5E397A7CA56235DAA01CC5FB18D0C97D
+BIN   36,580 字节  SHA256 DBD6AEFC25AA75A2FD3E8D113D4E28C4249D07D1BCC5018458961FB04161CD61
+ELF  166,379 字节  SHA256 5FC94139B9B0DF1E3C2CF5DD6481AAF3B997D8ED1507995D7D52202CE1EF238C
+map  150,641 字节  SHA256 904249B0EEF49A9D1684F61DC2B0A3544C7099A6A93F5B15F6D1E9DE4F485167
 烧录地址 0x4000
 ```
 
@@ -19,6 +19,8 @@ Clean + Build。
 桨风线性压力补偿和机载姿态遥测属于基线固定行为，不需要额外开关。
 补偿量为 `ΔP = 0.062 × 四路实际 PWM 均值`（Pa），在取零和 HB 换算之前
 扣除，补偿后的 HB 进入高度与垂速估计；ATT 以 10 Hz 回传姿态四元数。
+姿态控制链为：姿态外环 → 角速度 P → 目标角加速度 → 目标力矩 → 推力域
+固定权重退让分配 → 各路开方 PWM。旧 RateControl/差动混控路径已移除。
 
 ## 调参与烧录
 
@@ -29,6 +31,8 @@ Clean + Build。
 | 周期调度和完整链路 | `.../flight/FlightLoop.c` |
 | 气压零点/HB | `.../flight/measurement/BaroHb.c` |
 | 桨风线性补偿 | `.../flight/measurement/BaroPwmLinearComp.c`；0.062 Pa/PWM，基线固定启用 |
+| 姿态控制/分配 | `.../flight/control/RateTorque.c` → `.../flight/control/MotorMixer.c`；Kp=30/18/19 s⁻¹，饱和退让权重 26214 |
+| 机型参数 | `.../flight/model.h`；质量、悬停 PWM、惯量、力臂、推力系数、反扭矩比 |
 | 姿态遥测 | `.../flight/measurement/AttitudeTelemetry.c`；10 Hz Q15 四元数 |
 | 垂向估计 | `.../flight/estimation/BaroVerticalEstimate.c` |
 | 垂向控制 | `.../flight/control/VerticalControl.c` |

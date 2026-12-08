@@ -62,12 +62,6 @@ try {
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DFLIGHT_ORDER_TEST=1', '-fpack-struct')
 
-    Invoke-Case 'yaw_symmetry' @(
-        (Join-Path $Here 'test_yaw_symmetry.c'),
-        (Join-Path $Control 'RateControl.c'),
-        (Join-Path $Control 'MotorMixer.c')
-    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000', '-fpack-struct')
-
     Invoke-Case 'lpc2623_ready' @(
         (Join-Path $Here 'test_lpc2623_ready.c'),
         (Join-Path $Board 'PressSen_Lpc2623_Ready.c')
@@ -158,21 +152,18 @@ try {
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
         '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8', '-fpack-struct')
 
+    Invoke-Case 'motor_allocator' @(
+        (Join-Path $Here 'test_motor_allocator.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-fpack-struct')
+
     Invoke-Case 'rate_torque' @(
         (Join-Path $Here 'test_rate_torque.c'),
         (Join-Path $Control 'RateTorque.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
         '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8', '-fpack-struct')
-
-    Invoke-Case 'rate_torque_missing_inertia' @(
-        (Join-Path $Here 'test_rate_torque.c'),
-        (Join-Path $Control 'RateTorque.c')
-    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DC_FLIGHT_BARO_EN=1',
-        '-DC_BARO_SAMPLE_HZ=64', '-DC_BARO_OSR=8',
-        '-DMODEL_INERTIA_ROLL_Q20=0', '-DMODEL_INERTIA_PITCH_Q20=0',
-        '-DMODEL_INERTIA_YAW_Q20=0', '-fpack-struct')
 
     Invoke-Case 'rate_torque_inertia_override' @(
         (Join-Path $Here 'test_rate_torque.c'),
@@ -192,12 +183,6 @@ try {
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DMODEL_MASS_MG=50000', '-DMODEL_HOVER_PWM=200', '-fpack-struct')
 
-    Invoke-Case 'mixer_model' @(
-        (Join-Path $Here 'test_mixer_model.c'),
-        (Join-Path $Control 'MotorMixer.c')
-    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-fpack-struct')
-
     Invoke-Case 'rate_torque_flow' @(
         (Join-Path $Here 'test_rate_torque_flow.c'),
         (Join-Path $Flight 'FlightLoop.c'),
@@ -205,10 +190,21 @@ try {
         (Join-Path $Control 'RateTorque.c'),
         (Join-Path $App 'RcInput.c'),
         (Join-Path $Flight 'FlightSafety.c'),
-        (Join-Path $Control 'MotorMixer.c'),
-        (Join-Path $Control 'RateControl.c')
+        (Join-Path $Control 'MotorMixer.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-fpack-struct')
+
+    Invoke-Case 'rate_torque_flow_inertia_override' @(
+        (Join-Path $Here 'test_rate_torque_flow.c'),
+        (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Measurement 'AttitudeTelemetry.c'),
+        (Join-Path $Control 'RateTorque.c'),
+        (Join-Path $App 'RcInput.c'),
+        (Join-Path $Flight 'FlightSafety.c'),
+        (Join-Path $Control 'MotorMixer.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DMODEL_INERTIA_ROLL_Q20=74',
+        '-fpack-struct')
 
     $startupSources = @(
         (Join-Path $Here 'test_flight_startup.c'),
@@ -221,7 +217,6 @@ try {
         (Join-Path $Flight 'FlightSafety.c'),
         (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Control 'AttitudeControl.c'),
-        (Join-Path $Control 'RateControl.c'),
         (Join-Path $Estimation 'UserEuler.c')
     )
     $startupFlags = @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
