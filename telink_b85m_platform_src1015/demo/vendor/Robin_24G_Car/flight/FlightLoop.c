@@ -77,7 +77,12 @@ typedef struct __attribute__((aligned(4))) {
 
 static FlightLoopState s_fl;
 // 上一控制拍实际请求的总推力，Q16 N；K3 接管首拍继承它。
+// 上锁、解锁首拍和锁存中的 K3 请求都必须清掉该状态。
 static s32 s_prev_total_thrust_q16;
+// 遥控包路径记录的上锁/解锁沿，供控制拍强制复位 K3 和推力继承。
+static u8 s_disarm_pending;
+static u8 s_unlock_pending;
+static u8 s_armed_last;
 
 // 编译期锁住指针接口的 4 字节地址；若以后增删成员导致偏移变化，构建直接失败。
 #define FLIGHT_ALIGN4(expr) ((expr) & 3u)
@@ -110,6 +115,9 @@ static void flight_state_reset(void)
 	s_fl.missed_ticks = 0;
 	s_fl.last_actual = 0;
 	s_prev_total_thrust_q16 = 0;
+	s_disarm_pending = 0;
+	s_unlock_pending = 0;
+	s_armed_last = 0;
 	ImuMeasure_Init(&s_fl.imu);
 	for (i = 0; i < 3; i++) {
 		s_fl.rate[i] = 0;
@@ -201,6 +209,7 @@ void FlightLoop_OnRcPacket(unsigned short thr, unsigned short rot,
 	RcInputEvent ev;
 	u32 now = clock_time();
 	u8 thr_low, center, stop;
+	u8 was_armed;
 
 	if (!s_fl.inited) {
 		return;
@@ -214,13 +223,23 @@ void FlightLoop_OnRcPacket(unsigned short thr, unsigned short rot,
 			  && ev.cmd[2] <= MOTOR_ARM_STICK_MAX
 			  && ev.cmd[3] >= -MOTOR_ARM_STICK_MAX
 			  && ev.cmd[3] <= MOTOR_ARM_STICK_MAX) ? 1 : 0;
+	was_armed = s_fl.safety.armed;
 	stop = FlightSafety_OnKey(&s_fl.safety, ev.key, ev.packet_valid,
 							  thr_low, center, AttitudeEstimate_IsReady(&s_fl.attitude),
 							  s_fl.rc.link);
 	if (stop) {
 		// 急停优先：先锁存并写四路 0 PWM，不再做同包目标换算。
 		FlightSafety_Lock(&s_fl.safety, stop);
+		s_disarm_pending = 1;
+		s_unlock_pending = 0;
 		return;
+	}
+	// 同一控制拍内可能先上锁再解锁；记录两个沿，让控制拍强制复位 K3。
+	if (was_armed && !s_fl.safety.armed) {
+		s_disarm_pending = 1;
+		s_unlock_pending = 0;
+	} else if (!was_armed && s_fl.safety.armed) {
+		s_unlock_pending = 1;
 	}
 #if C_FLIGHT_BARO_EN
 	if (FlightSafety_TakeDemoKey(&s_fl.safety)) {
@@ -262,6 +281,8 @@ void FlightLoop_Process(void)
 	s32 k3_prev_total_q16 = 0;
 	s32 k3_first_total_q16 = 0;
 	u8 k3_event = 0;
+	u8 just_armed = 0;
+	u8 armed_now;
 	u32 att_dt_ticks = 0;
 	u8 thrust_limited = 0;
 	int i;
@@ -312,6 +333,28 @@ void FlightLoop_Process(void)
 	RcInput_UpdateTimeouts(&s_fl.rc, now);
 	// 必须在下面的 t3488_read_6axis/Euler 之前完成四路清零。
 	FlightLoop_PreSampleSafety();
+
+#if C_FLIGHT_BARO_EN
+	// 上锁沿强制清空 K3 状态，防止同一控制拍内“上锁后又解锁”残留接管。
+	if (s_disarm_pending) {
+		VerticalControl_Init(&s_vertical_control);
+		s_disarm_pending = 0;
+	}
+#endif
+	armed_now = s_fl.safety.armed;
+	// 解锁首拍（含同一拍内先上锁再解锁）不算正常接管拍。
+	just_armed = (u8)(s_unlock_pending
+					  || (armed_now && !s_armed_last));
+	s_unlock_pending = 0;
+	s_armed_last = armed_now;
+	if (!armed_now || just_armed) {
+		// 上锁期间不允许任何请求总推力跨拍继承。
+		s_prev_total_thrust_q16 = 0;
+#if C_FLIGHT_BARO_EN
+		// 丢弃解锁前锁存的 K3 短按沿，解锁首拍也不允许 K3 接管。
+		s_vertical_key_press = 0;
+#endif
+	}
 
 	{
 		ImuSample imu;
@@ -364,6 +407,7 @@ void FlightLoop_Process(void)
 		s32 vertical_vz_q16;
 		u32 vertical_sample_tick;
 		u8 vertical_ready;
+		u8 k3_key;
 		s32 vertical_throttle;
 
 		// 每拍用最近 HB 更新 5 Hz 高度低通和 130 点拟合，再让垂向控制
@@ -372,8 +416,9 @@ void FlightLoop_Process(void)
 		vertical_ready = BaroVerticalEstimate_GetControl(
 			now, &vertical_h_q16, &vertical_vz_q16, &vertical_sample_tick);
 		(void)vertical_sample_tick;
+		k3_key = (armed_now && !just_armed) ? s_vertical_key_press : 0;
 		vertical_throttle = VerticalControl_Update(
-			&s_vertical_control, s_vertical_key_press,
+			&s_vertical_control, k3_key,
 			s_fl.safety.armed,
 			(s_fl.rc.link && s_fl.rc.cmd_ok) ? 1u : 0u,
 			AttitudeEstimate_IsReady(&s_fl.attitude),
@@ -397,8 +442,8 @@ void FlightLoop_Process(void)
 		k3_prev_total_q16 = s_prev_total_thrust_q16;
 		k3_first_total_q16 = total_thrust_q16;
 	}
-	// 保存本拍请求总推力，供下一拍 K3 接管或退出事件记录使用。
-	s_prev_total_thrust_q16 = total_thrust_q16;
+	// 只在上锁状态之外保存请求总推力；上锁期间保持清零。
+	s_prev_total_thrust_q16 = s_fl.safety.armed ? total_thrust_q16 : 0;
 	if (att_updated && s_fl.rc.link && s_fl.rc.cmd_ok) {
 		AttitudeControl_Update(&s_fl.attc,
 							   AttitudeEstimate_GetState(&s_fl.attitude),
@@ -414,6 +459,10 @@ void FlightLoop_Process(void)
 
 	FlightSafety_UpdateFaults(&s_fl.safety, s_fl.rc.link, s_fl.rc.cmd_ok,
 							  att_updated, ctrl_ok);
+	s_armed_last = s_fl.safety.armed;
+	if (!s_fl.safety.armed) {
+		s_prev_total_thrust_q16 = 0;
+	}
 #if C_ALLOC_PERF_BENCH
 	int base_pwm = MotorMixer_Thrust(thr_cmd);
 #endif

@@ -297,6 +297,22 @@ int main(void)
 	if (VerticalControl_TakeEvent(&a) != VERTICAL_EVENT_DISARM_EXIT)
 		return fail("disarm exit event");
 
+	/* 13. 低推力、零垂速误差长期保持：修正、积分和输出都不漂移。 */
+	VerticalControl_Init(&a);
+	out = update(&a, 1, 0, -250, -MOTOR_STICK_MAX);
+	if (a.mode != VERTICAL_ACTIVE || out != -MOTOR_STICK_MAX
+		|| a.trim != 0)
+		return fail("low-thrust entry");
+	for (int i = 0; i < 400; i++) {
+		out = update(&a, 0, 0, -250, -MOTOR_STICK_MAX);
+		if (out != -MOTOR_STICK_MAX || a.trim != 0
+			|| VerticalControl_GetVzIntegralQ16(&a) != 0
+			|| MotorMixer_CommonPwmFromTotalQ16(
+				MotorMixer_ManualThrustQ16(out)) != 0)
+			return fail("low-thrust zero-error drift");
+	}
+
+	printf("PASS K3 low thrust: zero-error hold trim/integral/pwm stable\n");
 	printf("center hold, stick %d/%d, return lock, PI continuity, "
 		   "saturation freeze/reverse, K6 mode PASS\n",
 		   C_VERTICAL_STICK_VZ_UP_MM_S, C_VERTICAL_STICK_VZ_DOWN_MM_S);

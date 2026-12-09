@@ -399,6 +399,35 @@ int main(void)
 	step1();
 	if (!pwm_equal(0)) fail("estop pwm not held at zero");
 
+	/* 上锁中位后低杆解锁：同包带 K3、以及解锁/K3 分包同一控制拍，
+	 * 都不得让锁存请求或上一拍推力在解锁首拍接管，四路必须为 0。 */
+	rc_packet(-307, 0);
+	step1();
+	rc_packet(0, 0);
+	step1();
+	run_keepalive(10, 0, 0);
+	rc_packet(-307, FLIGHT_EVENT_UNLOCK | FLIGHT_EVENT_DEMO);
+	step1();
+	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
+	if (!armed) fail("unlock + K3 same packet did not arm");
+	if (st->mode != VERTICAL_OFF) fail("K3 took over on unlock same packet");
+	if (!pwm_equal(0)) fail("unlock + K3 same packet pwm nonzero");
+
+	rc_packet(0, FLIGHT_EVENT_ESTOP);
+	rc_packet(-307, 0);
+	step1();
+	rc_packet(0, 0);
+	step1();
+	run_keepalive(10, 0, 0);
+	rc_packet(-307, FLIGHT_EVENT_UNLOCK);
+	rc_packet(-307, FLIGHT_EVENT_DEMO);
+	step1();
+	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
+	if (!armed) fail("unlock + K3 split packet did not arm");
+	if (st->mode != VERTICAL_OFF) fail("K3 took over on unlock split packet");
+	if (!pwm_equal(0)) fail("unlock + K3 split packet pwm nonzero");
+
+	printf("PASS vertical flow: unlock first tick rejects K3 same/split packet\n");
 	printf("PASS vertical flow: entry, first frame, lock once, direction, return\n");
 	printf("PASS vertical flow: baro expiry, link loss and estop zero pwm\n");
 	return 0;

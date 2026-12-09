@@ -70,53 +70,6 @@ static void att_qmul(s32 out[4], const s32 a[4], const s32 b[4])
 	out[3] = z;
 }
 
-static u32 att_isqrt(u32 x)
-{
-	u32 res = 0;
-	u32 bit = 1u << 30;
-
-	while (bit > x) bit >>= 2;
-	while (bit) {
-		if (x >= res + bit) {
-			x -= res + bit;
-			res = (res >> 1) + bit;
-		} else {
-			res >>= 1;
-		}
-		bit >>= 2;
-	}
-	return res;
-}
-
-/* 四元数归一化：先按 Q14 求模，避免 Q15 平方和刚好碰到 u32 上限。 */
-static void att_qnorm(s32 q[4])
-{
-	u32 n2 = 0;
-	u32 n;
-	u8 i;
-
-	for (i = 0; i < 4; i++) {
-		s32 v = q[i] >> 1;
-		u32 a = att_abs_u32(v);
-
-		n2 += a * a;
-	}
-	n = att_isqrt(n2);
-	if (!n) {
-		q[0] = ATT_ONE; q[1] = 0; q[2] = 0; q[3] = 0;
-		return;
-	}
-	for (i = 0; i < 4; i++) {
-		s32 num = q[i] * ATT_ONE;
-		s32 den = (s32)(2u * n);
-		s32 out;
-
-		if (num >= 0) out = (num + den / 2) / den;
-		else out = -(((-num) + den / 2) / den);
-		q[i] = out;
-	}
-}
-
 /* 0.01° 正弦多项式，输入 |ang|≤4500（45°）。 */
 static int att_sin_poly(int ang)
 {
@@ -189,7 +142,6 @@ void AttitudeControl_Init(AttitudeControl *ac)
 	ac->stick_last[1] = 0;
 	ac->stick_yaw_last = 0;
 	ac->yaw_deg100 = 0;
-	ac->yaw_half_rem = 0;
 	ac->yaw_deg_rem = 0;
 	ac->valid = 0;
 	ac->yaw_ref_valid = 0;
@@ -259,7 +211,6 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
 		Euler_GetEulerDeg100(att, &r, &p, &y);
 		ac->yaw_deg100 = y;
 		// 新参考从当前估计航向开始，同时清掉旧参考的积分余数。
-		ac->yaw_half_rem = 0;
 		ac->yaw_deg_rem = 0;
 		att_qz(ac->q_yaw, y);
 		ac->yaw_ref_valid = 1;
@@ -271,11 +222,8 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
 							 / FLIGHT_TICKS_PER_100US);
 		s32 rate = ac->tgt_yaw_rate;
 		s32 prod;
-		s32 acc;
-		s32 half;
 		s32 acc_deg;
 		s32 ddeg;
-		s32 dq[4];
 
 		// 溢出保护：正常 5 ms 拍、默认 3 rad/s 满杆远低于上限。
 		if (dt_100us > ATT_YAW_MAX_DT_100US) {
@@ -284,25 +232,15 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
 		if (rate > ATT_YAW_RATE_LIMIT_Q10) rate = ATT_YAW_RATE_LIMIT_Q10;
 		else if (rate < -ATT_YAW_RATE_LIMIT_Q10) rate = -ATT_YAW_RATE_LIMIT_Q10;
 		prod = rate * dt_100us * 293;
-		// 半角增量保留跨拍余数；有符号除法向零截断，±小杆量严格对称。
-		acc = ac->yaw_half_rem + prod;
-		half = acc / ATT_YAW_UNIT;
-		ac->yaw_half_rem = acc - half * ATT_YAW_UNIT;
-		// 标量航向用整角余数同步累积，避免长期只累加 2×half 造成漂移。
+		// 航向只保留一份整数 + 跨拍余数；有符号除法向零截断，±对称。
 		acc_deg = ac->yaw_deg_rem + 2 * prod;
 		ddeg = acc_deg / ATT_YAW_UNIT;
 		ac->yaw_deg_rem = acc_deg - ddeg * ATT_YAW_UNIT;
-
-		if (half > ATT_HALF_DEG100) half = ATT_HALF_DEG100;
-		else if (half < -ATT_HALF_DEG100) half = -ATT_HALF_DEG100;
-		att_sincos_q15((int)half, &s, &c);
-		dq[0] = c; dq[1] = 0; dq[2] = 0; dq[3] = s;
-		att_qmul(tmp, dq, ac->q_yaw);
-		for (i = 0; i < 4; i++) ac->q_yaw[i] = tmp[i];
-		att_qnorm(ac->q_yaw);
 		ac->yaw_deg100 += ddeg;
 		while (ac->yaw_deg100 > 18000) ac->yaw_deg100 -= 36000;
 		while (ac->yaw_deg100 < -18000) ac->yaw_deg100 += 36000;
+		// q_yaw 与日志用同一份 yaw_deg100 重建，避免两套积分逐渐分叉。
+		att_qz(ac->q_yaw, ac->yaw_deg100);
 	}
 
 	// q_des = q_yaw ⊗ q_pitch ⊗ q_roll。
@@ -359,7 +297,6 @@ void AttitudeControl_Inhibit(AttitudeControl *ac)
 	ac->tgt_att[1] = 0;
 	ac->tgt_yaw_rate = 0;
 	ac->yaw_deg100 = 0;
-	ac->yaw_half_rem = 0;
 	ac->yaw_deg_rem = 0;
 	ac->valid = 0;
 	ac->yaw_ref_valid = 0;

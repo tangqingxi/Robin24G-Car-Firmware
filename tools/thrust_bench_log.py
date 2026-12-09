@@ -33,10 +33,11 @@ def main():
             fp.write("# FTB：mode,armed,thr,yaw,pitch,roll,T,"
                      "tgt_roll,tgt_pitch,yaw_tgt_deg100,yaw_rate_tgt,"
                      "tgt_rate0..2,meas_rate0..2,tau0..2,limited,"
-                     "pwm0..3,estimate0..3,tmax_us,missed,uart_drop,"
+                     "pwm0..3,tmax_us,missed,uart_drop,"
                      "k3_evt,k3_prev_cn,k3_first_cn,k3_age_ms\n")
-            fp.write("# FTA：T_req,T_act,dT,tau_req0..2,tau_act0..2,"
-                     "dtau0..2,sat_hi_mask,sat_lo_mask,limited\n")
+            fp.write("# FTA：armed,T_req,T_act,dT,tau_req0..2,"
+                     "tau_act0..2,dtau0..2,sat_hi_mask,sat_lo_mask,"
+                     "limited,estimate0..3\n")
             while True:
                 data = ser.read(4096)
                 if not data:

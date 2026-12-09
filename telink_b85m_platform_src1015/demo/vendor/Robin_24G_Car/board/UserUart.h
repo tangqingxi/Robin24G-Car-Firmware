@@ -70,7 +70,7 @@ typedef struct{
 
 // 姿态 Kp 对比 ATTK 帧固定 91 字节，留 96 字节；饱和性能诊断帧约 156 字节，
 // 留 164 字节；偏航零偏诊断帧约 120 字节，留 152 字节；标准机载飞控
-// B6/K6 约 100 字节，留 128 字节；其他镜像保持 96 字节。
+// B6/K6/FTB/FTA 最大约 195 字节，留 200 字节；其他镜像保持 96 字节。
 #if defined(C_ALLOC_PERF_BENCH) && C_ALLOC_PERF_BENCH
 #define UART_DATA_LEN    164
 #elif defined(C_YAW_BIAS_BENCH) && C_YAW_BIAS_BENCH
@@ -80,7 +80,7 @@ typedef struct{
 #elif defined(C_ATT_KP_BENCH) && C_ATT_KP_BENCH
 #define UART_DATA_LEN    96
 #elif defined(C_FLIGHT_CONTROL_EN) && C_FLIGHT_CONTROL_EN 	&& defined(C_FLIGHT_BARO_EN) && C_FLIGHT_BARO_EN
-#define UART_DATA_LEN    224
+#define UART_DATA_LEN    200
 #else
 #define UART_DATA_LEN    96
 #endif

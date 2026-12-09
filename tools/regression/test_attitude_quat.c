@@ -230,6 +230,21 @@ int main(void)
 			return 1;
 		}
 		plus10 = a.yaw_deg100;
+		// 日志航向和实际控制四元数必须来自同一份积分航向。
+		{
+			euler_q_t qlog = q_from_euler(0, 0, plus10 / 100.0);
+
+			for (int i = 0; i < 4; i++) {
+				if (abs_i(a.q_yaw[i] - qlog.q[i]) > 4
+					|| abs_i(a.q_des[i] - qlog.q[i]) > 4) {
+					printf("FAIL yaw q/log mismatch i=%d q=%d des=%d "
+						   "log=%d heading=%d\n",
+						   i, a.q_yaw[i], a.q_des[i], qlog.q[i],
+						   plus10);
+					return 1;
+				}
+			}
+		}
 
 		AttitudeControl_Init(&b);
 		sticks(&b, -1, 0, 0);

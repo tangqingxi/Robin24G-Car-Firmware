@@ -29,8 +29,18 @@ static u32 s_tick_start;
 static u16 s_seq;
 static u16 s_udrop;
 static u16 s_tick_max_us;
-static u8 s_pending;
-static u8 s_ta_pending;
+/* FTB 发出时同一控制拍的 FTA 快照；UART 忙时下一拍继续发送。
+ * 力矩按 16 个 Q20 LSB 量化成 s16，节省静态 RAM；位定义见下。 */
+#define TA_FLAG_LIMITED  0x01u
+#define TA_FLAG_ARMED    0x40u
+#define TA_FLAG_PENDING  0x80u
+
+static struct {
+	s32 total_q16;
+	s16 tau[3];
+	u16 pwm[4];
+	u8 flags;
+} s_ta;
 /* K3 最近一次模式事件：事件码、前一拍/首拍请求总推力（0.01 N）
  * 和事件发生的毫秒时间戳（u16 回绕）。 */
 static u8 s_k3_event;
@@ -144,10 +154,6 @@ static u8 tt_send(u32 now, u8 mode, u8 armed, const int cmd[4],
 		p = tt_u32(p, pwm[i]);
 		*p++ = ',';
 	}
-	for (i = 0; i < 4; i++) {
-		p = tt_s32(p, MotorMixer_ThrustFromPwmQ16(pwm[i]));
-		*p++ = ',';
-	}
 	p = tt_u32(p, s_tick_max_us);
 	*p++ = ',';
 	p = tt_u32(p, missed);
@@ -168,8 +174,7 @@ static u8 tt_send(u32 now, u8 mode, u8 armed, const int cmd[4],
 
 /* 分配诊断帧：按四路实际 PWM 反算总推力和三轴力矩，记录与请求值的
  * 差额、碰限电机位图。所有量都是模型估算值。 */
-static u8 ta_send(u32 now, s32 total_req_q16, const s32 tau_req[3],
-				  const u16 pwm[4], u8 limited)
+static u8 ta_send(u32 now)
 {
 #ifdef FLIGHT_HOST_TEST
 	char *frame = s_ta_frame;
@@ -178,17 +183,25 @@ static u8 ta_send(u32 now, s32 total_req_q16, const s32 tau_req[3],
 	if (!frame) return 0;
 #endif
 	char *p = tt_str(frame, "FTA,");
+	const u16 *pwm = s_ta.pwm;
+	s32 total_req_q16 = s_ta.total_q16;
+	s32 tau_req[3];
 	s32 f[4];
 	s32 t_act;
 	s32 tau_act[3];
 	s32 dtau[3];
+	u8 armed = (s_ta.flags & TA_FLAG_ARMED) ? 1u : 0u;
+	u8 limited = (s_ta.flags & TA_FLAG_LIMITED) ? 1u : 0u;
 	u8 sat_hi = 0;
 	u8 sat_lo = 0;
 	u8 i;
 
+	for (i = 0; i < 3; i++) tau_req[i] = (s32)s_ta.tau[i] * 16;
 	p = tt_hex32(p, now);
 	*p++ = ',';
 	p = tt_u32(p, s_seq);
+	*p++ = ',';
+	p = tt_u32(p, armed);
 	*p++ = ',';
 	for (i = 0; i < 4; i++) {
 		f[i] = MotorMixer_ThrustFromPwmQ16(pwm[i]);
@@ -201,8 +214,8 @@ static u8 ta_send(u32 now, s32 total_req_q16, const s32 tau_req[3],
 	for (i = 0; i < 3; i++) {
 		dtau[i] = tau_act[i] - tau_req[i];
 	}
-	// T≤0 时四路本来就应该为 0，不记为碰限；否则按 PWM 上下界判断。
-	if (total_req_q16 > 0) {
+	// 上锁停机或 T≤0 时四路本来就应该为 0，不记为碰限。
+	if (armed && total_req_q16 > 0) {
 		for (i = 0; i < 4; i++) {
 			if (pwm[i] >= MOTOR_PWM_MAX) sat_hi |= (u8)(1u << i);
 			if (pwm[i] <= MOTOR_PWM_MIN_RUN) sat_lo |= (u8)(1u << i);
@@ -231,6 +244,12 @@ static u8 ta_send(u32 now, s32 total_req_q16, const s32 tau_req[3],
 	p = tt_u32(p, sat_lo);
 	*p++ = ',';
 	p = tt_u32(p, limited);
+	*p++ = ',';
+	// 每路实际 PWM 反算的已分配推力估算，Q16 N。
+	for (i = 0; i < 4; i++) {
+		p = tt_s32(p, f[i]);
+		if (i < 3) *p++ = ',';
+	}
 	*p++ = '\n';
 	return UartTrySend((unsigned char *)frame, (unsigned char)(p - frame));
 }
@@ -242,8 +261,10 @@ void ThrustTelemetry_Init(u32 now)
 	s_seq = 0;
 	s_udrop = 0;
 	s_tick_max_us = 0;
-	s_pending = 0;
-	s_ta_pending = 0;
+	s_ta.total_q16 = 0;
+	s_ta.tau[0] = s_ta.tau[1] = s_ta.tau[2] = 0;
+	for (u8 i = 0; i < 4; i++) s_ta.pwm[i] = 0;
+	s_ta.flags = 0;
 	s_k3_event = 0;
 	s_k3_prev_cn = 0;
 	s_k3_first_cn = 0;
@@ -271,6 +292,8 @@ void ThrustTelemetry_Service(u32 now, u8 mode, u8 armed,
 							 u8 k3_event, s32 k3_prev_total_q16,
 							 s32 k3_first_total_q16)
 {
+	u8 ftb_sent = 0;
+
 	// 锁存最近一次 K3 模式事件；事件之间未到发送周期也不丢记录。
 	if (k3_event) {
 		s_k3_event = k3_event;
@@ -278,24 +301,35 @@ void ThrustTelemetry_Service(u32 now, u8 mode, u8 armed,
 		s_k3_first_cn = tt_total_to_cn(k3_first_total_q16);
 		s_k3_ms = (u16)(now / FLIGHT_TICKS_PER_MS);
 	}
-	if (!s_pending && (u32)(now - s_emit_tick) >= TT_PERIOD_TICKS) {
+	// 只在 UART 空闲且上一对帧已发完时锁存新的一拍；FTB 与 FTA
+	// 共用 s_emit_tick 和 s_seq，保证两帧来自同一控制拍。
+	if (!(s_ta.flags & TA_FLAG_PENDING) && uart_send_end
+		&& (u32)(now - s_emit_tick) >= TT_PERIOD_TICKS) {
 		s_emit_tick = now;
 		s_seq++;
-		s_pending = 1;
-	}
-	if (s_pending && uart_send_end) {
 		if (tt_send(now, mode, armed, cmd, total_thrust_q16, ac,
 					tau, rate, pwm, limited, missed)) {
-			s_pending = 0;
-			// FTB 发出后把分配诊断帧排到同一周期；UART 忙则下拍重试。
-			s_ta_pending = 1;
+			// FTB 已从本拍数据发出，立即锁存同一拍的 FTA 字段。
+			s_ta.total_q16 = total_thrust_q16;
+			for (int i = 0; i < 3; i++) {
+				s32 v = tau[i];
+				s_ta.tau[i] = (s16)((v >= 0)
+					? ((v + 8) / 16)
+					: -(((-v) + 8) / 16));
+			}
+			for (int i = 0; i < 4; i++) s_ta.pwm[i] = pwm[i];
+			s_ta.flags = (u8)(TA_FLAG_PENDING
+							  | (armed ? TA_FLAG_ARMED : 0u)
+							  | (limited ? TA_FLAG_LIMITED : 0u));
+			ftb_sent = 1;
 		} else if (s_udrop < 0xFFFFu) {
 			s_udrop++;
 		}
 	}
-	if (s_ta_pending && uart_send_end) {
-		if (ta_send(now, total_thrust_q16, tau, pwm, limited)) {
-			s_ta_pending = 0;
+	// FTA 至少下一拍发送；UART 忙时继续重试，但始终使用锁存拍的数据。
+	if (!ftb_sent && (s_ta.flags & TA_FLAG_PENDING) && uart_send_end) {
+		if (ta_send(s_emit_tick)) {
+			s_ta.flags &= (u8)~TA_FLAG_PENDING;
 		}
 	}
 }

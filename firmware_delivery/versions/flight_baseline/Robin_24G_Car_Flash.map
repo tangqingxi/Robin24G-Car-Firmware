@@ -24,7 +24,7 @@ Common symbol       size              file
 
 R_2ms_Cnt           0x1               ./vendor/Robin_24G_Car/app/UserRxdFunc.o
 P_raw8_offset       0x4               ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
-T_txdata_user       0xe4              ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+T_txdata_user       0xcc              ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
 rec_buff            0x10              ./vendor/Robin_24G_Car/board/UserUart.o
 gyroz               0x2               ./vendor/Robin_24G_Car/board/my_t3488.o
 UserRfRcvBuffer     0x14              ./vendor/Robin_24G_Car/app/app_24g_rx.o
@@ -1020,7 +1020,7 @@ Linker script and memory map
                 0x00000a00                PROVIDE (_ramcode_size_align_256_, (((. + 0xff) / 0x100) * 0x100))
                 0x00004a00                . = (_ramcode_size_align_256_ + __FW_BOOT_ADDR)
 
-.text           0x00004a00     0x897c load address 0x00000a00
+.text           0x00004a00     0x8a48 load address 0x00000a00
  *(.text)
  .text          0x00004a00      0x1a0 ./common/div_mod.o
                 0x00004a00                __modsi3
@@ -1175,666 +1175,667 @@ Linker script and memory map
                 0x00007194      0x118 ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
  .text.att_sincos_q15
                 0x000072ac      0x11c ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
+ .text.att_qz   0x000073c8       0x54 ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
  .text.AttitudeControl_Init
-                0x000073c8       0x4c ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
-                0x000073c8                AttitudeControl_Init
+                0x0000741c       0x48 ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
+                0x0000741c                AttitudeControl_Init
  .text.AttitudeControl_OnStick
-                0x00007414       0xd4 ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
-                0x00007414                AttitudeControl_OnStick
+                0x00007464       0xd4 ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
+                0x00007464                AttitudeControl_OnStick
  .text.AttitudeControl_Update
-                0x000074e8      0x3a8 ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
-                0x000074e8                AttitudeControl_Update
+                0x00007538      0x248 ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
+                0x00007538                AttitudeControl_Update
  .text.AttitudeControl_ClearOutputs
-                0x00007890        0xc ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
-                0x00007890                AttitudeControl_ClearOutputs
+                0x00007780        0xc ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
+                0x00007780                AttitudeControl_ClearOutputs
  .text.AttitudeControl_Inhibit
-                0x0000789c       0x44 ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
-                0x0000789c                AttitudeControl_Inhibit
+                0x0000778c       0x44 ./vendor/Robin_24G_Car/flight/control/AttitudeControl.o
+                0x0000778c                AttitudeControl_Inhibit
  .text.motor_isqrt_round
-                0x000078e0       0x64 ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
+                0x000077d0       0x64 ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
  .text.MotorMixer_ThrustFromPwmQ16
-                0x00007944       0x2c ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
-                0x00007944                MotorMixer_ThrustFromPwmQ16
+                0x00007834       0x2c ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
+                0x00007834                MotorMixer_ThrustFromPwmQ16
  .text.MotorMixer_ManualThrustQ16
-                0x00007970       0x4c ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
-                0x00007970                MotorMixer_ManualThrustQ16
+                0x00007860       0x4c ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
+                0x00007860                MotorMixer_ManualThrustQ16
  .text.MotorMixer_CommonPwmFromTotalQ16
-                0x000079bc       0x38 ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
-                0x000079bc                MotorMixer_CommonPwmFromTotalQ16
+                0x000078ac       0x38 ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
+                0x000078ac                MotorMixer_CommonPwmFromTotalQ16
  .text.MotorMixer_ThrottleQ8FromTotalQ16
-                0x000079f4       0xa4 ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
-                0x000079f4                MotorMixer_ThrottleQ8FromTotalQ16
+                0x000078e4       0xa4 ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
+                0x000078e4                MotorMixer_ThrottleQ8FromTotalQ16
  .text.MotorMixer_AllocateThrust
-                0x00007a98      0x238 ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
-                0x00007a98                MotorMixer_AllocateThrust
+                0x00007988      0x238 ./vendor/Robin_24G_Car/flight/control/MotorMixer.o
+                0x00007988                MotorMixer_AllocateThrust
  .text.vc_reset_state
-                0x00007cd0       0x5c ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x00007bc0       0x5c ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
  .text.vc_stick_target_vz_ned
-                0x00007d2c       0x44 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x00007c1c       0x44 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
  .text.vc_q16_to_mm
-                0x00007d70       0x48 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x00007c60       0x48 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
  .text.vc_put_u32
-                0x00007db8       0x70 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x00007ca8       0x70 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
  .text.vc_put_s32
-                0x00007e28       0x1c ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x00007d18       0x1c ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
  .text.VerticalControl_Init
-                0x00007e44       0x3c ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
-                0x00007e44                VerticalControl_Init
+                0x00007d34       0x3c ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x00007d34                VerticalControl_Init
  .text.VerticalControl_Update
-                0x00007e80      0x670 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
-                0x00007e80                VerticalControl_Update
+                0x00007d70      0x670 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x00007d70                VerticalControl_Update
  .text.VerticalControl_Service
-                0x000084f0      0x1a8 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
-                0x000084f0                VerticalControl_Service
+                0x000083e0      0x1a8 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x000083e0                VerticalControl_Service
  .text.VerticalControl_TakeEvent
-                0x00008698        0xc ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
-                0x00008698                VerticalControl_TakeEvent
+                0x00008588        0xc ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x00008588                VerticalControl_TakeEvent
  .text.FlightLoop_Init
-                0x000086a4      0x108 ./vendor/Robin_24G_Car/flight/FlightLoop.o
-                0x000086a4                FlightLoop_Init
+                0x00008594      0x128 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+                0x00008594                FlightLoop_Init
  .text.FlightLoop_OnRcPacket
-                0x000087ac      0x100 ./vendor/Robin_24G_Car/flight/FlightLoop.o
-                0x000087ac                FlightLoop_OnRcPacket
+                0x000086bc      0x148 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+                0x000086bc                FlightLoop_OnRcPacket
  .text.FlightLoop_PreSampleSafety
-                0x000088ac       0x50 ./vendor/Robin_24G_Car/flight/FlightLoop.o
-                0x000088ac                FlightLoop_PreSampleSafety
+                0x00008804       0x50 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+                0x00008804                FlightLoop_PreSampleSafety
  .text.FlightLoop_Process
-                0x000088fc      0x37c ./vendor/Robin_24G_Car/flight/FlightLoop.o
-                0x000088fc                FlightLoop_Process
+                0x00008854      0x430 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+                0x00008854                FlightLoop_Process
  .text.FlightSafety_Init
-                0x00008c78       0x14 ./vendor/Robin_24G_Car/flight/FlightSafety.o
-                0x00008c78                FlightSafety_Init
+                0x00008c84       0x14 ./vendor/Robin_24G_Car/flight/FlightSafety.o
+                0x00008c84                FlightSafety_Init
  .text.FlightSafety_Lock
-                0x00008c8c       0x40 ./vendor/Robin_24G_Car/flight/FlightSafety.o
-                0x00008c8c                FlightSafety_Lock
+                0x00008c98       0x40 ./vendor/Robin_24G_Car/flight/FlightSafety.o
+                0x00008c98                FlightSafety_Lock
  .text.FlightSafety_InitPwm
-                0x00008ccc       0x1c ./vendor/Robin_24G_Car/flight/FlightSafety.o
-                0x00008ccc                FlightSafety_InitPwm
+                0x00008cd8       0x1c ./vendor/Robin_24G_Car/flight/FlightSafety.o
+                0x00008cd8                FlightSafety_InitPwm
  .text.FlightSafety_NoteAttitude
-                0x00008ce8        0x8 ./vendor/Robin_24G_Car/flight/FlightSafety.o
-                0x00008ce8                FlightSafety_NoteAttitude
+                0x00008cf4        0x8 ./vendor/Robin_24G_Car/flight/FlightSafety.o
+                0x00008cf4                FlightSafety_NoteAttitude
  .text.FlightSafety_OnKey
-                0x00008cf0       0xc0 ./vendor/Robin_24G_Car/flight/FlightSafety.o
-                0x00008cf0                FlightSafety_OnKey
+                0x00008cfc       0xc0 ./vendor/Robin_24G_Car/flight/FlightSafety.o
+                0x00008cfc                FlightSafety_OnKey
  .text.FlightSafety_UpdateFaults
-                0x00008db0       0x48 ./vendor/Robin_24G_Car/flight/FlightSafety.o
-                0x00008db0                FlightSafety_UpdateFaults
+                0x00008dbc       0x48 ./vendor/Robin_24G_Car/flight/FlightSafety.o
+                0x00008dbc                FlightSafety_UpdateFaults
  .text.FlightSafety_Apply
-                0x00008df8       0x54 ./vendor/Robin_24G_Car/flight/FlightSafety.o
-                0x00008df8                FlightSafety_Apply
+                0x00008e04       0x54 ./vendor/Robin_24G_Car/flight/FlightSafety.o
+                0x00008e04                FlightSafety_Apply
  .text.FlightSafety_TakeDemoKey
-                0x00008e4c        0xc ./vendor/Robin_24G_Car/flight/FlightSafety.o
-                0x00008e4c                FlightSafety_TakeDemoKey
+                0x00008e58        0xc ./vendor/Robin_24G_Car/flight/FlightSafety.o
+                0x00008e58                FlightSafety_TakeDemoKey
  .text.FlightSafety_GetPwm
-                0x00008e58       0x2c ./vendor/Robin_24G_Car/flight/FlightSafety.o
-                0x00008e58                FlightSafety_GetPwm
+                0x00008e64       0x2c ./vendor/Robin_24G_Car/flight/FlightSafety.o
+                0x00008e64                FlightSafety_GetPwm
  .text.LPC2623_rateset
-                0x00008e84       0xfc ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
-                0x00008e84                LPC2623_rateset
+                0x00008e90       0xfc ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
+                0x00008e90                LPC2623_rateset
  .text.LPC2623_start_continuous
-                0x00008f80       0x14 ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
-                0x00008f80                LPC2623_start_continuous
+                0x00008f8c       0x14 ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
+                0x00008f8c                LPC2623_start_continuous
  .text.LPC2623_CheckId
-                0x00008f94       0x28 ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
-                0x00008f94                LPC2623_CheckId
+                0x00008fa0       0x28 ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
+                0x00008fa0                LPC2623_CheckId
  .text.LPC2623_ReadCalibration
-                0x00008fbc       0x20 ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
-                0x00008fbc                LPC2623_ReadCalibration
+                0x00008fc8       0x20 ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
+                0x00008fc8                LPC2623_ReadCalibration
  .text.LPC2623_ReadTempRaw
-                0x00008fdc       0x44 ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
-                0x00008fdc                LPC2623_ReadTempRaw
+                0x00008fe8       0x44 ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
+                0x00008fe8                LPC2623_ReadTempRaw
  .text.LPC2623_ReadRaw
-                0x00009020       0x5c ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
-                0x00009020                LPC2623_ReadRaw
+                0x0000902c       0x5c ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
+                0x0000902c                LPC2623_ReadRaw
  .text.LPC2623_ReadReady
-                0x0000907c        0xc ./vendor/Robin_24G_Car/board/PressSen_Lpc2623_Ready.o
-                0x0000907c                LPC2623_ReadReady
+                0x00009088        0xc ./vendor/Robin_24G_Car/board/PressSen_Lpc2623_Ready.o
+                0x00009088                LPC2623_ReadReady
  .text.UserAdc_sort_and_get_average_code
-                0x00009088       0x6c ./vendor/Robin_24G_Car/board/UserAdc.o
-                0x00009088                UserAdc_sort_and_get_average_code
+                0x00009094       0x6c ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x00009094                UserAdc_sort_and_get_average_code
  .text.UserAdc_get_result
-                0x000090f4       0x9c ./vendor/Robin_24G_Car/board/UserAdc.o
-                0x000090f4                UserAdc_get_result
+                0x00009100       0x9c ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x00009100                UserAdc_get_result
  .text.ADC_GPIOpin_sample_init
-                0x00009190       0x8c ./vendor/Robin_24G_Car/board/UserAdc.o
-                0x00009190                ADC_GPIOpin_sample_init
+                0x0000919c       0x8c ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x0000919c                ADC_GPIOpin_sample_init
  .text.adc_user_init
-                0x0000921c       0x2c ./vendor/Robin_24G_Car/board/UserAdc.o
-                0x0000921c                adc_user_init
+                0x00009228       0x2c ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x00009228                adc_user_init
  .text.Get_ADC_mV_val
-                0x00009248       0x24 ./vendor/Robin_24G_Car/board/UserAdc.o
-                0x00009248                Get_ADC_mV_val
+                0x00009254       0x24 ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x00009254                Get_ADC_mV_val
  .text.Bat_adc_Sampling
-                0x0000926c       0x24 ./vendor/Robin_24G_Car/board/UserAdc.o
-                0x0000926c                Bat_adc_Sampling
+                0x00009278       0x24 ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x00009278                Bat_adc_Sampling
  .text.GetBatteryVoltage
-                0x00009290       0xe8 ./vendor/Robin_24G_Car/board/UserAdc.o
-                0x00009290                GetBatteryVoltage
+                0x0000929c       0xe8 ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x0000929c                GetBatteryVoltage
  .text.UserPwmPinInital
-                0x00009378       0x1c ./vendor/Robin_24G_Car/board/UserPwm.o
-                0x00009378                UserPwmPinInital
+                0x00009384       0x1c ./vendor/Robin_24G_Car/board/UserPwm.o
+                0x00009384                UserPwmPinInital
  .text.User_pwm_init_func
-                0x00009394       0xd0 ./vendor/Robin_24G_Car/board/UserPwm.o
-                0x00009394                User_pwm_init_func
+                0x000093a0       0xd0 ./vendor/Robin_24G_Car/board/UserPwm.o
+                0x000093a0                User_pwm_init_func
  .text.Update4MotPwmDuty
-                0x00009464       0x50 ./vendor/Robin_24G_Car/board/UserPwm.o
-                0x00009464                Update4MotPwmDuty
+                0x00009470       0x50 ./vendor/Robin_24G_Car/board/UserPwm.o
+                0x00009470                Update4MotPwmDuty
  .text.user_uart_init
-                0x000094b4       0xac ./vendor/Robin_24G_Car/board/UserUart.o
-                0x000094b4                user_uart_init
+                0x000094c0       0xac ./vendor/Robin_24G_Car/board/UserUart.o
+                0x000094c0                user_uart_init
  .text.UartIdleTxBuffer
-                0x00009560       0x18 ./vendor/Robin_24G_Car/board/UserUart.o
-                0x00009560                UartIdleTxBuffer
+                0x0000956c       0x18 ./vendor/Robin_24G_Car/board/UserUart.o
+                0x0000956c                UartIdleTxBuffer
  .text.UartTrySend
-                0x00009578       0x50 ./vendor/Robin_24G_Car/board/UserUart.o
-                0x00009578                UartTrySend
+                0x00009584       0x50 ./vendor/Robin_24G_Car/board/UserUart.o
+                0x00009584                UartTrySend
  .text.i2c_start
-                0x000095c8       0x80 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x000095d4       0x80 ./vendor/Robin_24G_Car/board/User_IIC.o
  .text.i2c_stop
-                0x00009648       0x74 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x00009654       0x74 ./vendor/Robin_24G_Car/board/User_IIC.o
  .text.i2c_write_byte
-                0x000096bc      0x130 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x000096c8      0x130 ./vendor/Robin_24G_Car/board/User_IIC.o
  .text.i2c_read_byte
-                0x000097ec      0x128 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x000097f8      0x128 ./vendor/Robin_24G_Car/board/User_IIC.o
  .text.iic_pin_init
-                0x00009914       0x70 ./vendor/Robin_24G_Car/board/User_IIC.o
-                0x00009914                iic_pin_init
+                0x00009920       0x70 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x00009920                iic_pin_init
  .text.i2c_write_reg_s1
-                0x00009984       0x3c ./vendor/Robin_24G_Car/board/User_IIC.o
-                0x00009984                i2c_write_reg_s1
+                0x00009990       0x3c ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x00009990                i2c_write_reg_s1
  .text.i2c_write_reg_s2
-                0x000099c0       0x3c ./vendor/Robin_24G_Car/board/User_IIC.o
-                0x000099c0                i2c_write_reg_s2
+                0x000099cc       0x3c ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x000099cc                i2c_write_reg_s2
  .text.i2c_read_reg_s1
-                0x000099fc       0x48 ./vendor/Robin_24G_Car/board/User_IIC.o
-                0x000099fc                i2c_read_reg_s1
+                0x00009a08       0x48 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x00009a08                i2c_read_reg_s1
  .text.i2c_read_reg_s2
-                0x00009a44       0x48 ./vendor/Robin_24G_Car/board/User_IIC.o
-                0x00009a44                i2c_read_reg_s2
+                0x00009a50       0x48 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x00009a50                i2c_read_reg_s2
  .text.i2c_read_regs_s1
-                0x00009a8c       0x64 ./vendor/Robin_24G_Car/board/User_IIC.o
-                0x00009a8c                i2c_read_regs_s1
+                0x00009a98       0x64 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x00009a98                i2c_read_regs_s1
  .text.i2c_read_regs_s2
-                0x00009af0       0x64 ./vendor/Robin_24G_Car/board/User_IIC.o
-                0x00009af0                i2c_read_regs_s2
+                0x00009afc       0x64 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x00009afc                i2c_read_regs_s2
  .text.i2c_write_regs_s1
-                0x00009b54       0x54 ./vendor/Robin_24G_Car/board/User_IIC.o
-                0x00009b54                i2c_write_regs_s1
+                0x00009b60       0x54 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x00009b60                i2c_write_regs_s1
  .text.inv_imu_read_reg
-                0x00009ba8       0x50 ./vendor/Robin_24G_Car/board/my_t3488.o
-                0x00009ba8                inv_imu_read_reg
+                0x00009bb4       0x50 ./vendor/Robin_24G_Car/board/my_t3488.o
+                0x00009bb4                inv_imu_read_reg
  .text.inv_imu_write_reg
-                0x00009bf8       0x50 ./vendor/Robin_24G_Car/board/my_t3488.o
-                0x00009bf8                inv_imu_write_reg
+                0x00009c04       0x50 ./vendor/Robin_24G_Car/board/my_t3488.o
+                0x00009c04                inv_imu_write_reg
  .text.t3488_read_6axis
-                0x00009c48       0x60 ./vendor/Robin_24G_Car/board/my_t3488.o
-                0x00009c48                t3488_read_6axis
+                0x00009c54       0x60 ./vendor/Robin_24G_Car/board/my_t3488.o
+                0x00009c54                t3488_read_6axis
  .text.t3488_bench_init
-                0x00009ca8       0xec ./vendor/Robin_24G_Car/board/my_t3488.o
-                0x00009ca8                t3488_bench_init
+                0x00009cb4       0xec ./vendor/Robin_24G_Car/board/my_t3488.o
+                0x00009cb4                t3488_bench_init
  .text.gpio_init_out_low
-                0x00009d94       0x28 ./vendor/Robin_24G_Car/app/app_toy/driver_layer/hw_gpio.o
-                0x00009d94                gpio_init_out_low
+                0x00009da0       0x28 ./vendor/Robin_24G_Car/app/app_toy/driver_layer/hw_gpio.o
+                0x00009da0                gpio_init_out_low
  .text.gpio_init_out_High
-                0x00009dbc       0x28 ./vendor/Robin_24G_Car/app/app_toy/driver_layer/hw_gpio.o
-                0x00009dbc                gpio_init_out_High
+                0x00009dc8       0x28 ./vendor/Robin_24G_Car/app/app_toy/driver_layer/hw_gpio.o
+                0x00009dc8                gpio_init_out_High
  .text.gpio_intput_pullup_10k
-                0x00009de4       0x28 ./vendor/Robin_24G_Car/app/app_toy/driver_layer/hw_gpio.o
-                0x00009de4                gpio_intput_pullup_10k
+                0x00009df0       0x28 ./vendor/Robin_24G_Car/app/app_toy/driver_layer/hw_gpio.o
+                0x00009df0                gpio_intput_pullup_10k
  .text.gpio_intput_float
-                0x00009e0c       0x28 ./vendor/Robin_24G_Car/app/app_toy/driver_layer/hw_gpio.o
-                0x00009e0c                gpio_intput_float
+                0x00009e18       0x28 ./vendor/Robin_24G_Car/app/app_toy/driver_layer/hw_gpio.o
+                0x00009e18                gpio_intput_float
  .text.toy_car_ctrl_on_rf_km_dat
-                0x00009e34       0x80 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
-                0x00009e34                toy_car_ctrl_on_rf_km_dat
+                0x00009e40       0x80 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
+                0x00009e40                toy_car_ctrl_on_rf_km_dat
  .text.RcInput_Init
-                0x00009eb4       0x1c ./vendor/Robin_24G_Car/app/RcInput.o
-                0x00009eb4                RcInput_Init
+                0x00009ec0       0x1c ./vendor/Robin_24G_Car/app/RcInput.o
+                0x00009ec0                RcInput_Init
  .text.RcInput_OnPacket
-                0x00009ed0      0x1a8 ./vendor/Robin_24G_Car/app/RcInput.o
-                0x00009ed0                RcInput_OnPacket
+                0x00009edc      0x1a8 ./vendor/Robin_24G_Car/app/RcInput.o
+                0x00009edc                RcInput_OnPacket
  .text.RcInput_UpdateTimeouts
-                0x0000a078       0x34 ./vendor/Robin_24G_Car/app/RcInput.o
-                0x0000a078                RcInput_UpdateTimeouts
+                0x0000a084       0x34 ./vendor/Robin_24G_Car/app/RcInput.o
+                0x0000a084                RcInput_UpdateTimeouts
  .text.ChangePA3ToSWS
-                0x0000a0ac       0x24 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x0000a0ac                ChangePA3ToSWS
+                0x0000a0b8       0x24 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x0000a0b8                ChangePA3ToSWS
  .text.T2000uSInterrupt
-                0x0000a0d0       0x18 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x0000a0d0                T2000uSInterrupt
+                0x0000a0dc       0x18 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x0000a0dc                T2000uSInterrupt
  .text.User_hw_init
-                0x0000a0e8       0x4c ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x0000a0e8                User_hw_init
+                0x0000a0f4       0x4c ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x0000a0f4                User_hw_init
  .text.UserPowOnStart
-                0x0000a134       0x40 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x0000a134                UserPowOnStart
+                0x0000a140       0x40 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x0000a140                UserPowOnStart
  .text.TimeBaseGenerate
-                0x0000a174       0xbc ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x0000a174                TimeBaseGenerate
+                0x0000a180       0xbc ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x0000a180                TimeBaseGenerate
  .text.RcLoop_OnPacket
-                0x0000a230       0x38 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x0000a230                RcLoop_OnPacket
+                0x0000a23c       0x38 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x0000a23c                RcLoop_OnPacket
  .text.car_work
-                0x0000a268       0xbc ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x0000a268                car_work
+                0x0000a274       0xbc ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x0000a274                car_work
  .text.User_main_loop_process
-                0x0000a324       0x18 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x0000a324                User_main_loop_process
- .text.tt_u32   0x0000a33c       0x70 ./vendor/Robin_24G_Car/ThrustTelemetry.o
- .text.tt_s32   0x0000a3ac       0x1c ./vendor/Robin_24G_Car/ThrustTelemetry.o
+                0x0000a330       0x18 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x0000a330                User_main_loop_process
+ .text.tt_u32   0x0000a348       0x70 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+ .text.tt_s32   0x0000a3b8       0x1c ./vendor/Robin_24G_Car/ThrustTelemetry.o
  .text.ThrustTelemetry_Init
-                0x0000a3c8       0x60 ./vendor/Robin_24G_Car/ThrustTelemetry.o
-                0x0000a3c8                ThrustTelemetry_Init
+                0x0000a3d4       0x68 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+                0x0000a3d4                ThrustTelemetry_Init
  .text.ThrustTelemetry_TickStart
-                0x0000a428        0xc ./vendor/Robin_24G_Car/ThrustTelemetry.o
-                0x0000a428                ThrustTelemetry_TickStart
+                0x0000a43c        0xc ./vendor/Robin_24G_Car/ThrustTelemetry.o
+                0x0000a43c                ThrustTelemetry_TickStart
  .text.ThrustTelemetry_TickEnd
-                0x0000a434       0x34 ./vendor/Robin_24G_Car/ThrustTelemetry.o
-                0x0000a434                ThrustTelemetry_TickEnd
+                0x0000a448       0x34 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+                0x0000a448                ThrustTelemetry_TickEnd
  .text.ThrustTelemetry_Service
-                0x0000a468      0x4f0 ./vendor/Robin_24G_Car/ThrustTelemetry.o
-                0x0000a468                ThrustTelemetry_Service
+                0x0000a47c      0x5a8 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+                0x0000a47c                ThrustTelemetry_Service
  .text.AttitudeTelemetry_Init
-                0x0000a958       0x1c ./vendor/Robin_24G_Car/AttitudeTelemetry.o
-                0x0000a958                AttitudeTelemetry_Init
+                0x0000aa24       0x1c ./vendor/Robin_24G_Car/AttitudeTelemetry.o
+                0x0000aa24                AttitudeTelemetry_Init
  .text.AttitudeTelemetry_Service
-                0x0000a974      0x1bc ./vendor/Robin_24G_Car/AttitudeTelemetry.o
-                0x0000a974                AttitudeTelemetry_Service
+                0x0000aa40      0x1bc ./vendor/Robin_24G_Car/AttitudeTelemetry.o
+                0x0000aa40                AttitudeTelemetry_Service
  .text.rt_mul_shift_s32
-                0x0000ab30       0x88 ./vendor/Robin_24G_Car/RateTorque.o
+                0x0000abfc       0x88 ./vendor/Robin_24G_Car/RateTorque.o
  .text.RateTorque_Init
-                0x0000abb8       0x14 ./vendor/Robin_24G_Car/RateTorque.o
-                0x0000abb8                RateTorque_Init
+                0x0000ac84       0x14 ./vendor/Robin_24G_Car/RateTorque.o
+                0x0000ac84                RateTorque_Init
  .text.RateTorque_Update
-                0x0000abcc       0x84 ./vendor/Robin_24G_Car/RateTorque.o
-                0x0000abcc                RateTorque_Update
+                0x0000ac98       0x84 ./vendor/Robin_24G_Car/RateTorque.o
+                0x0000ac98                RateTorque_Update
  .text.RateTorque_ClearOutputs
-                0x0000ac50       0x10 ./vendor/Robin_24G_Car/RateTorque.o
-                0x0000ac50                RateTorque_ClearOutputs
+                0x0000ad1c       0x10 ./vendor/Robin_24G_Car/RateTorque.o
+                0x0000ad1c                RateTorque_ClearOutputs
  .text.d24_user_init
-                0x0000ac60       0x98 ./vendor/Robin_24G_Car/app/app_24g.o
-                0x0000ac60                d24_user_init
+                0x0000ad2c       0x98 ./vendor/Robin_24G_Car/app/app_24g.o
+                0x0000ad2c                d24_user_init
  .text.init_rf_chn_by_device_id
-                0x0000acf8       0x68 ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x0000acf8                init_rf_chn_by_device_id
+                0x0000adc4       0x68 ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x0000adc4                init_rf_chn_by_device_id
  .text.rf_drv_private_1m_init
-                0x0000ad60       0xf8 ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x0000ad60                rf_drv_private_1m_init
+                0x0000ae2c       0xf8 ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x0000ae2c                rf_drv_private_1m_init
  .text.rf_set_pair_access_code
-                0x0000ae58       0x1c ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x0000ae58                rf_set_pair_access_code
+                0x0000af24       0x1c ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x0000af24                rf_set_pair_access_code
  .text.rf_set_data_access_code
-                0x0000ae74       0x1c ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x0000ae74                rf_set_data_access_code
+                0x0000af40       0x1c ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x0000af40                rf_set_data_access_code
  .text.irq_handle_private_1m
-                0x0000ae90       0xb4 ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x0000ae90                irq_handle_private_1m
+                0x0000af5c       0xb4 ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x0000af5c                irq_handle_private_1m
  .text.custom_init
-                0x0000af44      0x128 ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x0000af44                custom_init
+                0x0000b010      0x128 ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x0000b010                custom_init
  .text.d24_rx_main_loop
-                0x0000b06c       0xf4 ./vendor/Robin_24G_Car/app/app_24g_rx.o
-                0x0000b06c                d24_rx_main_loop
+                0x0000b138       0xf4 ./vendor/Robin_24G_Car/app/app_24g_rx.o
+                0x0000b138                d24_rx_main_loop
  .text.user_rf_ack_send
-                0x0000b160       0x44 ./vendor/Robin_24G_Car/app/app_24g_rx.o
-                0x0000b160                user_rf_ack_send
+                0x0000b22c       0x44 ./vendor/Robin_24G_Car/app/app_24g_rx.o
+                0x0000b22c                user_rf_ack_send
  .text.rf_pair_response
-                0x0000b1a4       0xdc ./vendor/Robin_24G_Car/app/app_24g_rx.o
-                0x0000b1a4                rf_pair_response
+                0x0000b270       0xdc ./vendor/Robin_24G_Car/app/app_24g_rx.o
+                0x0000b270                rf_pair_response
  .text.rf_km_data_response
-                0x0000b280      0x130 ./vendor/Robin_24G_Car/app/app_24g_rx.o
-                0x0000b280                rf_km_data_response
+                0x0000b34c      0x130 ./vendor/Robin_24G_Car/app/app_24g_rx.o
+                0x0000b34c                rf_km_data_response
  .text.rf_rx_irq_handle
-                0x0000b3b0       0xa8 ./vendor/Robin_24G_Car/app/app_24g_rx.o
-                0x0000b3b0                rf_rx_irq_handle
+                0x0000b47c       0xa8 ./vendor/Robin_24G_Car/app/app_24g_rx.o
+                0x0000b47c                rf_rx_irq_handle
  .text.rf_tx_irq_handle
-                0x0000b458       0x38 ./vendor/Robin_24G_Car/app/app_24g_rx.o
-                0x0000b458                rf_tx_irq_handle
+                0x0000b524       0x38 ./vendor/Robin_24G_Car/app/app_24g_rx.o
+                0x0000b524                rf_tx_irq_handle
  .text.BaroPwmLinearComp_Counts
-                0x0000b490       0x20 ./vendor/Robin_24G_Car/BaroPwmLinearComp.o
-                0x0000b490                BaroPwmLinearComp_Counts
+                0x0000b55c       0x20 ./vendor/Robin_24G_Car/BaroPwmLinearComp.o
+                0x0000b55c                BaroPwmLinearComp_Counts
  .text.BaroPwmLinearComp_Apply
-                0x0000b4b0       0x10 ./vendor/Robin_24G_Car/BaroPwmLinearComp.o
-                0x0000b4b0                BaroPwmLinearComp_Apply
+                0x0000b57c       0x10 ./vendor/Robin_24G_Car/BaroPwmLinearComp.o
+                0x0000b57c                BaroPwmLinearComp_Apply
  .text.reset_idle_status
-                0x0000b4c0       0x18 ./vendor/Robin_24G_Car/app_public.o
-                0x0000b4c0                reset_idle_status
+                0x0000b58c       0x18 ./vendor/Robin_24G_Car/app_public.o
+                0x0000b58c                reset_idle_status
  .text.toy_user_init
-                0x0000b4d8       0x24 ./vendor/Robin_24G_Car/main.o
-                0x0000b4d8                toy_user_init
- .text.main     0x0000b4fc       0x80 ./vendor/Robin_24G_Car/main.o
-                0x0000b4fc                main
+                0x0000b5a4       0x24 ./vendor/Robin_24G_Car/main.o
+                0x0000b5a4                toy_user_init
+ .text.main     0x0000b5c8       0x80 ./vendor/Robin_24G_Car/main.o
+                0x0000b5c8                main
  .text.flash_read_status_mid114485
-                0x0000b57c        0xc ./drivers/flash/flash_mid114485.o
-                0x0000b57c                flash_read_status_mid114485
+                0x0000b648        0xc ./drivers/flash/flash_mid114485.o
+                0x0000b648                flash_read_status_mid114485
  .text.flash_write_status_mid114485
-                0x0000b588       0x40 ./drivers/flash/flash_mid114485.o
-                0x0000b588                flash_write_status_mid114485
+                0x0000b654       0x40 ./drivers/flash/flash_mid114485.o
+                0x0000b654                flash_write_status_mid114485
  .text.flash_lock_mid114485
-                0x0000b5c8       0x10 ./drivers/flash/flash_mid114485.o
-                0x0000b5c8                flash_lock_mid114485
+                0x0000b694       0x10 ./drivers/flash/flash_mid114485.o
+                0x0000b694                flash_lock_mid114485
  .text.flash_unlock_mid114485
-                0x0000b5d8        0xc ./drivers/flash/flash_mid114485.o
-                0x0000b5d8                flash_unlock_mid114485
+                0x0000b6a4        0xc ./drivers/flash/flash_mid114485.o
+                0x0000b6a4                flash_unlock_mid114485
  .text.flash_get_lock_block_mid114485
-                0x0000b5e4        0xc ./drivers/flash/flash_mid114485.o
-                0x0000b5e4                flash_get_lock_block_mid114485
+                0x0000b6b0        0xc ./drivers/flash/flash_mid114485.o
+                0x0000b6b0                flash_get_lock_block_mid114485
  .text.flash_read_status_mid1151cd
-                0x0000b5f0       0x1c ./drivers/flash/flash_mid1151cd.o
-                0x0000b5f0                flash_read_status_mid1151cd
+                0x0000b6bc       0x1c ./drivers/flash/flash_mid1151cd.o
+                0x0000b6bc                flash_read_status_mid1151cd
  .text.flash_write_status_mid1151cd
-                0x0000b60c       0x3c ./drivers/flash/flash_mid1151cd.o
-                0x0000b60c                flash_write_status_mid1151cd
+                0x0000b6d8       0x3c ./drivers/flash/flash_mid1151cd.o
+                0x0000b6d8                flash_write_status_mid1151cd
  .text.flash_lock_mid1151cd
-                0x0000b648       0x14 ./drivers/flash/flash_mid1151cd.o
-                0x0000b648                flash_lock_mid1151cd
+                0x0000b714       0x14 ./drivers/flash/flash_mid1151cd.o
+                0x0000b714                flash_lock_mid1151cd
  .text.flash_unlock_mid1151cd
-                0x0000b65c       0x10 ./drivers/flash/flash_mid1151cd.o
-                0x0000b65c                flash_unlock_mid1151cd
+                0x0000b728       0x10 ./drivers/flash/flash_mid1151cd.o
+                0x0000b728                flash_unlock_mid1151cd
  .text.flash_get_lock_block_mid1151cd
-                0x0000b66c       0x10 ./drivers/flash/flash_mid1151cd.o
-                0x0000b66c                flash_get_lock_block_mid1151cd
+                0x0000b738       0x10 ./drivers/flash/flash_mid1151cd.o
+                0x0000b738                flash_get_lock_block_mid1151cd
  .text.flash_read_status_mid1160b3
-                0x0000b67c        0xc ./drivers/flash/flash_mid1160b3.o
-                0x0000b67c                flash_read_status_mid1160b3
+                0x0000b748        0xc ./drivers/flash/flash_mid1160b3.o
+                0x0000b748                flash_read_status_mid1160b3
  .text.flash_write_status_mid1160b3
-                0x0000b688       0x40 ./drivers/flash/flash_mid1160b3.o
-                0x0000b688                flash_write_status_mid1160b3
+                0x0000b754       0x40 ./drivers/flash/flash_mid1160b3.o
+                0x0000b754                flash_write_status_mid1160b3
  .text.flash_lock_mid1160b3
-                0x0000b6c8       0x10 ./drivers/flash/flash_mid1160b3.o
-                0x0000b6c8                flash_lock_mid1160b3
+                0x0000b794       0x10 ./drivers/flash/flash_mid1160b3.o
+                0x0000b794                flash_lock_mid1160b3
  .text.flash_unlock_mid1160b3
-                0x0000b6d8        0xc ./drivers/flash/flash_mid1160b3.o
-                0x0000b6d8                flash_unlock_mid1160b3
+                0x0000b7a4        0xc ./drivers/flash/flash_mid1160b3.o
+                0x0000b7a4                flash_unlock_mid1160b3
  .text.flash_get_lock_block_mid1160b3
-                0x0000b6e4        0xc ./drivers/flash/flash_mid1160b3.o
-                0x0000b6e4                flash_get_lock_block_mid1160b3
+                0x0000b7b0        0xc ./drivers/flash/flash_mid1160b3.o
+                0x0000b7b0                flash_get_lock_block_mid1160b3
  .text.flash_read_status_mid1164c8
-                0x0000b6f0        0xc ./drivers/flash/flash_mid1164c8.o
-                0x0000b6f0                flash_read_status_mid1164c8
+                0x0000b7bc        0xc ./drivers/flash/flash_mid1164c8.o
+                0x0000b7bc                flash_read_status_mid1164c8
  .text.flash_write_status_mid1164c8
-                0x0000b6fc       0x40 ./drivers/flash/flash_mid1164c8.o
-                0x0000b6fc                flash_write_status_mid1164c8
+                0x0000b7c8       0x40 ./drivers/flash/flash_mid1164c8.o
+                0x0000b7c8                flash_write_status_mid1164c8
  .text.flash_lock_mid1164c8
-                0x0000b73c       0x10 ./drivers/flash/flash_mid1164c8.o
-                0x0000b73c                flash_lock_mid1164c8
+                0x0000b808       0x10 ./drivers/flash/flash_mid1164c8.o
+                0x0000b808                flash_lock_mid1164c8
  .text.flash_unlock_mid1164c8
-                0x0000b74c        0xc ./drivers/flash/flash_mid1164c8.o
-                0x0000b74c                flash_unlock_mid1164c8
+                0x0000b818        0xc ./drivers/flash/flash_mid1164c8.o
+                0x0000b818                flash_unlock_mid1164c8
  .text.flash_get_lock_block_mid1164c8
-                0x0000b758        0xc ./drivers/flash/flash_mid1164c8.o
-                0x0000b758                flash_get_lock_block_mid1164c8
+                0x0000b824        0xc ./drivers/flash/flash_mid1164c8.o
+                0x0000b824                flash_get_lock_block_mid1164c8
  .text.adc_power_on
-                0x0000b764       0x60 ./drivers/adc.o
-                0x0000b764                adc_power_on
+                0x0000b830       0x60 ./drivers/adc.o
+                0x0000b830                adc_power_on
  .text.adc_power_off
-                0x0000b7c4       0x28 ./drivers/adc.o
-                0x0000b7c4                adc_power_off
+                0x0000b890       0x28 ./drivers/adc.o
+                0x0000b890                adc_power_off
  .text.adc_pin_config
-                0x0000b7ec       0x60 ./drivers/adc.o
-                0x0000b7ec                adc_pin_config
+                0x0000b8b8       0x60 ./drivers/adc.o
+                0x0000b8b8                adc_pin_config
  .text.adc_set_vbat_divider
-                0x0000b84c       0x58 ./drivers/adc.o
-                0x0000b84c                adc_set_vbat_divider
+                0x0000b918       0x58 ./drivers/adc.o
+                0x0000b918                adc_set_vbat_divider
  .text.adc_init
-                0x0000b8a4       0xa4 ./drivers/adc.o
-                0x0000b8a4                adc_init
+                0x0000b970       0xa4 ./drivers/adc.o
+                0x0000b970                adc_init
  .text.adc_chn_config
-                0x0000b948      0x12c ./drivers/adc.o
-                0x0000b948                adc_chn_config
+                0x0000ba14      0x12c ./drivers/adc.o
+                0x0000ba14                adc_chn_config
  .text.adc_gpio_sample_init
-                0x0000ba74       0x64 ./drivers/adc.o
-                0x0000ba74                adc_gpio_sample_init
+                0x0000bb40       0x64 ./drivers/adc.o
+                0x0000bb40                adc_gpio_sample_init
  .text.adc_vbat_sample_init
-                0x0000bad8       0x3c ./drivers/adc.o
-                0x0000bad8                adc_vbat_sample_init
+                0x0000bba4       0x3c ./drivers/adc.o
+                0x0000bba4                adc_vbat_sample_init
  .text.adc_calculate_voltage
-                0x0000bb14       0x40 ./drivers/adc.o
-                0x0000bb14                adc_calculate_voltage
+                0x0000bbe0       0x40 ./drivers/adc.o
+                0x0000bbe0                adc_calculate_voltage
  .text.adc_set_gpio_calib_vref
-                0x0000bb54        0xc ./drivers/adc.o
-                0x0000bb54                adc_set_gpio_calib_vref
+                0x0000bc20        0xc ./drivers/adc.o
+                0x0000bc20                adc_set_gpio_calib_vref
  .text.adc_set_vbat_calib_vref
-                0x0000bb60        0xc ./drivers/adc.o
-                0x0000bb60                adc_set_vbat_calib_vref
+                0x0000bc2c        0xc ./drivers/adc.o
+                0x0000bc2c                adc_set_vbat_calib_vref
  .text.adc_get_raw_code
-                0x0000bb6c        0xc ./drivers/adc.o
-                0x0000bb6c                adc_get_raw_code
+                0x0000bc38        0xc ./drivers/adc.o
+                0x0000bc38                adc_get_raw_code
  .text.adc_start_sample_nodma
-                0x0000bb78       0x44 ./drivers/adc.o
-                0x0000bb78                adc_start_sample_nodma
+                0x0000bc44       0x44 ./drivers/adc.o
+                0x0000bc44                adc_start_sample_nodma
  .text.flash_read_status
-                0x0000bbbc       0x28 ./drivers/flash.o
-                0x0000bbbc                flash_read_status
+                0x0000bc88       0x28 ./drivers/flash.o
+                0x0000bc88                flash_read_status
  .text.flash_write_status
-                0x0000bbe4       0x3c ./drivers/flash.o
-                0x0000bbe4                flash_write_status
+                0x0000bcb0       0x3c ./drivers/flash.o
+                0x0000bcb0                flash_write_status
  .text.gpio_set_output_en
-                0x0000bc20       0x3c ./drivers/gpio.o
-                0x0000bc20                gpio_set_output_en
+                0x0000bcec       0x3c ./drivers/gpio.o
+                0x0000bcec                gpio_set_output_en
  .text.gpio_write
-                0x0000bc5c       0x2c ./drivers/gpio.o
-                0x0000bc5c                gpio_write
+                0x0000bd28       0x2c ./drivers/gpio.o
+                0x0000bd28                gpio_write
  .text.gpio_set_func
-                0x0000bc88       0xac ./drivers/gpio.o
-                0x0000bc88                gpio_set_func
+                0x0000bd54       0xac ./drivers/gpio.o
+                0x0000bd54                gpio_set_func
  .text.gpio_set_input_en
-                0x0000bd34       0xcc ./drivers/gpio.o
-                0x0000bd34                gpio_set_input_en
+                0x0000be00       0xcc ./drivers/gpio.o
+                0x0000be00                gpio_set_input_en
  .text.gpio_init
-                0x0000be00       0x74 ./drivers/gpio.o
-                0x0000be00                gpio_init
+                0x0000becc       0x74 ./drivers/gpio.o
+                0x0000becc                gpio_init
  .text.gpio_setup_up_down_resistor
-                0x0000be74       0x6c ./drivers/gpio.o
-                0x0000be74                gpio_setup_up_down_resistor
+                0x0000bf40       0x6c ./drivers/gpio.o
+                0x0000bf40                gpio_setup_up_down_resistor
  .text.random_generator_init
-                0x0000bee0        0xc ./drivers/random.o
-                0x0000bee0                random_generator_init
+                0x0000bfac        0xc ./drivers/random.o
+                0x0000bfac                random_generator_init
  .text.timer1_set_mode
-                0x0000beec      0x12c ./drivers/timer.o
-                0x0000beec                timer1_set_mode
+                0x0000bfb8      0x12c ./drivers/timer.o
+                0x0000bfb8                timer1_set_mode
  .text.timer_start
-                0x0000c018       0x28 ./drivers/timer.o
-                0x0000c018                timer_start
- .text.IsPrime  0x0000c040       0x6c ./drivers/uart.o
+                0x0000c0e4       0x28 ./drivers/timer.o
+                0x0000c0e4                timer_start
+ .text.IsPrime  0x0000c10c       0x6c ./drivers/uart.o
  .text.uart_init_baudrate
-                0x0000c0ac      0x1d4 ./drivers/uart.o
-                0x0000c0ac                uart_init_baudrate
+                0x0000c178      0x1d4 ./drivers/uart.o
+                0x0000c178                uart_init_baudrate
  .text.uart_dma_enable
-                0x0000c280       0x7c ./drivers/uart.o
-                0x0000c280                uart_dma_enable
+                0x0000c34c       0x7c ./drivers/uart.o
+                0x0000c34c                uart_dma_enable
  .text.uart_send_dma
-                0x0000c2fc       0x44 ./drivers/uart.o
-                0x0000c2fc                uart_send_dma
+                0x0000c3c8       0x44 ./drivers/uart.o
+                0x0000c3c8                uart_send_dma
  .text.uart_recbuff_init
-                0x0000c340       0x30 ./drivers/uart.o
-                0x0000c340                uart_recbuff_init
+                0x0000c40c       0x30 ./drivers/uart.o
+                0x0000c40c                uart_recbuff_init
  .text.uart_is_parity_error
-                0x0000c370       0x10 ./drivers/uart.o
-                0x0000c370                uart_is_parity_error
+                0x0000c43c       0x10 ./drivers/uart.o
+                0x0000c43c                uart_is_parity_error
  .text.uart_clear_parity_error
-                0x0000c380        0xc ./drivers/uart.o
-                0x0000c380                uart_clear_parity_error
+                0x0000c44c        0xc ./drivers/uart.o
+                0x0000c44c                uart_clear_parity_error
  .text.uart_set_pin_mux
-                0x0000c38c       0x28 ./drivers/uart.o
-                0x0000c38c                uart_set_pin_mux
+                0x0000c458       0x28 ./drivers/uart.o
+                0x0000c458                uart_set_pin_mux
  .text.uart_gpio_set
-                0x0000c3b4       0x44 ./drivers/uart.o
-                0x0000c3b4                uart_gpio_set
+                0x0000c480       0x44 ./drivers/uart.o
+                0x0000c480                uart_gpio_set
  .text.uart_mask_error_irq_enable
-                0x0000c3f8       0x24 ./drivers/uart.o
-                0x0000c3f8                uart_mask_error_irq_enable
+                0x0000c4c4       0x24 ./drivers/uart.o
+                0x0000c4c4                uart_mask_error_irq_enable
  .text.wd_32k_feed
-                0x0000c41c        0xc ./drivers/watchdog.o
-                0x0000c41c                wd_32k_feed
+                0x0000c4e8        0xc ./drivers/watchdog.o
+                0x0000c4e8                wd_32k_feed
  .text.wd_32k_get_status
-                0x0000c428       0x14 ./drivers/watchdog.o
-                0x0000c428                wd_32k_get_status
+                0x0000c4f4       0x14 ./drivers/watchdog.o
+                0x0000c4f4                wd_32k_get_status
  .text.wd_32k_clear_status
-                0x0000c43c        0xc ./drivers/watchdog.o
-                0x0000c43c                wd_32k_clear_status
+                0x0000c508        0xc ./drivers/watchdog.o
+                0x0000c508                wd_32k_clear_status
  .text.wd_32k_set_target_value
-                0x0000c448       0x44 ./drivers/watchdog.o
-                0x0000c448                wd_32k_set_target_value
+                0x0000c514       0x44 ./drivers/watchdog.o
+                0x0000c514                wd_32k_set_target_value
  .text.wd_32k_set_interval_ms
-                0x0000c48c       0x64 ./drivers/watchdog.o
-                0x0000c48c                wd_32k_set_interval_ms
- .text.bcopy    0x0000c4f0       0x34 ./common/string.o
-                0x0000c4f0                bcopy
- .text.memset   0x0000c524       0x14 ./common/string.o
-                0x0000c524                memset
- .text.memcpy   0x0000c538       0x10 ./common/string.o
-                0x0000c538                memcpy
+                0x0000c558       0x64 ./drivers/watchdog.o
+                0x0000c558                wd_32k_set_interval_ms
+ .text.bcopy    0x0000c5bc       0x34 ./common/string.o
+                0x0000c5bc                bcopy
+ .text.memset   0x0000c5f0       0x14 ./common/string.o
+                0x0000c5f0                memset
+ .text.memcpy   0x0000c604       0x10 ./common/string.o
+                0x0000c604                memcpy
  .text.rc_24m_cal
-                0x0000c548       0x20 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(clock.o)
-                0x0000c548                rc_24m_cal
+                0x0000c614       0x20 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(clock.o)
+                0x0000c614                rc_24m_cal
  .text.rc_32k_cal
-                0x0000c568       0x20 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(clock.o)
-                0x0000c568                rc_32k_cal
+                0x0000c634       0x20 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(clock.o)
+                0x0000c634                rc_32k_cal
  .text.pm_get_32k_tick
-                0x0000c588       0x4c ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(clock.o)
-                0x0000c588                pm_get_32k_tick
+                0x0000c654       0x4c ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(clock.o)
+                0x0000c654                pm_get_32k_tick
  .text.clock_init
-                0x0000c5d4       0x3c ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(clock.o)
-                0x0000c5d4                clock_init
+                0x0000c6a0       0x3c ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(clock.o)
+                0x0000c6a0                clock_init
  .text.efuse_read
-                0x0000c610       0xf8 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
-                0x0000c610                efuse_read
+                0x0000c6dc       0xf8 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
+                0x0000c6dc                efuse_read
  .text.boot_efuse_read
-                0x0000c708      0x114 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
-                0x0000c708                boot_efuse_read
+                0x0000c7d4      0x114 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
+                0x0000c7d4                boot_efuse_read
  .text.efuse_set_adc_calib_value
-                0x0000c81c       0x48 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
-                0x0000c81c                efuse_set_adc_calib_value
+                0x0000c8e8       0x48 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
+                0x0000c8e8                efuse_set_adc_calib_value
  .text.efuse_calib_adc_vref
-                0x0000c864       0x40 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
-                0x0000c864                efuse_calib_adc_vref
+                0x0000c930       0x40 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
+                0x0000c930                efuse_calib_adc_vref
  .text.efuse_calib_rf_freq
-                0x0000c8a4       0x2c ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
-                0x0000c8a4                efuse_calib_rf_freq
+                0x0000c970       0x2c ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(efuse.o)
+                0x0000c970                efuse_calib_rf_freq
  .text.flash_read_mid
-                0x0000c8d0       0x34 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(flash_lib.o)
-                0x0000c8d0                flash_read_mid
+                0x0000c99c       0x34 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(flash_lib.o)
+                0x0000c99c                flash_read_mid
  .text.rf_rd_iq_val
-                0x0000c904       0x40 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000c904                rf_rd_iq_val
+                0x0000c9d0       0x40 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000c9d0                rf_rd_iq_val
  .text.rf_dcoc_iq_bypass
-                0x0000c944       0x38 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000c944                rf_dcoc_iq_bypass
+                0x0000ca10       0x38 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000ca10                rf_dcoc_iq_bypass
  .text.rf_get_adc_iq
-                0x0000c97c       0x70 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000c97c                rf_get_adc_iq
+                0x0000ca48       0x70 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000ca48                rf_get_adc_iq
  .text.rf_dcoc_iq_search
-                0x0000c9ec      0x254 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000c9ec                rf_dcoc_iq_search
+                0x0000cab8      0x254 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000cab8                rf_dcoc_iq_search
  .text.rf_rx_dcoc_cali_by_sw
-                0x0000cc40      0x1a8 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000cc40                rf_rx_dcoc_cali_by_sw
+                0x0000cd0c      0x1a8 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000cd0c                rf_rx_dcoc_cali_by_sw
  .text.rf_mode_init
-                0x0000cde8       0x78 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000cde8                rf_mode_init
+                0x0000ceb4       0x78 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000ceb4                rf_mode_init
  .text.rf_set_pri_1M_mode
-                0x0000ce60       0xa8 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000ce60                rf_set_pri_1M_mode
+                0x0000cf2c       0xa8 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000cf2c                rf_set_pri_1M_mode
  .text.rf_set_channel
-                0x0000cf08       0xe4 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000cf08                rf_set_channel
+                0x0000cfd4       0xe4 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000cfd4                rf_set_channel
  .text.rf_set_power_level_index
-                0x0000cfec       0x58 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000cfec                rf_set_power_level_index
+                0x0000d0b8       0x58 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000d0b8                rf_set_power_level_index
  .text.rf_trx_state_set
-                0x0000d044       0x90 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000d044                rf_trx_state_set
+                0x0000d110       0x90 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000d110                rf_trx_state_set
  .text.rf_rx_buffer_set
-                0x0000d0d4       0x40 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000d0d4                rf_rx_buffer_set
+                0x0000d1a0       0x40 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000d1a0                rf_rx_buffer_set
  .text.rf_start_stx
-                0x0000d114       0x34 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000d114                rf_start_stx
+                0x0000d1e0       0x34 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000d1e0                rf_start_stx
  .text.rf_set_tx_rx_off
-                0x0000d148       0x20 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000d148                rf_set_tx_rx_off
+                0x0000d214       0x20 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000d214                rf_set_tx_rx_off
  .text.rf_turn_off_internal_cap
-                0x0000d168       0x1c ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000d168                rf_turn_off_internal_cap
+                0x0000d234       0x1c ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000d234                rf_turn_off_internal_cap
  .text.rf_update_internal_cap
-                0x0000d184       0x20 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000d184                rf_update_internal_cap
+                0x0000d250       0x20 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000d250                rf_update_internal_cap
  .text.cpu_wakeup_no_deepretn_back_init
-                0x0000d1a4       0x18 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(sys.o)
+                0x0000d270       0x18 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(sys.o)
  .text.start_reboot
-                0x0000d1bc       0x18 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(sys.o)
-                0x0000d1bc                start_reboot
+                0x0000d288       0x18 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(sys.o)
+                0x0000d288                start_reboot
  .text.cpu_wakeup_init
-                0x0000d1d4      0x1a8 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(sys.o)
-                0x0000d1d4                cpu_wakeup_init
+                0x0000d2a0      0x1a8 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(sys.o)
+                0x0000d2a0                cpu_wakeup_init
 
-.glue_7         0x0000d37c        0x0 load address 0x0000937c
+.glue_7         0x0000d448        0x0 load address 0x00009448
  .glue_7        0x00000000        0x0 linker stubs
 
-.glue_7t        0x0000d37c        0x0 load address 0x0000937c
+.glue_7t        0x0000d448        0x0 load address 0x00009448
  .glue_7t       0x00000000        0x0 linker stubs
 
-.vfp11_veneer   0x0000d37c        0x0 load address 0x0000937c
+.vfp11_veneer   0x0000d448        0x0 load address 0x00009448
  .vfp11_veneer  0x00000000        0x0 linker stubs
 
-.v4_bx          0x0000d37c        0x0 load address 0x0000937c
+.v4_bx          0x0000d448        0x0 load address 0x00009448
  .v4_bx         0x00000000        0x0 linker stubs
 
-.rodata         0x0000d37c      0x154 load address 0x0000937c
+.rodata         0x0000d448      0x154 load address 0x00009448
  *(.rodata)
  *(.rodata.*)
  .rodata.pair_access_code_array
-                0x0000d37c       0x40 ./vendor/toy_common/app_24g_rf_common.o
-                0x0000d37c                pair_access_code_array
+                0x0000d448       0x40 ./vendor/toy_common/app_24g_rf_common.o
+                0x0000d448                pair_access_code_array
  .rodata.scales.1353
-                0x0000d3bc       0x20 ./vendor/Robin_24G_Car/flight/measurement/BaroFixed.o
+                0x0000d488       0x20 ./vendor/Robin_24G_Car/flight/measurement/BaroFixed.o
  .rodata.str1.4
-                0x0000d3dc       0x15 ./vendor/Robin_24G_Car/flight/measurement/BaroTelemetry.o
+                0x0000d4a8       0x15 ./vendor/Robin_24G_Car/flight/measurement/BaroTelemetry.o
                                  0x18 (size before relaxing)
- *fill*         0x0000d3f1        0x3 00
+ *fill*         0x0000d4bd        0x3 00
  .rodata.str1.4
-                0x0000d3f4        0x4 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x0000d4c0        0x4 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
                                  0x18 (size before relaxing)
  .rodata.C.27.5769
-                0x0000d3f8        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x0000d4c4        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
  .rodata.C.26.5766
-                0x0000d400        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x0000d4cc        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
  .rodata.C.30.5781
-                0x0000d408        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x0000d4d4        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
  .rodata.C.29.5777
-                0x0000d410        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x0000d4dc        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
  .rodata.C.28.5773
-                0x0000d418        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x0000d4e4        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
  .rodata.C.31.5785
-                0x0000d420        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
+                0x0000d4ec        0x8 ./vendor/Robin_24G_Car/board/UserAdc.o
  .rodata.str1.4
-                0x0000d428       0x10 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+                0x0000d4f4       0x10 ./vendor/Robin_24G_Car/ThrustTelemetry.o
                                  0x24 (size before relaxing)
  .rodata.fields.4361
-                0x0000d438        0xc ./vendor/Robin_24G_Car/AttitudeTelemetry.o
+                0x0000d504        0xc ./vendor/Robin_24G_Car/AttitudeTelemetry.o
  .rodata.prefix.4360
-                0x0000d444        0x8 ./vendor/Robin_24G_Car/AttitudeTelemetry.o
+                0x0000d510        0x8 ./vendor/Robin_24G_Car/AttitudeTelemetry.o
  .rodata.flash_list
-                0x0000d44c       0x50 ./drivers/flash/flash_common.o
-                0x0000d44c                flash_list
+                0x0000d518       0x50 ./drivers/flash/flash_common.o
+                0x0000d518                flash_list
  .rodata.FLASH_CNT
-                0x0000d49c        0x4 ./drivers/flash/flash_common.o
-                0x0000d49c                FLASH_CNT
+                0x0000d568        0x4 ./drivers/flash/flash_common.o
+                0x0000d568                FLASH_CNT
  .rodata.C.2.3268
-                0x0000d4a0        0xc ./drivers/adc.o
+                0x0000d56c        0xc ./drivers/adc.o
  .rodata.g_wd_gears
-                0x0000d4ac       0x14 ./drivers/watchdog.o
+                0x0000d578       0x14 ./drivers/watchdog.o
  .rodata.rf_chn_table
-                0x0000d4c0       0x10 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
-                0x0000d4c0                rf_chn_table
-                0x000094d0                . = (((((_ramcode_size_align_256_ + SIZEOF (.text)) + SIZEOF (.rodata)) + 0xf) / 0x10) * 0x10)
-                0x000094d0                PROVIDE (_rstored_, .)
-                0x000094d0                PROVIDE (_code_size_, .)
+                0x0000d58c       0x10 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x0000d58c                rf_chn_table
+                0x000095a0                . = (((((_ramcode_size_align_256_ + SIZEOF (.text)) + SIZEOF (.rodata)) + 0xf) / 0x10) * 0x10)
+                0x000095a0                PROVIDE (_rstored_, .)
+                0x000095a0                PROVIDE (_code_size_, .)
                 0x00841300                . = (((0x840000 + ((0x900 + _ramcode_size_align_256_) * __LOAD_FLASH)) + (0x400 * __LOAD_DUT)) + (_rstored_ * __LOAD_RAM))
 
 .retention_data
-                0x00841300      0x15c load address 0x000094d0
+                0x00841300      0x15c load address 0x000095a0
                 0x00841300                . = (((. + 0x3) / 0x4) * 0x4)
                 0x00841300                PROVIDE (_retention_data_start_, .)
  *(.retention_data)
@@ -1911,9 +1912,9 @@ Linker script and memory map
                 0x0084145c                . = (((. + 0x3) / 0x4) * 0x4)
  *fill*         0x0084145b        0x1 00
                 0x0084145c                PROVIDE (_retention_data_end_, .)
-                0x0000962c                PROVIDE (_dstored_, ((_rstored_ + _retention_data_end_) - _retention_data_start_))
+                0x000096fc                PROVIDE (_dstored_, ((_rstored_ + _retention_data_end_) - _retention_data_start_))
 
-.data           0x0084145c        0xc load address 0x0000962c
+.data           0x0084145c        0xc load address 0x000096fc
                 0x0084145c                . = (((. + 0x3) / 0x4) * 0x4)
                 0x0084145c                PROVIDE (_start_data_, .)
  *(.data)
@@ -1933,14 +1934,14 @@ Linker script and memory map
                 0x00841468                PROVIDE (_end_data_, .)
 
 .rf_certification_cfg
-                0x00841468        0x0 load address 0x00009638
+                0x00841468        0x0 load address 0x00009708
                 0x00841468                . = (((. + 0x3) / 0x4) * 0x4)
                 0x00841468                PROVIDE (_start_rf_certification_cfg_, .)
  *(.rf_certification_cfg)
  *(.rf_certification_cfg.*)
                 0x00841468                . = (((. + 0x3) / 0x4) * 0x4)
                 0x00841468                PROVIDE (_end_rf_certification_cfg_, .)
-                0x00009638                PROVIDE (_RF_CERTIFICATION_CFG_ADDR_OFFSET, ((_dstored_ + _end_data_) - _start_data_))
+                0x00009708                PROVIDE (_RF_CERTIFICATION_CFG_ADDR_OFFSET, ((_dstored_ + _end_data_) - _start_data_))
 
 .my_code
  *(.spi_slave_buff)
@@ -2114,115 +2115,121 @@ Linker script and memory map
                 0x0084184c        0x4 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
  .bss.s_vz_i_q16
                 0x00841850        0x4 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+ .bss.s_unlock_pending
+                0x00841854        0x1 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+ *fill*         0x00841855        0x3 00
  .bss.s_vertical_control
-                0x00841854       0x44 ./vendor/Robin_24G_Car/flight/FlightLoop.o
- .bss.s_fl      0x00841898      0x164 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+                0x00841858       0x44 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+ .bss.s_disarm_pending
+                0x0084189c        0x1 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+ .bss.s_armed_last
+                0x0084189d        0x1 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+ *fill*         0x0084189e        0x2 00
+ .bss.s_fl      0x008418a0      0x160 ./vendor/Robin_24G_Car/flight/FlightLoop.o
  .bss.s_vertical_key_press
-                0x008419fc        0x1 ./vendor/Robin_24G_Car/flight/FlightLoop.o
- *fill*         0x008419fd        0x3 00
+                0x00841a00        0x1 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+ *fill*         0x00841a01        0x3 00
  .bss.s_prev_total_thrust_q16
-                0x00841a00        0x4 ./vendor/Robin_24G_Car/flight/FlightLoop.o
+                0x00841a04        0x4 ./vendor/Robin_24G_Car/flight/FlightLoop.o
  .bss.RBmotDuty
-                0x00841a04        0x2 ./vendor/Robin_24G_Car/board/UserPwm.o
-                0x00841a04                RBmotDuty
- .bss.RFmotDuty
-                0x00841a06        0x2 ./vendor/Robin_24G_Car/board/UserPwm.o
-                0x00841a06                RFmotDuty
- .bss.LBmotDuty
                 0x00841a08        0x2 ./vendor/Robin_24G_Car/board/UserPwm.o
-                0x00841a08                LBmotDuty
- .bss.LFmotDuty
+                0x00841a08                RBmotDuty
+ .bss.RFmotDuty
                 0x00841a0a        0x2 ./vendor/Robin_24G_Car/board/UserPwm.o
-                0x00841a0a                LFmotDuty
+                0x00841a0a                RFmotDuty
+ .bss.LBmotDuty
+                0x00841a0c        0x2 ./vendor/Robin_24G_Car/board/UserPwm.o
+                0x00841a0c                LBmotDuty
+ .bss.LFmotDuty
+                0x00841a0e        0x2 ./vendor/Robin_24G_Car/board/UserPwm.o
+                0x00841a0e                LFmotDuty
  .bss.uart_Rcv_New
-                0x00841a0c        0x1 ./vendor/Robin_24G_Car/board/UserUart.o
-                0x00841a0c                uart_Rcv_New
+                0x00841a10        0x1 ./vendor/Robin_24G_Car/board/UserUart.o
+                0x00841a10                uart_Rcv_New
  .bss.u8IicOeShadow
-                0x00841a0d        0x1 ./vendor/Robin_24G_Car/board/User_IIC.o
+                0x00841a11        0x1 ./vendor/Robin_24G_Car/board/User_IIC.o
  .bss.s_rx_wptr
-                0x00841a0e        0x1 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
- *fill*         0x00841a0f        0x1 00
- .bss.s_rx_q    0x00841a10       0xa8 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
+                0x00841a12        0x1 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
+ *fill*         0x00841a13        0x1 00
+ .bss.s_rx_q    0x00841a14       0xa8 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
  .bss.s_rx_overflow
-                0x00841ab8        0x4 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
+                0x00841abc        0x4 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
  .bss.s_rx_rptr
-                0x00841abc        0x1 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
+                0x00841ac0        0x1 ./vendor/Robin_24G_Car/app/app_toy/app_layer/app_toy.o
  .bss.link_ok_flag
-                0x00841abd        0x1 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x00841abd                link_ok_flag
+                0x00841ac1        0x1 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x00841ac1                link_ok_flag
  .bss.u16RemotorKeyVal
-                0x00841abe        0x2 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
-                0x00841abe                u16RemotorKeyVal
+                0x00841ac2        0x2 ./vendor/Robin_24G_Car/app/UserRxdFunc.o
+                0x00841ac2                u16RemotorKeyVal
  .bss.s_tick_start
-                0x00841ac0        0x4 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+                0x00841ac4        0x4 ./vendor/Robin_24G_Car/ThrustTelemetry.o
  .bss.s_k3_first_cn
-                0x00841ac4        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
- .bss.s_seq     0x00841ac6        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+                0x00841ac8        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+ .bss.s_seq     0x00841aca        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
  .bss.s_emit_tick
-                0x00841ac8        0x4 ./vendor/Robin_24G_Car/ThrustTelemetry.o
- .bss.s_udrop   0x00841acc        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+                0x00841acc        0x4 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+ .bss.s_udrop   0x00841ad0        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
  .bss.s_tick_max_us
-                0x00841ace        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
- .bss.s_k3_ms   0x00841ad0        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
- .bss.s_k3_prev_cn
                 0x00841ad2        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
- .bss.s_pending
-                0x00841ad4        0x1 ./vendor/Robin_24G_Car/ThrustTelemetry.o
- .bss.s_ta_pending
-                0x00841ad5        0x1 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+ .bss.s_ta      0x00841ad4       0x14 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+ .bss.s_k3_ms   0x00841ae8        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+ .bss.s_k3_prev_cn
+                0x00841aea        0x2 ./vendor/Robin_24G_Car/ThrustTelemetry.o
  .bss.s_k3_event
-                0x00841ad6        0x1 ./vendor/Robin_24G_Car/ThrustTelemetry.o
- .bss.s_due     0x00841ad7        0x1 ./vendor/Robin_24G_Car/AttitudeTelemetry.o
+                0x00841aec        0x1 ./vendor/Robin_24G_Car/ThrustTelemetry.o
+ .bss.s_due     0x00841aed        0x1 ./vendor/Robin_24G_Car/AttitudeTelemetry.o
+ *fill*         0x00841aee        0x2 00
  .bss.s_elapsed_ms
-                0x00841ad8        0x4 ./vendor/Robin_24G_Car/AttitudeTelemetry.o
+                0x00841af0        0x4 ./vendor/Robin_24G_Car/AttitudeTelemetry.o
  .bss.s_clock_tick
-                0x00841adc        0x4 ./vendor/Robin_24G_Car/AttitudeTelemetry.o
+                0x00841af4        0x4 ./vendor/Robin_24G_Car/AttitudeTelemetry.o
  .bss.g_rf_irq_cnt
-                0x00841ae0        0x4 ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x00841ae0                g_rf_irq_cnt
+                0x00841af8        0x4 ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x00841af8                g_rf_irq_cnt
  .bss.g_rf_irq_sum_ticks
-                0x00841ae4        0x4 ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x00841ae4                g_rf_irq_sum_ticks
+                0x00841afc        0x4 ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x00841afc                g_rf_irq_sum_ticks
  .bss.g_rf_irq_max_ticks
-                0x00841ae8        0x4 ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x00841ae8                g_rf_irq_max_ticks
+                0x00841b00        0x4 ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x00841b00                g_rf_irq_max_ticks
  .bss.g_rf_irq_meas_en
-                0x00841aec        0x1 ./vendor/Robin_24G_Car/app/app_24g_rf.o
-                0x00841aec                g_rf_irq_meas_en
- *fill*         0x00841aed        0x3 00
+                0x00841b04        0x1 ./vendor/Robin_24G_Car/app/app_24g_rf.o
+                0x00841b04                g_rf_irq_meas_en
+ *fill*         0x00841b05        0x3 00
  .bss.rc_cal_cnt.4385
-                0x00841af0        0x4 ./vendor/Robin_24G_Car/app/app_24g_rx.o
+                0x00841b08        0x4 ./vendor/Robin_24G_Car/app/app_24g_rx.o
  .bss.tick_loop.4384
-                0x00841af4        0x4 ./vendor/Robin_24G_Car/app/app_24g_rx.o
- .bss.adc_data  0x00841af8        0x4 ./vendor/Robin_24G_Car/app/app_battery_check.o
-                0x00841af8                adc_data
+                0x00841b0c        0x4 ./vendor/Robin_24G_Car/app/app_24g_rx.o
+ .bss.adc_data  0x00841b10        0x4 ./vendor/Robin_24G_Car/app/app_battery_check.o
+                0x00841b10                adc_data
  .bss.channel_buffers
-                0x00841afc       0x60 ./vendor/Robin_24G_Car/app/app_battery_check.o
-                0x00841afc                channel_buffers
+                0x00841b14       0x60 ./vendor/Robin_24G_Car/app/app_battery_check.o
+                0x00841b14                channel_buffers
  .bss.timer1_freq
-                0x00841b5c        0x4 ./vendor/Robin_24G_Car/main.o
-                0x00841b5c                timer1_freq
+                0x00841b74        0x4 ./vendor/Robin_24G_Car/main.o
+                0x00841b74                timer1_freq
  .bss.g_adc_rx_fifo_index
-                0x00841b60        0x1 ./drivers/adc.o
-                0x00841b60                g_adc_rx_fifo_index
+                0x00841b78        0x1 ./drivers/adc.o
+                0x00841b78                g_adc_rx_fifo_index
  .bss.g_channel_cnt
-                0x00841b61        0x1 ./drivers/adc.o
-                0x00841b61                g_channel_cnt
- .bss.g_bwpc    0x00841b62        0x1 ./drivers/uart.o
- *fill*         0x00841b63        0x1 00
+                0x00841b79        0x1 ./drivers/adc.o
+                0x00841b79                g_channel_cnt
+ .bss.g_bwpc    0x00841b7a        0x1 ./drivers/uart.o
+ *fill*         0x00841b7b        0x1 00
  .bss.g_uart_div
-                0x00841b64        0x4 ./drivers/uart.o
+                0x00841b7c        0x4 ./drivers/uart.o
  .bss.g_pm_system_reboot_event
-                0x00841b68        0x1 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(pm.o)
-                0x00841b68                g_pm_system_reboot_event
+                0x00841b80        0x1 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(pm.o)
+                0x00841b80                g_pm_system_reboot_event
  .bss.RF_TRxState
-                0x00841b69        0x1 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
+                0x00841b81        0x1 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(rf_drv.o)
  .bss.g_chip_version
-                0x00841b6a        0x1 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(sys.o)
-                0x00841b6a                g_chip_version
- *fill*         0x00841b6b        0x1 00
- COMMON         0x00841b6c       0xe4 ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
-                0x00841b6c                T_txdata_user
+                0x00841b82        0x1 ../../../../chip/tc122x/drivers/lib\libdriver_tc122x_flash.a(sys.o)
+                0x00841b82                g_chip_version
+ *fill*         0x00841b83        0x1 00
+ COMMON         0x00841b84       0xcc ./vendor/Robin_24G_Car/flight/control/VerticalControl.o
+                0x00841b84                T_txdata_user
  COMMON         0x00841c50       0x70 ./vendor/Robin_24G_Car/board/PressSen_Lpc2623.o
                 0x00841c50                P_raw8_offset
                 0x00841c54                P_raw8_setting
@@ -2300,16 +2307,16 @@ Linker script and memory map
                 0x00841d88                q_first
                 0x00841d90                i_first
                 0x00841d96                PROVIDE (_end_bss_, .)
-                0x00009638                . = (((_dstored_ + _end_data_) - _start_data_) + SIZEOF (.rf_certification_cfg))
+                0x00009708                . = (((_dstored_ + _end_data_) - _start_data_) + SIZEOF (.rf_certification_cfg))
 
-.sdk_version    0x00009638       0x30
-                0x00009638                . = (((. + 0x3) / 0x4) * 0x4)
+.sdk_version    0x00009708       0x30
+                0x00009708                . = (((. + 0x3) / 0x4) * 0x4)
  *(.sdk_version)
- .sdk_version   0x00009638       0x30 ./common/sdk_version.o
-                0x00009638                sdk_version
+ .sdk_version   0x00009708       0x30 ./common/sdk_version.o
+                0x00009708                sdk_version
  *(.sdk_version.*)
-                0x00009668                PROVIDE (_bin_size_, (((((((_code_size_ + _end_data_) - _start_data_) + _retention_data_end_) - _retention_data_start_) + _end_rf_certification_cfg_) - _start_rf_certification_cfg_) + SIZEOF (.sdk_version)))
-                0x00000967                PROVIDE (_bin_size_div_16, ((_bin_size_ + 0xf) / 0x10))
+                0x00009738                PROVIDE (_bin_size_, (((((((_code_size_ + _end_data_) - _start_data_) + _retention_data_end_) - _retention_data_start_) + _end_rf_certification_cfg_) - _start_rf_certification_cfg_) + SIZEOF (.sdk_version)))
+                0x00000974                PROVIDE (_bin_size_div_16, ((_bin_size_ + 0xf) / 0x10))
                 0x00840a00                PROVIDE (_ictag_start_, (0x840000 + _ramcode_size_align_256_))
                 0x00840b00                PROVIDE (_ictag_end_, ((0x840000 + _ramcode_size_align_256_) + 0x100))
                 0x00000146                PROVIDE (_retention_use_size_div_16_, (((_retention_data_end_ - 0x840000) + 0xf) / 0x10))

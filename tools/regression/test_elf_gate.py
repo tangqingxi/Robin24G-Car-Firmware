@@ -40,14 +40,46 @@ def main():
             raise SystemExit(f"旧 ELF 失败原因不明确：{r.stdout}")
         print("PASS elf gate negative: 3987bb9 rejected (default nm)")
 
-    # IoT Studio 工程必须把门禁挂到普通 post-build。
+    # IoT Studio 工程必须把门禁挂在 BIN 生成之前，而不是只挂 post-build。
     targets = (ROOT / "telink_b85m_platform_src1015" / "project" /
                "tlsr_tc32" / "tc122x" / "makefile.targets").read_text(
                    encoding="utf-8")
     if "check_tc32_elf.py" not in targets or \
+            "Robin_24G_Car_Flash.bin: $(ELF_GATE_STAMP)" not in targets or \
             "post-build: $(FLIGHT_MAP) $(ELF_GATE_STAMP)" not in targets:
-        raise SystemExit("IoT Studio makefile.targets 未接入 ELF 门禁")
-    print("PASS elf gate: IoT Studio post-build hook present")
+        raise SystemExit("IoT Studio makefile.targets 未在 BIN 前接入 ELF 门禁")
+    print("PASS elf gate: IoT Studio BIN dependency hook present")
+
+    # 行为验证：门禁失败时 make 停止，且不生成可烧录 BIN。
+    make = Path(r"E:\Tools\TelinkIoTStudio\bin\make.exe")
+    if not make.is_file():
+        print("SKIP make no-bin test: make.exe not found")
+        return 0
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        old = td / "app.elf"
+        data = subprocess.run(
+            ["git", "-C", str(ROOT), "show",
+             "3987bb9:firmware_delivery/versions/flight_baseline/Robin_24G_Car_Flash.elf"],
+            capture_output=True)
+        old.write_bytes(data.stdout)
+        (td / "Makefile").write_text(
+            "all: app.bin\n"
+            "app.bin: app.elf gate.stamp\n"
+            "\tcp app.elf app.bin\n"
+            "gate.stamp: app.elf\n"
+            f'\t"{Path(sys.executable).as_posix()}" "{GATE.as_posix()}" '
+            f'--elf app.elf --nm "{Path(NM).as_posix()}"\n'
+            "\ttouch gate.stamp\n",
+            encoding="utf-8")
+        r = subprocess.run([str(make), "-f", "Makefile"], cwd=td,
+                           capture_output=True, text=True,
+                           errors="replace")
+        if r.returncode == 0:
+            raise SystemExit("旧 ELF 的 make 门禁未失败")
+        if (td / "app.bin").exists():
+            raise SystemExit("门禁失败后仍生成了可烧录 BIN")
+        print("PASS elf gate: failed gate produces no burnable BIN")
 
     # 新正式 ELF 必须通过。
     new = (ROOT / "firmware_delivery" / "versions" / "flight_baseline"
