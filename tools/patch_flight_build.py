@@ -28,7 +28,7 @@ FLIGHT_PATHS = {
     "PressSen_Lpc2623_Ready": "board",
     "FlightLoop": "flight", "FlightSafety": "flight",
     "ManualSetpoint": "flight",
-    "Altitude_mc_pos_control": "flight",
+    "Altitude_mc_pos_control": "flight/control",
     "MotorMixer": "flight/control",
     "AttitudeEstimate": "flight/estimation", "UserEuler": "flight/estimation",
     "BaroVerticalEstimate": "flight/estimation", "BaroHb": "flight/measurement",

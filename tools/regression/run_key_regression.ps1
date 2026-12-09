@@ -47,7 +47,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'gen_manual_setpoint failed' }
     python (Join-Path $Root 'tools\gen_altitude_control.py') `
         --flight-tuning (Join-Path $Flight 'FlightTuning.h') `
-        --out (Join-Path $Flight 'AltitudeMcPosControlTuning.h')
+        --out (Join-Path $Control 'AltitudeMcPosControlTuning.h')
     if ($LASTEXITCODE -ne 0) { throw 'gen_altitude_control failed' }
 
     Invoke-Case 'flash_crc' @(
@@ -63,7 +63,7 @@ try {
         (Join-Path $Here 'test_flight_order.c'),
         (Join-Path $Flight 'FlightLoop.c'),
         (Join-Path $Flight 'ManualSetpoint.c'),
-        (Join-Path $Flight 'Altitude_mc_pos_control.c'),
+        (Join-Path $Control 'Altitude_mc_pos_control.c'),
         (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Estimation 'AttitudeEstimate.c'),
@@ -169,19 +169,19 @@ try {
 
     Invoke-Case 'altitude_mc_pos' @(
         (Join-Path $Here 'test_altitude_mc_pos.c'),
-        (Join-Path $Flight 'Altitude_mc_pos_control.c')
+        (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-fpack-struct')
 
     Invoke-Case 'altitude_mc_pos_i' @(
         (Join-Path $Here 'test_altitude_mc_pos.c'),
-        (Join-Path $Flight 'Altitude_mc_pos_control.c')
+        (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVI_Q16=65536', '-fpack-struct')
 
     Invoke-Case 'altitude_mc_pos_d' @(
         (Join-Path $Here 'test_altitude_mc_pos.c'),
-        (Join-Path $Flight 'Altitude_mc_pos_control.c')
+        (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVD_Q16=65536', '-fpack-struct')
 
@@ -212,7 +212,7 @@ try {
         (Join-Path $Here 'test_flight_startup.c'),
         (Join-Path $Flight 'FlightLoop.c'),
         (Join-Path $Flight 'ManualSetpoint.c'),
-        (Join-Path $Flight 'Altitude_mc_pos_control.c'),
+        (Join-Path $Control 'Altitude_mc_pos_control.c'),
         (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Estimation 'AttitudeEstimate.c'),

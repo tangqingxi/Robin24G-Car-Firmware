@@ -69,7 +69,7 @@ def build(source_root, toolchain, out_dir, extra_defines=None):
     # Altitude 垂向 P–PID 物理参数 → Q16 增益。
     gen_alt = source_root / "tools" / "gen_altitude_control.py"
     alt_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
-             "AltitudeMcPosControlTuning.h")
+             "control" / "AltitudeMcPosControlTuning.h")
     run([sys.executable, gen_alt, "--flight-tuning", tuning,
          "--out", alt_h])
 
