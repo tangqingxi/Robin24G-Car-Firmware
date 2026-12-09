@@ -170,6 +170,15 @@ void AltitudeMcPosControl_Init(AltitudeMcPosControlState *s)
 	s->have_prev = 0;
 }
 
+/*
+ * 单拍执行顺序：
+ *   1) 检查模式和输入；不满足则清状态并返回 valid=0；
+ *   2) dt_ticks 换到 100 µs；
+ *   3) 气压估计 h/v_up 转 NED：z=-h，v_D=-v_up；
+ *   4) 选目标垂速：锁高时走高度 P 环，否则用离中杆量垂速；
+ *   5) 计算 e_v、P，更新实测垂速差分得到 D，按实际 dt 累加 I；
+ *   6) P+I+D 检查可表示后写入 a_altz_d_q16，同时回写目标垂速。
+ */
 void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 								 u8 altitude_mode,
 								 const ManualSetpointOutput *sp,
