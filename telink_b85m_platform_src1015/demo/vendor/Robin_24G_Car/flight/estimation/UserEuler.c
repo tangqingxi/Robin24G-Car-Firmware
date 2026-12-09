@@ -777,6 +777,18 @@ att_u8 Euler_IsStill(const att_i32 acc_mg[3], const att_i32 gyr_q10[3],
 
 // 从四元数取欧拉角，单位 0.01°；只用于显示/日志，控制内部仍用 q。
 //
+// 只取偏航角，避免每拍重复计算横滚/俯仰和开方；单位 0.01°。
+att_i32 Euler_GetYawDeg100(const euler_q_t *m)
+{
+	att_i32 q0 = m->q[0], q1 = m->q[1], q2 = m->q[2], q3 = m->q[3];
+	att_i32 r00, r10;
+
+	r00 = ATT_Q15_ONE - (att_i32)((((att_i32)q2 * q2
+								   + (att_i32)q3 * q3)) >> 14);
+	r10 = (att_i32)((((att_i32)q1 * q2 + (att_i32)q0 * q3)) >> 14);
+	return euler_atan2_deg100(r10, r00);
+}
+
 // 旋转矩阵 R（机体 FRD → 水平系 H）元素：
 //   r00=1-2(q2²+q3²)，r10=2(q1q2+q0q3)，r20=2(q1q3-q0q2)
 //   r21=2(q2q3+q0q1)，r22=1-2(q1²+q2²)

@@ -3,9 +3,11 @@
  *
  * 覆盖：
  *   1. 纯 roll / 纯 pitch 目标的对应轴目标角速度，以及横滚/俯仰独立 Kp；
- *   2. 水平偏航前馈、倾斜投影和回中归零；
- *   3. q 与 -q 等价、±180° 跨界短路径；
- *   4. 零推力暂停偏航积分，重新建立参考不追赶旧航向。
+ *   2. 偏航打杆用估计航向构造 q_yaw、正负前馈方向和不累积杆量；
+ *   3. 回中锁存 56°、扰动到 61° 仍回 56°、再打杆解除锁定；
+ *   4. 非零横滚/俯仰下世界竖直轴偏航前馈投影；
+ *   5. q 与 -q 等价、±180° 跨界短路径；
+ *   6. 零推力不建立新回中锁定、恢复推力后锁存，以及重新解锁。
  * 所有注释使用中文。
  */
 #include <math.h>
@@ -178,69 +180,29 @@ int main(void)
 		}
 	}
 
-	// 零推力暂停偏航积分；重新建立参考从当前偏航开始。
-	{
-		AttitudeControl a;
-		int before;
-		euler_q_t y40 = q_from_euler(0, 0, 40);
-		euler_q_t y80 = q_from_euler(0, 0, 80);
-
-		AttitudeControl_Init(&a);
-		sticks(&a, FLIGHT_STICK_MAX, 0, 0);
-		run(&a, &y40, MOTOR_HOVER_THRUST_Q16, 1);
-		for (int i = 0; i < 10; i++) {
-			run(&a, &y40, MOTOR_HOVER_THRUST_Q16, 1);
-		}
-		before = a.yaw_deg100;
-		for (int i = 0; i < 10; i++) {
-			run(&a, &y40, 0, 1);
-		}
-		if (a.yaw_deg100 != before) fail("零推力未暂停偏航积分");
-		AttitudeControl_Inhibit(&a);
-		sticks(&a, 0, 0, 0);
-		run(&a, &y80, MOTOR_HOVER_THRUST_Q16, 1);
-		if (abs_i(a.yaw_deg100 - 8000) > 20) {
-			printf("FAIL rearm yaw ref=%d want 8000\n", a.yaw_deg100);
-			return 1;
-		}
-	}
-
-	// 偏航积分跨拍余数：±1 小杆长时间积分应对称，且不能每拍截断为 0。
+	// 打杆：每拍用估计航向构造 q_yaw，不积分杆量；正负前馈方向正确。
 	{
 		AttitudeControl a, b;
-		int plus10, minus10;
+		euler_q_t y40 = q_from_euler(0, 0, 40);
 
 		AttitudeControl_Init(&a);
 		sticks(&a, 1, 0, 0);
-		for (int i = 0; i < 10; i++) {
-			run(&a, &level, MOTOR_HOVER_THRUST_Q16, 1);
+		for (int i = 0; i < 200; i++) {
+			run(&a, &y40, MOTOR_HOVER_THRUST_Q16, 1);
 		}
-		plus10 = a.yaw_deg100;
-		if (plus10 <= 0) {
-			printf("FAIL yaw +1 integration=%d\n", plus10);
+		if (abs_i(a.yaw_deg100 - 4000) > 20 || a.yaw_lock_valid
+			|| a.tgt_rate[2] <= 0) {
+			printf("FAIL yaw stick+ heading=%d ff=%d lock=%d\n",
+				   a.yaw_deg100, a.tgt_rate[2], a.yaw_lock_valid);
 			return 1;
 		}
-		for (int i = 0; i < 1990; i++) {
-			run(&a, &level, MOTOR_HOVER_THRUST_Q16, 1);
-		}
-		// 10 s、0.00977 rad/s ≈ 559 个 0.01°；允许 ±2 个 LSB 误差。
-		if (abs_i(a.yaw_deg100 - 559) > 2) {
-			printf("FAIL yaw +1 long integration=%d want 559\n",
-				   a.yaw_deg100);
-			return 1;
-		}
-		plus10 = a.yaw_deg100;
-		// 日志航向和实际控制四元数必须来自同一份积分航向。
 		{
-			euler_q_t qlog = q_from_euler(0, 0, plus10 / 100.0);
+			euler_q_t qlog = q_from_euler(0, 0, a.yaw_deg100 / 100.0);
 
 			for (int i = 0; i < 4; i++) {
 				if (abs_i(a.q_yaw[i] - qlog.q[i]) > 4
 					|| abs_i(a.q_des[i] - qlog.q[i]) > 4) {
-					printf("FAIL yaw q/log mismatch i=%d q=%d des=%d "
-						   "log=%d heading=%d\n",
-						   i, a.q_yaw[i], a.q_des[i], qlog.q[i],
-						   plus10);
+					printf("FAIL stick q/log mismatch i=%d\n", i);
 					return 1;
 				}
 			}
@@ -248,28 +210,116 @@ int main(void)
 
 		AttitudeControl_Init(&b);
 		sticks(&b, -1, 0, 0);
-		for (int i = 0; i < 2000; i++) {
-			run(&b, &level, MOTOR_HOVER_THRUST_Q16, 1);
+		for (int i = 0; i < 200; i++) {
+			run(&b, &y40, MOTOR_HOVER_THRUST_Q16, 1);
 		}
-		minus10 = b.yaw_deg100;
-		if (abs_i(minus10 + a.yaw_deg100) > 1) {
-			printf("FAIL yaw ±1 symmetry plus=%d minus=%d\n",
-				   a.yaw_deg100, minus10);
+		if (abs_i(b.yaw_deg100 - 4000) > 20 || b.yaw_lock_valid
+			|| b.tgt_rate[2] >= 0) {
+			printf("FAIL yaw stick- heading=%d ff=%d lock=%d\n",
+				   b.yaw_deg100, b.tgt_rate[2], b.yaw_lock_valid);
 			return 1;
 		}
-		// 反向再积 10 s 应回到 0 附近，证明余数没有被丢弃。
-		sticks(&a, -1, 0, 0);
-		for (int i = 0; i < 2000; i++) {
-			run(&a, &level, MOTOR_HOVER_THRUST_Q16, 1);
-		}
-		if (abs_i(a.yaw_deg100) > 1) {
-			printf("FAIL yaw ±1 return=%d\n", a.yaw_deg100);
-			return 1;
-		}
-		printf("yaw remainder: +10s=%d, -10s=%d, back=%d\n",
-			   plus10, minus10, a.yaw_deg100);
 	}
 
+	// 回中锁存：打杆期间航向 40→56，回中当拍锁 56；下一拍扰动到 61
+	// 仍以 56 为目标，纠偏方向指向 56。再打杆解除锁定。
+	{
+		AttitudeControl a;
+		euler_q_t y40 = q_from_euler(0, 0, 40);
+		euler_q_t y56 = q_from_euler(0, 0, 56);
+		euler_q_t y61 = q_from_euler(0, 0, 61);
+
+		AttitudeControl_Init(&a);
+		sticks(&a, FLIGHT_STICK_MAX, 0, 0);
+		run(&a, &y40, MOTOR_HOVER_THRUST_Q16, 1);
+		run(&a, &y56, MOTOR_HOVER_THRUST_Q16, 1);
+		if (abs_i(a.yaw_deg100 - 5600) > 20 || a.yaw_lock_valid)
+			fail("打杆未跟随估计航向");
+
+		sticks(&a, 0, 0, 0);
+		run(&a, &y56, MOTOR_HOVER_THRUST_Q16, 1);
+		if (!a.yaw_lock_valid || abs_i(a.yaw_deg100 - 5600) > 20)
+			fail("回中未锁存 56°");
+
+		run(&a, &y61, MOTOR_HOVER_THRUST_Q16, 1);
+		if (!a.yaw_lock_valid || abs_i(a.yaw_deg100 - 5600) > 20
+			|| a.tgt_rate[2] >= 0) {
+			printf("FAIL yaw hold heading=%d rate=%d lock=%d\n",
+				   a.yaw_deg100, a.tgt_rate[2], a.yaw_lock_valid);
+			return 1;
+		}
+
+		sticks(&a, 1, 0, 0);
+		run(&a, &y61, MOTOR_HOVER_THRUST_Q16, 1);
+		if (a.yaw_lock_valid || abs_i(a.yaw_deg100 - 6100) > 20)
+			fail("再打杆未解除锁定");
+	}
+
+	// 非零横滚下偏航前馈仍按世界竖直轴投影，而不是机体 Z 轴。
+	{
+		AttitudeControl a;
+		euler_q_t tilt_pr = q_from_euler(25, -15, 0);
+		int q0 = tilt_pr.q[0], q1 = tilt_pr.q[1];
+		int q2 = tilt_pr.q[2], q3 = tilt_pr.q[3];
+		int vx = ((q1 * q3) >> 14) - ((q0 * q2) >> 14);
+		int vy = ((q0 * q1) >> 14) + ((q2 * q3) >> 14);
+		int vz = 32768 - ((q1 * q1) >> 14) - ((q2 * q2) >> 14);
+		int wx = (FLIGHT_YAW_STICK_RATE_GAIN_Q10 * vx) >> 15;
+		int wy = (FLIGHT_YAW_STICK_RATE_GAIN_Q10 * vy) >> 15;
+		int wz = (FLIGHT_YAW_STICK_RATE_GAIN_Q10 * vz) >> 15;
+
+		AttitudeControl_Init(&a);
+		// 横滚 25°、俯仰 −15°，杆量按同一映射给到对应目标；
+		// 只剩世界竖直轴偏航前馈及其机体系投影。
+		sticks(&a, FLIGHT_STICK_MAX, 154, 256);
+		run(&a, &tilt_pr, MOTOR_HOVER_THRUST_Q16, 1);
+		if (abs_i(a.tgt_rate[0] - wx) > 250
+			|| abs_i(a.tgt_rate[1] - wy) > 250
+			|| abs_i(a.tgt_rate[2] - wz) > 250) {
+			printf("FAIL tilt yaw ff=%d/%d/%d want=%d/%d/%d\n",
+				   a.tgt_rate[0], a.tgt_rate[1], a.tgt_rate[2],
+				   wx, wy, wz);
+			return 1;
+		}
+	}
+
+	// 零推力不建立新的回中锁定；恢复正推力后锁存恢复时估计航向。
+	{
+		AttitudeControl a;
+		euler_q_t y40 = q_from_euler(0, 0, 40);
+		euler_q_t y50 = q_from_euler(0, 0, 50);
+		euler_q_t y80 = q_from_euler(0, 0, 80);
+
+		AttitudeControl_Init(&a);
+		sticks(&a, FLIGHT_STICK_MAX, 0, 0);
+		run(&a, &y40, MOTOR_HOVER_THRUST_Q16, 1);
+		sticks(&a, 0, 0, 0);
+		run(&a, &y40, 0, 1);
+		if (a.yaw_lock_valid || !a.yaw_hold_pending)
+			fail("零推力建立了回中锁定");
+		for (int i = 0; i < 10; i++) {
+			run(&a, &y50, 0, 1);
+		}
+		if (abs_i(a.yaw_deg100 - 4000) > 20 || !a.yaw_hold_pending)
+			fail("零推力回中未保持航向");
+		run(&a, &y50, MOTOR_HOVER_THRUST_Q16, 1);
+		if (!a.yaw_lock_valid || a.yaw_hold_pending
+			|| abs_i(a.yaw_deg100 - 5000) > 20)
+			fail("恢复推力未锁存当时估计航向");
+		run(&a, &y80, MOTOR_HOVER_THRUST_Q16, 1);
+		if (abs_i(a.yaw_deg100 - 5000) > 20 || a.tgt_rate[2] >= 0)
+			fail("锁定后被扰动仍应回 50°");
+
+		AttitudeControl_Inhibit(&a);
+		sticks(&a, 0, 0, 0);
+		run(&a, &y80, MOTOR_HOVER_THRUST_Q16, 1);
+		if (!a.yaw_lock_valid || abs_i(a.yaw_deg100 - 8000) > 20)
+			fail("重新解锁未从当前估计航向建立锁定");
+	}
+
+	printf("PASS yaw stick: q_yaw=estimated heading, ±feedforward, no accumulation\n");
+	printf("PASS yaw hold: 40->56 lock, 61 disturb -> 56 correction, re-stick release\n");
+	printf("PASS yaw zero thrust: pending hold, resume locks current estimate\n");
 	printf("PASS attitude quat: roll/pitch=%d/%d Kp=%d/%d yaw=%d, "
 		   "tilt ff=%d/%d/%d\n",
 		   roll_target, pitch_target, FLIGHT_ATT_KP_ROLL_Q8,

@@ -24,11 +24,6 @@
 
 #define ATT_ONE          32768
 #define ATT_HALF_DEG100  9000   // 90.00°
-// 偏航积分定点：1 LSB 对应 1/2^20 个 0.01°；dt 与角速度做溢出保护，
-// 正常 5 ms 控制拍和默认 3 rad/s 满杆远低于这两个上限。
-#define ATT_YAW_UNIT              (1 << 20)
-#define ATT_YAW_MAX_DT_100US      750
-#define ATT_YAW_RATE_LIMIT_Q10    4096
 
 static int att_clamp(int v, int lim)
 {
@@ -142,9 +137,10 @@ void AttitudeControl_Init(AttitudeControl *ac)
 	ac->stick_last[1] = 0;
 	ac->stick_yaw_last = 0;
 	ac->yaw_deg100 = 0;
-	ac->yaw_deg_rem = 0;
 	ac->valid = 0;
 	ac->yaw_ref_valid = 0;
+	ac->yaw_lock_valid = 0;
+	ac->yaw_hold_pending = 0;
 	for (i = 0; i < 4; i++) {
 		ac->q_yaw[i] = (i == 0) ? ATT_ONE : 0;
 		ac->q_des[i] = ac->q_yaw[i];
@@ -190,12 +186,17 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
 	s32 qe[4];
 	s32 qr[4], qp[4];
 	s32 tmp[4];
+	int yaw_est;
 	int s, c;
 	int ff_x, ff_y, ff_z;
 	int i;
 
+	(void)dt_ticks;  // 新逻辑不积分偏航，保留接口兼容
+
 	if (!att || !att->ready || !armed) {
 		ac->yaw_ref_valid = 0;
+		ac->yaw_lock_valid = 0;
+		ac->yaw_hold_pending = 0;
 		for (i = 0; i < 3; i++) ac->tgt_rate[i] = 0;
 		return;
 	}
@@ -203,44 +204,35 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
 	qe[1] = att->q[1];
 	qe[2] = att->q[2];
 	qe[3] = att->q[3];
+	yaw_est = Euler_GetYawDeg100(att);
 
-	// 重新建立参考：从当前估计偏航初始化，不追赶停机前旧航向。
+	// 上锁/失联/姿态无效后重新建立参考：从当前估计航向开始。
 	if (!ac->yaw_ref_valid) {
-		int r, p, y;
-
-		Euler_GetEulerDeg100(att, &r, &p, &y);
-		ac->yaw_deg100 = y;
-		// 新参考从当前估计航向开始，同时清掉旧参考的积分余数。
-		ac->yaw_deg_rem = 0;
-		att_qz(ac->q_yaw, y);
+		ac->yaw_deg100 = yaw_est;
+		att_qz(ac->q_yaw, yaw_est);
 		ac->yaw_ref_valid = 1;
+		ac->yaw_lock_valid = 0;
+		ac->yaw_hold_pending = 0;
 	}
 
-	// 已解锁且总推力 >0 时按实际 dt 积分期望偏航；零推力暂停。
-	if (total_thrust_q16 > 0 && dt_ticks > 0) {
-		s32 dt_100us = (s32)((dt_ticks + FLIGHT_TICKS_PER_100US / 2)
-							 / FLIGHT_TICKS_PER_100US);
-		s32 rate = ac->tgt_yaw_rate;
-		s32 prod;
-		s32 acc_deg;
-		s32 ddeg;
-
-		// 溢出保护：正常 5 ms 拍、默认 3 rad/s 满杆远低于上限。
-		if (dt_100us > ATT_YAW_MAX_DT_100US) {
-			dt_100us = ATT_YAW_MAX_DT_100US;
+	if (ac->tgt_yaw_rate != 0) {
+		// 打杆：解除固定航向，每拍用当前估计偏航角构造 q_yaw。
+		// 不积分杆量，所以松杆后不会追赶打杆期间少转的角度。
+		ac->yaw_lock_valid = 0;
+		ac->yaw_hold_pending = 0;
+		ac->yaw_deg100 = yaw_est;
+		att_qz(ac->q_yaw, yaw_est);
+	} else if (!ac->yaw_lock_valid) {
+		if (total_thrust_q16 > 0) {
+			// 回中首个有效工作拍：锁存当拍估计航向，之后保持。
+			ac->yaw_deg100 = yaw_est;
+			att_qz(ac->q_yaw, yaw_est);
+			ac->yaw_lock_valid = 1;
+			ac->yaw_hold_pending = 0;
+		} else {
+			// 零推力不建立新的回中锁定；恢复正推力后再锁存。
+			ac->yaw_hold_pending = 1;
 		}
-		if (rate > ATT_YAW_RATE_LIMIT_Q10) rate = ATT_YAW_RATE_LIMIT_Q10;
-		else if (rate < -ATT_YAW_RATE_LIMIT_Q10) rate = -ATT_YAW_RATE_LIMIT_Q10;
-		prod = rate * dt_100us * 293;
-		// 航向只保留一份整数 + 跨拍余数；有符号除法向零截断，±对称。
-		acc_deg = ac->yaw_deg_rem + 2 * prod;
-		ddeg = acc_deg / ATT_YAW_UNIT;
-		ac->yaw_deg_rem = acc_deg - ddeg * ATT_YAW_UNIT;
-		ac->yaw_deg100 += ddeg;
-		while (ac->yaw_deg100 > 18000) ac->yaw_deg100 -= 36000;
-		while (ac->yaw_deg100 < -18000) ac->yaw_deg100 += 36000;
-		// q_yaw 与日志用同一份 yaw_deg100 重建，避免两套积分逐渐分叉。
-		att_qz(ac->q_yaw, ac->yaw_deg100);
 	}
 
 	// q_des = q_yaw ⊗ q_pitch ⊗ q_roll。
@@ -287,6 +279,10 @@ void AttitudeControl_ClearOutputs(AttitudeControl *ac)
 	int i;
 
 	for (i = 0; i < 3; i++) ac->tgt_rate[i] = 0;
+	// 姿态更新失败/无效后不能沿用旧锁存航向，下一次有效拍重新建参考。
+	ac->yaw_ref_valid = 0;
+	ac->yaw_lock_valid = 0;
+	ac->yaw_hold_pending = 0;
 }
 
 void AttitudeControl_Inhibit(AttitudeControl *ac)
@@ -297,9 +293,10 @@ void AttitudeControl_Inhibit(AttitudeControl *ac)
 	ac->tgt_att[1] = 0;
 	ac->tgt_yaw_rate = 0;
 	ac->yaw_deg100 = 0;
-	ac->yaw_deg_rem = 0;
 	ac->valid = 0;
 	ac->yaw_ref_valid = 0;
+	ac->yaw_lock_valid = 0;
+	ac->yaw_hold_pending = 0;
 	for (i = 0; i < 4; i++) {
 		ac->q_yaw[i] = (i == 0) ? ATT_ONE : 0;
 		ac->q_des[i] = ac->q_yaw[i];

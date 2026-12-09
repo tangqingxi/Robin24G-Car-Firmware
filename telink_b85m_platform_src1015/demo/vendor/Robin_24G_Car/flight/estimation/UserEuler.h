@@ -95,6 +95,9 @@ att_u8 Euler_IsStill(const att_i32 acc_mg[3], const att_i32 gyr_q10[3],
 //   右侧下沉横滚为正、抬头俯仰为正、俯视顺时针偏航为正
 void Euler_GetEulerDeg100(const euler_q_t *m, att_i32 *roll, att_i32 *pitch, att_i32 *yaw);
 
+// 只取偏航角（单位 0.01 度），用于偏航杆/回中锁存，不计算横滚和俯仰。
+att_i32 Euler_GetYawDeg100(const euler_q_t *m);
+
 //********************************************************************
 #endif /* VENDOR_ROBIN_24G_CAR_USEREULER_H_ */
 //********************************************************************
