@@ -6,7 +6,7 @@
  * 坐标系与单位：
  *   - NED：z 向下为正；z=-h，v_D=-v_up，a_altz 向下为正；
  *   - z、v_D、a_altz 均为 Q16（1 LSB = 1/65536）；
- *   - dt 使用本拍实际 tick 间隔，换到 100 µs 单位。
+ *   - dt 使用本拍实际 tick 间隔，换成以 100 µs 为 1 个计数的整数。
  *
  * 输入限幅只发生在遥控杆量端（ManualSetpoint）：横滚/俯仰单位圆、
  * 油门杆量先限幅再映射垂速。本模块不对目标垂速、P/I/D 分量、积分
@@ -137,7 +137,7 @@ static u8 alt_mul_div_checked(s32 a, s32 b, s32 den, s32 *out)
 	return alt_add_checked(t1, t2, out);
 }
 
-/* u32 tick 间隔 → 100 µs 单位；四舍五入，超 s32 返回 0。 */
+/* u32 tick 间隔 → 100 µs 计数（1 计数=0.1 ms）；四舍五入，超 s32 返回 0。 */
 static u8 alt_dt_100us(u32 dt_ticks, s32 *out)
 {
 	u32 unit = FLIGHT_TICKS_PER_100US;
@@ -173,7 +173,7 @@ void AltitudeMcPosControl_Init(AltitudeMcPosControlState *s)
 /*
  * 单拍执行顺序：
  *   1) 检查模式和输入；不满足则清状态并返回 valid=0；
- *   2) dt_ticks 换到 100 µs；
+ *   2) dt_ticks 换成 100 µs 计数（5 ms 对应 50）；
  *   3) 气压估计 h/v_up 转 NED：z=-h，v_D=-v_up；
  *   4) 选目标垂速：锁高时走高度 P 环，否则用离中杆量垂速；
  *   5) 计算 e_v、P，更新实测垂速差分得到 D，按实际 dt 累加 I；
@@ -266,7 +266,8 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 		s->v_prev_q16 = vd;
 	}
 
-	// I 每拍增加 K_vi × e_v × dt；dt 为 100 µs 单位，除以 10000 得秒。
+	// I 每拍增加 K_vi × e_v × dt；dt_100us 以 100 µs 为 1 个计数，
+	// 1 秒 = 10000 个计数，所以除以 10000 得到秒。
 	{
 		s32 step;
 
