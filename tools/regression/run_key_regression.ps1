@@ -177,13 +177,13 @@ try {
         (Join-Path $Here 'test_altitude_mc_pos.c'),
         (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVI_Q16=65536', '-fpack-struct')
+        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVI_Q16=655', '-fpack-struct')
 
     Invoke-Case 'altitude_mc_pos_d' @(
         (Join-Path $Here 'test_altitude_mc_pos.c'),
         (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVD_Q16=65536', '-fpack-struct')
+        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVD_Q16=6554', '-fpack-struct')
 
     Invoke-Case 'manual_setpoint' @(
         (Join-Path $Here 'test_manual_setpoint.c'),

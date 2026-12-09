@@ -156,6 +156,7 @@ static u8 alt_dt_100us(u32 dt_ticks, s32 *out)
 static void alt_reset(AltitudeMcPosControlState *s, AltitudeMcPosControlOutput *out)
 {
 	s->i_q16 = 0;
+	s->i_rem = 0;
 	s->v_prev_q16 = 0;
 	s->have_prev = 0;
 	out->a_altz_d_q16 = 0;
@@ -166,6 +167,7 @@ static void alt_reset(AltitudeMcPosControlState *s, AltitudeMcPosControlOutput *
 void AltitudeMcPosControl_Init(AltitudeMcPosControlState *s)
 {
 	s->i_q16 = 0;
+	s->i_rem = 0;
 	s->v_prev_q16 = 0;
 	s->have_prev = 0;
 }
@@ -186,7 +188,7 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 								 u32 dt_ticks,
 								 AltitudeMcPosControlOutput *out)
 {
-	s32 z, vd, vcmd, e, p_term, i_next, d_term, dv, rate, sum;
+	s32 z, vd, vcmd, e, p_term, i_next, d_term, dv, sum;
 	s32 dt_100us;
 	u8 use_height;
 
@@ -247,18 +249,20 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 		return;
 	}
 
-	// D 对实测垂速差分的负值：D = -K_vd × (v_D[k] - v_D[k-1]) / dt。
-	// 首个有效拍没有上一拍，先记录当前垂速，D 置零。
+	// D = -K_vd × Δv_D / dt。
+	// 先保留 K_vd×Δv 的 Q32 乘积，除以实际 dt 后再转换 Q16；
+	// 首个有效拍只初始化历史，D 为零。
 	if (!s->have_prev) {
 		s->v_prev_q16 = vd;
 		s->have_prev = 1;
 		d_term = 0;
 	} else {
-		s32 ddiv;
+		s32 prod, den, ddiv;
 
 		if (!alt_sub_checked(vd, s->v_prev_q16, &dv)
-			|| !alt_mul_q16_checked(ALT_KVD_Q16, dv, &rate)
-			|| !alt_mul_div_checked(rate, 10000, dt_100us, &ddiv)
+			|| !alt_mul32_checked(ALT_KVD_Q16, dv, &prod)
+			|| !alt_mul32_checked(65536, (s32)dt_100us, &den)
+			|| !alt_mul_div_checked(prod, 10000, den, &ddiv)
 			|| !alt_neg_checked(ddiv, &d_term)) {
 			alt_reset(s, out);
 			return;
@@ -266,14 +270,38 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 		s->v_prev_q16 = vd;
 	}
 
-	// I 每拍增加 K_vi × e_v × dt；dt_100us 以 100 µs 为 1 个计数，
-	// 1 秒 = 10000 个计数，所以除以 10000 得到秒。
+	// I 每拍增加 K_vi × e_v × dt。积分增量在 Q16 下可能小于 1 LSB，
+	// 因此保留跨拍余数：
+	//   rate_num = K_vi(Q16) × e_v(Q16)，Q32；
+	//   increment = rate_num × dt_100us / (65536 × 10000)。
+	// 先拆 rate_num/10000 与余数，避免 Q32×dt 溢出；
+	// i_rem 的单位是 1/(65536×10000) 个 Q16 LSB。
 	{
-		s32 step;
+		s32 rate_num, q, r, a, b, inc, rem, rem_part;
+		s32 rem_total, carry;
 
-		if (!alt_mul_q16_checked(ALT_KVI_Q16, e, &rate)
-			|| !alt_mul_div_checked(rate, dt_100us, 10000, &step)
-			|| !alt_add_checked(s->i_q16, step, &i_next)) {
+		if (!alt_mul32_checked(ALT_KVI_Q16, e, &rate_num)) {
+			alt_reset(s, out);
+			return;
+		}
+		q = rate_num / 10000;
+		r = rate_num % 10000;
+		if (!alt_mul32_checked(q, (s32)dt_100us, &a)
+			|| !alt_mul32_checked(r, (s32)dt_100us, &b)) {
+			alt_reset(s, out);
+			return;
+		}
+		inc = a / 65536;
+		rem_part = (a % 65536) * 10000;
+		if (!alt_add_checked(rem_part, b, &rem)
+			|| !alt_add_checked(s->i_rem, rem, &rem_total)) {
+			alt_reset(s, out);
+			return;
+		}
+		carry = rem_total / 655360000;  // 65536 × 10000
+		s->i_rem = rem_total - carry * 655360000;
+		if (!alt_add_checked(s->i_q16, inc, &i_next)
+			|| !alt_add_checked(i_next, carry, &i_next)) {
 			alt_reset(s, out);
 			return;
 		}

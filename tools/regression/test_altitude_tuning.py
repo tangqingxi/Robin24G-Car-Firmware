@@ -35,6 +35,22 @@ def generate(text):
                 ("ALT_KZ_Q16", "ALT_KVP_Q16", "ALT_KVI_Q16", "ALT_KVD_Q16")}
 
 
+def expect_reject(text, needle):
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "FlightTuning.h"
+        out = Path(td) / "AltitudeMcPosControlTuning.h"
+        src.write_text(text, encoding="utf-8")
+        r = subprocess.run([sys.executable, str(GEN),
+                            "--flight-tuning", str(src), "--out", str(out)],
+                           capture_output=True, text=True, errors="replace")
+        if r.returncode == 0:
+            raise SystemExit(f"生成器未拒绝：{needle}")
+        if needle not in r.stdout + r.stderr:
+            raise SystemExit(f"错误信息缺少 {needle}：{r.stdout}{r.stderr}")
+        if out.exists():
+            raise SystemExit("检查失败后仍写出了生成头")
+
+
 def main():
     text = TUNING.read_text(encoding="utf-8")
     base = generate(text)
@@ -51,8 +67,31 @@ def main():
     got = generate(changed)
     if got["ALT_KVI_Q16"] != 13107 or got["ALT_KVD_Q16"] != 6554:
         raise SystemExit(f"非零 I/D 换算错误：{got}")
+
+    # 非法值必须先拒绝，且不写出半成品头文件。
+    for name, val, needle in (
+            ("FLIGHT_ALT_POS_P", "32768.0f", "FLIGHT_ALT_POS_P"),
+            ("FLIGHT_ALT_VZ_P", "nan", "FLIGHT_ALT_VZ_P"),
+            ("FLIGHT_ALT_VZ_I", "inf", "FLIGHT_ALT_VZ_I"),
+            ("FLIGHT_ALT_VZ_D", "-0.1f", "FLIGHT_ALT_VZ_D")):
+        bad, n = re.subn(rf"(#define\s+{name}\s+)[^\s/]+",
+                         rf"\g<1>{val}", text, count=1)
+        if n != 1:
+            raise SystemExit(f"无法替换 {name}")
+        expect_reject(bad, needle)
+
+    # s32 合法上界附近仍可生成。
+    edge, n = re.subn(r"(#define\s+FLIGHT_ALT_POS_P\s+)0\.15f",
+                      r"\g<1>32767.0f", text, count=1)
+    if n != 1:
+        raise SystemExit("无法替换边界值")
+    boundary = generate(edge)
+    if boundary["ALT_KZ_Q16"] != 2147418112:
+        raise SystemExit(f"s32 合法边界换算错误：{boundary}")
+
     print("PASS altitude tuning: default 9830/196608/0/0, "
-          "I/D 0.2/0.1 -> 13107/6554")
+          "I/D 0.2/0.1 -> 13107/6554, reject NaN/Inf/negative/overflow, "
+          "s32 edge ok")
     return 0
 
 

@@ -100,47 +100,73 @@ int main(void)
 	if (out.valid || out.a_altz_d_q16 != 0) fail("overflow invalid");
 
 #if ALT_KVI_Q16 != 0
-	// 7. 非零 I：首拍开始累加，输出应包含 I 项。
+	// 7. Ki=0.01、e=0.02 m/s、dt=5 ms，持续 10 s，积分约 0.002 m/s²。
 	{
 		AltitudeMcPosControlState si;
 
 		AltitudeMcPosControl_Init(&si);
-		set_sp(&sp, 0, 0, 32768, 1);
-		run(&si, 1, &sp, 0, 0, 1, &out);
-		// P=3×0.5=1.5 m/s²；首拍 I≈1×0.5×0.005=0.0025 m/s²。
-		if (!out.valid || !near_i(out.a_altz_d_q16, 98467, 3))
-			fail("I first tick");
-		run(&si, 1, &sp, 0, 0, 1, &out);
-		if (!near_i(out.a_altz_d_q16, 98630, 5)) fail("I second tick");
-		// 输入失效后积分清零，恢复首拍回到 P+I 单拍值。
+		set_sp(&sp, 0, 0, 1311, 1);  // 0.02 m/s
+		for (int i = 0; i < 2000; i++) {
+			run(&si, 1, &sp, 0, 0, 1, &out);
+		}
+		// P=3×0.02=0.06 m/s² (3932 Q16)，I≈0.002 (131 Q16)。
+		if (!out.valid || !near_i(out.a_altz_d_q16, 4063, 4)) {
+			printf("I 10s out=%d\n", out.a_altz_d_q16);
+			fail("I long integration");
+		}
+		printf("I 10s output=%d Q16\n", out.a_altz_d_q16);
+		// 反向误差持续 10 s，积分回到零附近。
+		set_sp(&sp, 0, 0, -1311, 1);
+		for (int i = 0; i < 2000; i++) {
+			run(&si, 1, &sp, 0, 0, 1, &out);
+		}
+		if (!near_i(out.a_altz_d_q16, -3932, 4)) {
+			printf("I reverse out=%d\n", out.a_altz_d_q16);
+			fail("I reverse integration");
+		}
+		printf("I reverse output=%d Q16\n", out.a_altz_d_q16);
+		// 输入失效清积分和余数，恢复首拍只剩 P。
 		run(&si, 1, &sp, 0, 0, 0, &out);
+		set_sp(&sp, 0, 0, 1311, 1);
 		run(&si, 1, &sp, 0, 0, 1, &out);
-		if (!near_i(out.a_altz_d_q16, 98467, 3)) fail("I reset");
+		if (!near_i(out.a_altz_d_q16, 3932, 2)) fail("I reset");
 	}
 #endif
 
 #if ALT_KVD_Q16 != 0
-	// 8. 非零 D：首拍 D=0；只改给定时实测垂速不变，D 仍为 0；
-	//    实测垂速变化后才产生 D。
+	// 8. Kd=0.1：首拍 D=0；给定阶跃不触发 D；实测垂速变化 1 个
+	//    Q16 LSB、dt=5 ms，D≈-20 Q16 LSB。反向变化为 +20。
 	{
 		AltitudeMcPosControlState sd;
 
 		AltitudeMcPosControl_Init(&sd);
 		set_sp(&sp, 0, 0, 32768, 1);
 		run(&sd, 1, &sp, 0, 0, 1, &out);
-		if (!near_i(out.a_altz_d_q16, 98304, 20))
+		if (!near_i(out.a_altz_d_q16, 98304, 2))
 			fail("D first tick kick");
 		set_sp(&sp, 0, 0, 65536, 1);  // 给定阶跃，实测 v 不变
 		run(&sd, 1, &sp, 0, 0, 1, &out);
-		if (!near_i(out.a_altz_d_q16, 196608, 20))
+		if (!near_i(out.a_altz_d_q16, 196608, 2))
 			fail("D setpoint step kick");
-		// 实测 v_D=-v_up=+0.1 m/s，dv=0.1，dt=5ms，D=-1×0.1/0.005=-20m/s²。
-		run(&sd, 1, &sp, 0, -6554, 1, &out);
-		// e=0.9 m/s，P=2.7；D=-20 m/s²；合计约 -1.1338e6 Q16。
-		if (!near_i(out.a_altz_d_q16, -1133773, 2000)) {
-			printf("D out=%d\n", out.a_altz_d_q16);
+		// v_D=+1/65536 m/s，dv=1 Q16 LSB；D=-20 Q16。
+		run(&sd, 1, &sp, 0, -1, 1, &out);
+		if (!near_i(out.a_altz_d_q16, 196585, 3)) {
+			printf("D forward out=%d\n", out.a_altz_d_q16);
 			fail("D measured derivative");
 		}
+		printf("D forward output=%d Q16\n", out.a_altz_d_q16);
+		// 反向变化 dv=-1，D=+20。
+		run(&sd, 1, &sp, 0, 0, 1, &out);
+		if (!near_i(out.a_altz_d_q16, 196628, 3)) {
+			printf("D reverse out=%d\n", out.a_altz_d_q16);
+			fail("D reverse derivative");
+		}
+		printf("D reverse output=%d Q16\n", out.a_altz_d_q16);
+		// 失效恢复首拍重新初始化历史，D=0。
+		run(&sd, 1, &sp, 0, 0, 0, &out);
+		run(&sd, 1, &sp, 0, -1, 1, &out);
+		if (!near_i(out.a_altz_d_q16, 196605, 3))
+			fail("D recovery first tick");
 	}
 #endif
 

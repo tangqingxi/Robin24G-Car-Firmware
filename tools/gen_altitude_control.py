@@ -6,6 +6,7 @@
 正式 TC32 逐拍路径只读整数，不执行浮点。
 """
 import argparse
+import math
 import re
 from pathlib import Path
 
@@ -29,16 +30,25 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     text = Path(args.flight_tuning).read_text(encoding="utf-8")
-    kz = value(text, "FLIGHT_ALT_POS_P")
-    kvp = value(text, "FLIGHT_ALT_VZ_P")
-    kvi = value(text, "FLIGHT_ALT_VZ_I")
-    kvd = value(text, "FLIGHT_ALT_VZ_D")
-    if min(kz, kvp, kvi, kvd) < 0.0:
-        raise SystemExit("Altitude P–PID 增益不能为负")
-    kz_q16 = int(round(kz * 65536.0))
-    kvp_q16 = int(round(kvp * 65536.0))
-    kvi_q16 = int(round(kvi * 65536.0))
-    kvd_q16 = int(round(kvd * 65536.0))
+    gains = [
+        ("FLIGHT_ALT_POS_P", value(text, "FLIGHT_ALT_POS_P")),
+        ("FLIGHT_ALT_VZ_P", value(text, "FLIGHT_ALT_VZ_P")),
+        ("FLIGHT_ALT_VZ_I", value(text, "FLIGHT_ALT_VZ_I")),
+        ("FLIGHT_ALT_VZ_D", value(text, "FLIGHT_ALT_VZ_D")),
+    ]
+    # 全部参数先检查，再统一写生成头；避免留下半成品。
+    q16 = []
+    for name, v in gains:
+        if not math.isfinite(v):
+            raise SystemExit(f"{name} 不是有限数值（NaN/Inf）：{v}")
+        if v < 0.0:
+            raise SystemExit(f"{name} 不能为负：{v}")
+        q = int(round(v * 65536.0))
+        if q > 0x7FFFFFFF:
+            raise SystemExit(f"{name} 的 Q16 值 {q} 超出 s32 正数范围")
+        q16.append(q)
+    kz, kvp, kvi, kvd = (g[1] for g in gains)
+    kz_q16, kvp_q16, kvi_q16, kvd_q16 = q16
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(f"""/*

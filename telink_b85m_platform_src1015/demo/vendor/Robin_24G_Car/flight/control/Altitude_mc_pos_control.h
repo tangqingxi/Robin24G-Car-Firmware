@@ -34,6 +34,7 @@ typedef struct __attribute__((aligned(4))) {
 
 typedef struct __attribute__((aligned(4))) {
 	s32 i_q16;              // 垂速积分状态，Q16 m/s²
+	s32 i_rem;              // 积分跨拍余数，1 LSB = 2^-16/10000 m/s²
 	s32 v_prev_q16;         // 上一拍实测 NED 垂速，Q16 m/s
 	u8 have_prev;           // 1=已有微分历史
 } AltitudeMcPosControlState;
