@@ -219,7 +219,9 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 	if (use_height) {
 		s32 dz;
 
-		// z_ref 已由 ManualSetpoint 转成 NED Q16 m；高度误差 Q16 m。
+		// z_ref_q16 是 ManualSetpoint 锁存时写入的 -h，已经是 NED Q16 m；
+		// 当前 z=-h_q16 也是 NED Q16 m。二者相减得到
+		// dz=z_ref-z（Q16 m），向下为正：目标在下方时 dz>0。
 		if (!alt_sub_checked(sp->z_ref_q16, z, &dz)) {
 			alt_reset(s, out);
 			return;
