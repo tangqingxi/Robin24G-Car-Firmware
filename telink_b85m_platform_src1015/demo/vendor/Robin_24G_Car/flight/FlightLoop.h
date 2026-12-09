@@ -3,6 +3,7 @@
 
 #include "FlightConfig.h"
 #include "ManualSetpoint.h"
+#include "Altitude_mc_pos_control.h"
 
 void FlightLoop_Init(void);
 void FlightLoop_Process(void);
@@ -19,5 +20,8 @@ unsigned char FlightLoop_GetMode(void);
 
 /* 当前拍手动给定；供后续控制器读取，只读，不改变控制行为。 */
 const ManualSetpointOutput *FlightLoop_GetManualSetpoint(void);
+
+/* 当前拍 Altitude 垂向加速度给定；Stabilized 或失效时 valid=0。 */
+const AltitudeMcPosControlOutput *FlightLoop_GetAltitudeControl(void);
 
 #endif /* FLIGHT_LOOP_H */

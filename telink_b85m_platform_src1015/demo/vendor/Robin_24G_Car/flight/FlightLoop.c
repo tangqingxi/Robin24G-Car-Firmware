@@ -78,6 +78,8 @@ static u8 s_mode_echo_tail;
 // 手动给定状态与输出；本轮只生成给定，不参与电机输出。
 static ManualSetpointState s_manual_sp;
 static ManualSetpointOutput s_manual_sp_out;
+static AltitudeMcPosControlState s_altitude_control;
+static AltitudeMcPosControlOutput s_altitude_out;
 
 static void mode_echo_push(u8 boot, u8 from, u8 to)
 {
@@ -142,6 +144,11 @@ const ManualSetpointOutput *FlightLoop_GetManualSetpoint(void)
 	return &s_manual_sp_out;
 }
 
+const AltitudeMcPosControlOutput *FlightLoop_GetAltitudeControl(void)
+{
+	return &s_altitude_out;
+}
+
 // 编译期锁住指针接口的 4 字节地址；若以后增删成员导致偏移变化，构建直接失败。
 #define FLIGHT_ALIGN4(expr) ((expr) & 3u)
 typedef char flight_align_rc[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, rc)) ? -1 : 1];
@@ -164,6 +171,8 @@ static void flight_state_reset(void)
 	FlightSafety_Init(&s_fl.safety);
 	ManualSetpoint_Init(&s_manual_sp);
 	memset(&s_manual_sp_out, 0, sizeof(s_manual_sp_out));
+	AltitudeMcPosControl_Init(&s_altitude_control);
+	memset(&s_altitude_out, 0, sizeof(s_altitude_out));
 
 	AttitudeEstimate_Init(&s_fl.attitude);
 	s_fl.stats_init = 0;
@@ -319,6 +328,7 @@ void FlightLoop_Process(void)
 	// → 四路 0 输出 → 气压/UART。
 	u32 now, planned;
 	u8 att_updated = 0;
+	u32 att_dt_ticks = 0;
 	s32 h_q16 = 0;
 	s32 v_up_q16 = 0;
 	u8 vert_valid = 0;
@@ -389,6 +399,7 @@ void FlightLoop_Process(void)
 			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
 				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
 #endif
+			att_dt_ticks = imu.dt_ticks;
 			if (att_updated) {
 				FlightSafety_NoteAttitude(&s_fl.safety);
 			}
@@ -421,6 +432,12 @@ void FlightLoop_Process(void)
 							   && AttitudeEstimate_IsReady(&s_fl.attitude)),
 						  h_q16, v_up_q16, vert_valid,
 						  &s_manual_sp_out);
+
+	// 仅在 Altitude 生成垂向加速度；Stabilized 或失效时 valid=0。
+	AltitudeMcPosControl_Update(
+		&s_altitude_control, (u8)(s_flight_mode == FLIGHT_MODE_ALTITUDE),
+		&s_manual_sp_out, h_q16, v_up_q16, vert_valid, att_dt_ticks,
+		&s_altitude_out);
 
 	// 当前没有闭环控制器：无论杆量、解锁或按键，四路固定为 0。
 	// 后续新控制器从 flight_zero_output() 之前接入。
@@ -510,6 +527,8 @@ void FlightLoop_OrderTestReset(void)
 	FlightSafety_Init(&s_fl.safety);
 	ManualSetpoint_Init(&s_manual_sp);
 	memset(&s_manual_sp_out, 0, sizeof(s_manual_sp_out));
+	AltitudeMcPosControl_Init(&s_altitude_control);
+	memset(&s_altitude_out, 0, sizeof(s_altitude_out));
 	FlightSafety_InitPwm(&s_fl.safety);
 	s_fl.attitude.att.ready = 1;
 	s_fl.rc.link = 1;

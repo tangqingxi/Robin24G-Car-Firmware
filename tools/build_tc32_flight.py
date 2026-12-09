@@ -66,6 +66,13 @@ def build(source_root, toolchain, out_dir, extra_defines=None):
     run([sys.executable, gen_manual, "--flight-tuning", tuning,
          "--model", model_h, "--out", manual_h])
 
+    # Altitude 垂向 P–PID 物理参数 → Q16 增益。
+    gen_alt = source_root / "tools" / "gen_altitude_control.py"
+    alt_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
+             "AltitudeMcPosControlTuning.h")
+    run([sys.executable, gen_alt, "--flight-tuning", tuning,
+         "--out", alt_h])
+
     objects = []
     for source in sorted(sources):
         obj = out_dir / "obj" / source.relative_to(sdk).with_suffix(".o")

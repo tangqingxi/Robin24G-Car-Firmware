@@ -148,6 +148,15 @@
 /* Altitude：离中满杆目标垂速，单位 m/s，均填正的速度上限。 */
 #define FLIGHT_ALT_VZ_UP_MPS            0.50f
 #define FLIGHT_ALT_VZ_DOWN_MPS          0.25f
+/* Altitude 垂向 P–PID 初值（物理单位，构建期转 Q16）：
+ *   高度 P 0.15f 1/s；垂速 P 3.0f 1/s；
+ *   垂速 I 0.0f 1/s²；垂速 D 0.0f 无量纲。
+ * I/D 默认关闭；设为非零后实际接入控制器。 */
+#define FLIGHT_ALT_POS_P                0.15f
+#define FLIGHT_ALT_VZ_P                 3.0f
+#define FLIGHT_ALT_VZ_I                 0.0f
+#define FLIGHT_ALT_VZ_D                 0.0f
+
 /* ------------------------------------------------------------------------- */
 /* 垂向估计                                                                  */
 /* ------------------------------------------------------------------------- */

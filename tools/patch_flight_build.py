@@ -13,8 +13,8 @@ MODULES = [
     "RcInput",
     # 板级驱动
     "PressSen_Lpc2623_Ready",
-    # 飞控入口与手动给定
-    "FlightLoop", "FlightSafety", "ManualSetpoint",
+    # 飞控入口、手动给定与 Altitude 垂向控制
+    "FlightLoop", "FlightSafety", "ManualSetpoint", "Altitude_mc_pos_control",
     # 混控（保留给后续控制器）
     "MotorMixer",
     # 估计
@@ -28,6 +28,7 @@ FLIGHT_PATHS = {
     "PressSen_Lpc2623_Ready": "board",
     "FlightLoop": "flight", "FlightSafety": "flight",
     "ManualSetpoint": "flight",
+    "Altitude_mc_pos_control": "flight",
     "MotorMixer": "flight/control",
     "AttitudeEstimate": "flight/estimation", "UserEuler": "flight/estimation",
     "BaroVerticalEstimate": "flight/estimation", "BaroHb": "flight/measurement",

@@ -45,6 +45,10 @@ try {
         --model (Join-Path $Flight 'model.h') `
         --out (Join-Path $Flight 'ManualSetpointTuning.h')
     if ($LASTEXITCODE -ne 0) { throw 'gen_manual_setpoint failed' }
+    python (Join-Path $Root 'tools\gen_altitude_control.py') `
+        --flight-tuning (Join-Path $Flight 'FlightTuning.h') `
+        --out (Join-Path $Flight 'AltitudeMcPosControlTuning.h')
+    if ($LASTEXITCODE -ne 0) { throw 'gen_altitude_control failed' }
 
     Invoke-Case 'flash_crc' @(
         (Join-Path $Here 'test_flash_fw_check.c'),
@@ -59,6 +63,7 @@ try {
         (Join-Path $Here 'test_flight_order.c'),
         (Join-Path $Flight 'FlightLoop.c'),
         (Join-Path $Flight 'ManualSetpoint.c'),
+        (Join-Path $Flight 'Altitude_mc_pos_control.c'),
         (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Estimation 'AttitudeEstimate.c'),
@@ -162,6 +167,24 @@ try {
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_ATT_KP_BENCH=1')
 
+    Invoke-Case 'altitude_mc_pos' @(
+        (Join-Path $Here 'test_altitude_mc_pos.c'),
+        (Join-Path $Flight 'Altitude_mc_pos_control.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-fpack-struct')
+
+    Invoke-Case 'altitude_mc_pos_i' @(
+        (Join-Path $Here 'test_altitude_mc_pos.c'),
+        (Join-Path $Flight 'Altitude_mc_pos_control.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVI_Q16=65536', '-fpack-struct')
+
+    Invoke-Case 'altitude_mc_pos_d' @(
+        (Join-Path $Here 'test_altitude_mc_pos.c'),
+        (Join-Path $Flight 'Altitude_mc_pos_control.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVD_Q16=65536', '-fpack-struct')
+
     Invoke-Case 'manual_setpoint' @(
         (Join-Path $Here 'test_manual_setpoint.c'),
         (Join-Path $Flight 'ManualSetpoint.c'),
@@ -189,6 +212,7 @@ try {
         (Join-Path $Here 'test_flight_startup.c'),
         (Join-Path $Flight 'FlightLoop.c'),
         (Join-Path $Flight 'ManualSetpoint.c'),
+        (Join-Path $Flight 'Altitude_mc_pos_control.c'),
         (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Estimation 'AttitudeEstimate.c'),
@@ -215,7 +239,8 @@ try {
     foreach ($test in @('test_baro_export.py', 'test_baro_fixed_v4_export.py',
             'test_package_bin.py', 'test_baro64_ui.py',
             'test_baro_comp_entry.py', 'test_att_kp_parser.py',
-            'test_manual_tuning.py', 'test_elf_gate.py')) {
+            'test_manual_tuning.py', 'test_altitude_tuning.py',
+            'test_elf_gate.py')) {
         python (Join-Path $Here $test)
         if ($LASTEXITCODE -ne 0) { throw ($test + ' failed') }
     }

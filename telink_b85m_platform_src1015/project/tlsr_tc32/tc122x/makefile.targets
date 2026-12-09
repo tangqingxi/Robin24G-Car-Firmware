@@ -8,6 +8,9 @@ VERTICAL_EST_OBJ := ./vendor/Robin_24G_Car/flight/estimation/BaroVerticalEstimat
 MANUAL_TUNING_HDR := $(FLIGHT_DIR)/ManualSetpointTuning.h
 MANUAL_TUNING_GEN := ../../../../../tools/gen_manual_setpoint.py
 MANUAL_OBJ := ./vendor/Robin_24G_Car/flight/ManualSetpoint.o
+ALT_TUNING_HDR := $(FLIGHT_DIR)/AltitudeMcPosControlTuning.h
+ALT_TUNING_GEN := ../../../../../tools/gen_altitude_control.py
+ALT_CTRL_OBJ := ./vendor/Robin_24G_Car/flight/Altitude_mc_pos_control.o
 
 # 修改高度截止频率时先生成 Q16 系数，再编译估计器；
 # 调参宏变化后重编全部飞控对象。
@@ -23,6 +26,12 @@ $(MANUAL_TUNING_HDR): $(TUNING_HDR) $(FLIGHT_DIR)/model.h $(MANUAL_TUNING_GEN)
 	python "$(MANUAL_TUNING_GEN)" --flight-tuning "$(TUNING_HDR)" --model "$(FLIGHT_DIR)/model.h" --out "$@"
 
 $(MANUAL_OBJ): $(MANUAL_TUNING_HDR) $(FLIGHT_DIR)/ManualSetpoint.h
+
+$(ALT_TUNING_HDR): $(TUNING_HDR) $(ALT_TUNING_GEN)
+	@echo 'Generating: $@'
+	python "$(ALT_TUNING_GEN)" --flight-tuning "$(TUNING_HDR)" --out "$@"
+
+$(ALT_CTRL_OBJ): $(ALT_TUNING_HDR) $(FLIGHT_DIR)/ManualSetpoint.h $(FLIGHT_DIR)/Altitude_mc_pos_control.h
 $(OBJS): $(TUNING_HDR) $(FLIGHT_DIR)/FlightConfig.h ../.cproject
 
 TC_PLATFORM_SDK_122X.elf: ../.cproject

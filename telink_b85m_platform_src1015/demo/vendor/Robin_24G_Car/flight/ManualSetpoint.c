@@ -335,12 +335,20 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 	s32 yaw_est;
 	s32 yaw_rate;
 	s32 s_roll, s_pitch;
+	s32 thr_cmd, yaw_cmd;
 
 	if (!out) return;
 	ms_output_zero(out, mode);
 	if (!s) return;
-	center = (cmd[0] >= -FLIGHT_ALT_STICK_DEADBAND
-			  && cmd[0] <= FLIGHT_ALT_STICK_DEADBAND) ? 1u : 0u;
+	// 限幅只在杆量输入端：油门/偏航先限到 ±307；横滚/俯仰后面做单位圆。
+	thr_cmd = cmd[0];
+	if (thr_cmd > MOTOR_STICK_MAX) thr_cmd = MOTOR_STICK_MAX;
+	else if (thr_cmd < -MOTOR_STICK_MAX) thr_cmd = -MOTOR_STICK_MAX;
+	yaw_cmd = cmd[1];
+	if (yaw_cmd > MOTOR_STICK_MAX) yaw_cmd = MOTOR_STICK_MAX;
+	else if (yaw_cmd < -MOTOR_STICK_MAX) yaw_cmd = -MOTOR_STICK_MAX;
+	center = (thr_cmd >= -FLIGHT_ALT_STICK_DEADBAND
+			  && thr_cmd <= FLIGHT_ALT_STICK_DEADBAND) ? 1u : 0u;
 
 	// 模式切换：旧航向/锁高参考全部作废，下一有效拍从估计重建立。
 	if (s->last_mode != mode) {
@@ -375,8 +383,7 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 	// 同时输出绕 NED 竖直轴的偏航速率 ν_d = ν_max × cmd_yaw / 满杆值。
 	// 这里不积分 ν_d，回中后不会追赶打杆期间少转的角度。
 	yaw_est = Euler_GetYawDeg100(att);
-	yaw_rate = (cmd[1] * MS_YAW_RATE_Q10)
-			   / MOTOR_STICK_MAX;
+	yaw_rate = (yaw_cmd * MS_YAW_RATE_Q10) / MOTOR_STICK_MAX;
 
 	if (!s->yaw_ref_valid) {
 		// 新参考从当拍估计航向开始，不追赶旧航向。
@@ -412,7 +419,7 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 		ms_q_yaw(q_yaw, s->yaw_deg100);
 		ms_tilt_quat(q_tilt, s_roll, s_pitch);
 		ms_qmul(out->q_d, q_yaw, q_tilt);
-		out->T_d_q16 = MotorMixer_ManualThrustQ16(cmd[0]);
+		out->T_d_q16 = MotorMixer_ManualThrustQ16(thr_cmd);
 		return;
 	}
 
@@ -507,19 +514,13 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 		s->alt_hold_valid = 0;
 		s->z_ref_q16 = 0;
 		if (span <= 0) span = 1;
-		if (cmd[0] > dead) {
-			// 默认上升满杆的乘积幅值为 (307 - 30) × 32768，约 9.1e6，可用 s32 保存。
-			out->vz_d_q16 = -((cmd[0] - dead) * MS_ALT_VZ_UP_Q16)
+		if (thr_cmd > dead) {
+			// 杆量已限 ±307；满杆速度只作为映射系数，输出不再夹目标垂速。
+			out->vz_d_q16 = -((thr_cmd - dead) * MS_ALT_VZ_UP_Q16)
 							/ span;
-			if (out->vz_d_q16 < -MS_ALT_VZ_UP_Q16) {
-				out->vz_d_q16 = -MS_ALT_VZ_UP_Q16;
-			}
 		} else {
-			out->vz_d_q16 = ((-cmd[0] - dead) * MS_ALT_VZ_DOWN_Q16)
+			out->vz_d_q16 = ((-thr_cmd - dead) * MS_ALT_VZ_DOWN_Q16)
 							/ span;
-			if (out->vz_d_q16 > MS_ALT_VZ_DOWN_Q16) {
-				out->vz_d_q16 = MS_ALT_VZ_DOWN_Q16;
-			}
 		}
 		out->vz_valid = 1;
 	}
