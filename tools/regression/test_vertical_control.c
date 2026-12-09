@@ -59,6 +59,13 @@ static s32 update_prev(VerticalControl *a, u8 key, s32 h_mm, s32 vz_mm_s,
 						 prev_total);
 }
 
+static s32 update_prev_q16(VerticalControl *a, u8 key, s32 h_q16, s32 vz_q16,
+						   s32 manual, s32 prev_total)
+{
+	return VerticalControl_Update(a, key, 1, 1, 1, 1, h_q16, vz_q16,
+						   manual, prev_total);
+}
+
 static s32 update(VerticalControl *a, u8 key, s32 h_mm, s32 vz_mm_s, s32 manual)
 {
 	// 常规用例假设上一拍就是当前手动油门，便于核对首拍连续。
@@ -312,7 +319,30 @@ int main(void)
 			return fail("low-thrust zero-error drift");
 	}
 
+	/* 14. 小正推力零误差：−306/−300 起点的 PWM→推力往返量化不得
+	 * 把基础推力抬高成非零 trim，否则会持续漂移。 */
+	for (int thr = -306; thr <= -300; thr += 6) {
+		s32 down_q16 = ((s32)C_VERTICAL_STICK_VZ_DOWN_MM_S * 65536 + 500)
+					   / 1000;
+		s32 span = MOTOR_STICK_MAX - deadband;
+		s32 target = ((-thr - deadband) * down_q16) / span;
+
+		VerticalControl_Init(&a);
+		out = update_prev_q16(&a, 1, 0, -target, thr,
+							  MotorMixer_ManualThrustQ16(thr));
+		if (a.mode != VERTICAL_ACTIVE || out != thr || a.trim != 0)
+			return fail("small positive thrust entry");
+		for (int i = 0; i < 400; i++) {
+			out = update_prev_q16(&a, 0, 0, -target, thr,
+								  MotorMixer_ManualThrustQ16(thr));
+			if (out != thr || a.trim != 0
+				|| VerticalControl_GetVzIntegralQ16(&a) != 0)
+				return fail("small positive thrust drift");
+		}
+	}
+
 	printf("PASS K3 low thrust: zero-error hold trim/integral/pwm stable\n");
+	printf("PASS K3 small thrust: -306/-300 zero-error round-trip stable\n");
 	printf("center hold, stick %d/%d, return lock, PI continuity, "
 		   "saturation freeze/reverse, K6 mode PASS\n",
 		   C_VERTICAL_STICK_VZ_UP_MM_S, C_VERTICAL_STICK_VZ_DOWN_MM_S);

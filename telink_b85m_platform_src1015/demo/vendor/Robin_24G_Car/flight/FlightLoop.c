@@ -283,6 +283,7 @@ void FlightLoop_Process(void)
 	u8 k3_event = 0;
 	u8 just_armed = 0;
 	u8 armed_now;
+	u8 was_armed_tick;
 	u32 att_dt_ticks = 0;
 	u8 thrust_limited = 0;
 	int i;
@@ -334,17 +335,24 @@ void FlightLoop_Process(void)
 	// 必须在下面的 t3488_read_6axis/Euler 之前完成四路清零。
 	FlightLoop_PreSampleSafety();
 
+	armed_now = s_fl.safety.armed;
+	was_armed_tick = s_armed_last;
 #if C_FLIGHT_BARO_EN
-	// 上锁沿强制清空 K3 状态，防止同一控制拍内“上锁后又解锁”残留接管。
+	// 上锁沿（含 PreSampleSafety 的失联/超时锁）强制清空 K3 状态，
+	// 防止同一控制拍内“上锁后又解锁”残留接管。
+	if (!armed_now && was_armed_tick) {
+		s_disarm_pending = 1;
+	}
 	if (s_disarm_pending) {
 		VerticalControl_Init(&s_vertical_control);
+		s_vertical_key_press = 0;
+		s_prev_total_thrust_q16 = 0;
 		s_disarm_pending = 0;
 	}
 #endif
-	armed_now = s_fl.safety.armed;
 	// 解锁首拍（含同一拍内先上锁再解锁）不算正常接管拍。
 	just_armed = (u8)(s_unlock_pending
-					  || (armed_now && !s_armed_last));
+					  || (armed_now && !was_armed_tick));
 	s_unlock_pending = 0;
 	s_armed_last = armed_now;
 	if (!armed_now || just_armed) {
@@ -442,6 +450,11 @@ void FlightLoop_Process(void)
 		k3_prev_total_q16 = s_prev_total_thrust_q16;
 		k3_first_total_q16 = total_thrust_q16;
 	}
+	// 解锁首拍四路必须为 0：−250 低杆边界和最低杆解锁后同拍收到
+	// 中杆包都不能在首拍产生推力。
+	if (just_armed) {
+		total_thrust_q16 = 0;
+	}
 	// 只在上锁状态之外保存请求总推力；上锁期间保持清零。
 	s_prev_total_thrust_q16 = s_fl.safety.armed ? total_thrust_q16 : 0;
 	if (att_updated && s_fl.rc.link && s_fl.rc.cmd_ok) {
@@ -459,9 +472,23 @@ void FlightLoop_Process(void)
 
 	FlightSafety_UpdateFaults(&s_fl.safety, s_fl.rc.link, s_fl.rc.cmd_ok,
 							  att_updated, ctrl_ok);
-	s_armed_last = s_fl.safety.armed;
 	if (!s_fl.safety.armed) {
+		// 姿态更新失败等故障在垂向计算之后才上锁：除记录上锁沿外，
+		// 本拍就复位 K3，不能把激活状态留到下一拍。
+		if (s_armed_last) {
+			s_disarm_pending = 1;
+		}
+		s_armed_last = 0;
 		s_prev_total_thrust_q16 = 0;
+#if C_FLIGHT_BARO_EN
+		if (s_vertical_control.mode != VERTICAL_OFF) {
+			VerticalControl_Init(&s_vertical_control);
+			s_disarm_pending = 0;
+		}
+		s_vertical_key_press = 0;
+#endif
+	} else {
+		s_armed_last = 1;
 	}
 #if C_ALLOC_PERF_BENCH
 	int base_pwm = MotorMixer_Thrust(thr_cmd);

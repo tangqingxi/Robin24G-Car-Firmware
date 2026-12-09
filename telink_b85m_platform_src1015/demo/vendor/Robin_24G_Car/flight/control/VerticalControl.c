@@ -24,7 +24,6 @@ static u8 s_limit_flags;
 static s32 s_vz_target_rem;
 static s32 s_pwm_rem;
 static s32 s_trim_q8;
-static s32 s_trim_out_rem;
 static s32 s_vz_i_q16;
 static s32 s_vz_i_rem;
 /* 1=油门在中位死区内，按高度定高；0=离中，按杆量控垂速。 */
@@ -67,7 +66,6 @@ static void vc_reset_state(void)
 	s_vz_target_rem = 0;
 	s_pwm_rem = 0;
 	s_trim_q8 = 0;
-	s_trim_out_rem = 0;
 	s_vz_i_q16 = 0;
 	s_vz_i_rem = 0;
 	s_center_mode = 0;
@@ -135,7 +133,6 @@ static void vc_entry_track(VerticalControl *a, s32 h_q16, s32 vz_q16,
 	s_vz_target_rem = 0;
 	s_pwm_rem = 0;
 	s_trim_q8 = 0;
-	s_trim_out_rem = 0;
 
 	target = center ? 0 : vc_stick_target_vz_ned(manual);
 	s_target_vz_ned_q16 = target;
@@ -398,6 +395,7 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 		s32 pwm_num;
 		s32 pwm_corr_q8;
 		s32 pwm_gain;
+		s32 base_thrust_q16;
 		s32 trim_target_q8;
 		s32 trim_limit_q8;
 		s32 trim_limit;
@@ -455,10 +453,11 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 
 		// 修正线性化基准取当前请求总推力对应的共同 PWM；与正式混控
 		// 的 T/4 开方路径一致，不再使用旧油门→PWM 曲线。
-		s_base_pwm = MotorMixer_CommonPwmFromTotalQ16(
-			MotorMixer_ManualThrustQ16(a->base_throttle + a->trim));
+		base_thrust_q16 = MotorMixer_ManualThrustQ16(
+			a->base_throttle + a->trim);
+		s_base_pwm = MotorMixer_CommonPwmFromTotalQ16(base_thrust_q16);
 		// 线性化增益在零推力时用最小运行 PWM 兜底，避免失去向上控制权限；
-		// 但目标 PWM 从实际 base（T=0 时为 0）起算，不能凭空加推力。
+		// 但目标推力从实际 base 推力起算，不能凭空加推力。
 		pwm_gain = s_base_pwm;
 		if (pwm_gain < MOTOR_PWM_MIN_RUN) {
 			pwm_gain = MOTOR_PWM_MIN_RUN;
@@ -523,6 +522,7 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 			s32 pwm_frac;
 			s32 f_lo;
 			s32 f_hi;
+			s32 f_base;
 			s32 total_target;
 
 			if (pwm_t_q8 < pwm_min_q8) {
@@ -536,8 +536,13 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 			pwm_frac = pwm_t_q8 % 256;
 			f_lo = MotorMixer_ThrustFromPwmQ16(pwm_i);
 			f_hi = MotorMixer_ThrustFromPwmQ16(pwm_i + 1);
-			// 在相邻整数 PWM 之间按 Q8 小数线性插值单路推力。
-			total_target = 4 * (f_lo + ((f_hi - f_lo) * pwm_frac) / 256);
+			f_base = MotorMixer_ThrustFromPwmQ16(s_base_pwm);
+			// 目标推力 = 当前基础推力 + PWM 修正带来的推力差。以实际
+			// 基础推力为锚点，避免小正推力被最小运行 PWM 反解抬高，
+			// 零误差时不会产生往返量化漂移。
+			total_target = base_thrust_q16
+						   + 4 * (f_lo + ((f_hi - f_lo) * pwm_frac) / 256
+								  - f_base);
 			trim_target_q8 = MotorMixer_ThrottleQ8FromTotalQ16(total_target)
 							 - a->base_throttle * VC_TRIM_Q8_PER_UNIT;
 		}
@@ -558,13 +563,9 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 		} else {
 			s_trim_q8 = trim_target_q8;
 		}
-		// 输出和诊断用整数杆量；把 Q8 余数带到下一拍，保留小于
-		// 1 个杆量单位的持续修正。
-		{
-			s32 trim_sum = s_trim_q8 + s_trim_out_rem;
-			a->trim = trim_sum / VC_TRIM_Q8_PER_UNIT;
-			s_trim_out_rem = trim_sum % VC_TRIM_Q8_PER_UNIT;
-		}
+		// s_trim_q8 是速率限制后的 Q8 修正本身；输出整数杆量直接取整，
+		// 不能每拍再把同一份小数余数累加，否则小目标会缓慢漂移。
+		a->trim = s_trim_q8 / VC_TRIM_Q8_PER_UNIT;
 		if (a->trim > trim_limit) {
 			a->trim = trim_limit;
 		} else if (a->trim < -trim_limit) {

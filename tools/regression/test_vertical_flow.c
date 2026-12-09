@@ -77,10 +77,16 @@ u8 ImuMeasure_Update(ImuMeasure *m, ImuSample *out)
 void ImuMeasure_Init(ImuMeasure *m) { memset(m, 0, sizeof(*m)); }
 
 void AttitudeEstimate_Init(AttitudeEstimate *a) { memset(a, 0, sizeof(*a)); }
+/* 单拍姿态更新失败注入，用于验证故障上锁沿会复位 K3。 */
+static u8 g_att_fail_once;
 u8 AttitudeEstimate_Update(AttitudeEstimate *a, const s32 acc[3],
 						   const s32 gyr[3], u32 tick, u32 dt)
 {
 	(void)a; (void)acc; (void)gyr; (void)tick; (void)dt;
+	if (g_att_fail_once) {
+		g_att_fail_once = 0;
+		return 0;
+	}
 	return 1;
 }
 u8 AttitudeEstimate_IsReady(const AttitudeEstimate *a) { (void)a; return 1; }
@@ -427,7 +433,57 @@ int main(void)
 	if (st->mode != VERTICAL_OFF) fail("K3 took over on unlock split packet");
 	if (!pwm_equal(0)) fail("unlock + K3 split packet pwm nonzero");
 
+	/* K3 激活 → 姿态更新单拍失败（垂向计算之后才上锁）→ 下一拍
+	 * 最低杆解锁：K3 必须已被关闭，四路为 0。 */
+	rc_packet(-307, 0);
+	step1();
+	rc_packet(-307, FLIGHT_EVENT_DEMO);
+	step1();
+	if (st->mode != VERTICAL_ACTIVE) fail("fault case K3 not active");
+	g_att_fail_once = 1;
+	step1();
+	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
+	if (armed) fail("attitude fault did not lock");
+	if (st->mode != VERTICAL_OFF) fail("K3 not reset in fault lock tick");
+	if (!pwm_equal(0)) fail("attitude fault pwm not zero");
+	rc_packet(-307, 0);
+	rc_packet(-307, FLIGHT_EVENT_UNLOCK);
+	step1();
+	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
+	if (!armed) fail("fault next-tick unlock did not arm");
+	if (st->mode != VERTICAL_OFF) fail("K3 survived attitude fault lock");
+	if (!pwm_equal(0)) fail("fault next-tick unlock pwm nonzero");
+
+	/* 解锁首拍：−250 低杆边界和最低杆解锁后同拍收到中杆包都必须
+	 * 先输出四路 0，下一拍才恢复正常手动推力。 */
+	rc_packet(0, FLIGHT_EVENT_ESTOP);
+	rc_packet(0, 0);
+	step1();
+	rc_packet(-250, FLIGHT_EVENT_UNLOCK);
+	step1();
+	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
+	if (!armed) fail("unlock at -250 boundary failed");
+	if (!pwm_equal(0)) fail("unlock at -250 first tick pwm nonzero");
+	step1();
+	if (pwm0() == 0) fail("manual -250 did not resume after first tick");
+
+	rc_packet(0, FLIGHT_EVENT_ESTOP);
+	rc_packet(0, 0);
+	step1();
+	rc_packet(-307, FLIGHT_EVENT_UNLOCK);
+	rc_packet(0, 0);
+	step1();
+	FlightLoop_GetDiagStatus(&armed, pwm, 0, 0);
+	if (!armed) fail("unlock at min stick + center packet failed");
+	if (!pwm_equal(0)) fail("unlock center same tick pwm nonzero");
+	rc_packet(0, 0);
+	step1();
+	if (!pwm_equal(thrust_of(0)))
+		fail("center manual did not resume after unlock first tick");
+
 	printf("PASS vertical flow: unlock first tick rejects K3 same/split packet\n");
+	printf("PASS vertical flow: attitude fault lock closes K3 on next unlock\n");
+	printf("PASS vertical flow: unlock first tick zero at -250/center same tick\n");
 	printf("PASS vertical flow: entry, first frame, lock once, direction, return\n");
 	printf("PASS vertical flow: baro expiry, link loss and estop zero pwm\n");
 	return 0;
