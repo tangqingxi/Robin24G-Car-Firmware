@@ -99,7 +99,7 @@ int main(void)
 	run(&s, 1, &sp, (s32)0x80000000, 0, 1, &out);
 	if (out.valid || out.a_altz_d_q16 != 0) fail("overflow invalid");
 
-#if ALT_KVI_Q16 != 0
+#if ALT_KVI_Q16 == 655
 	// 7. Ki=0.01、e=0.02 m/s、dt=5 ms，持续 10 s，积分约 0.002 m/s²。
 	{
 		AltitudeMcPosControlState si;
@@ -130,6 +130,31 @@ int main(void)
 		set_sp(&sp, 0, 0, 1311, 1);
 		run(&si, 1, &sp, 0, 0, 1, &out);
 		if (!near_i(out.a_altz_d_q16, 3932, 2)) fail("I reset");
+	}
+#elif ALT_KVI_Q16 == 65536
+	// Ki=1、e=±0.5 m/s、dt=5 ms：首拍 P=1.5、I≈0.0025 m/s²，
+	// 输出约 ±1.5025 m/s²。两个方向都从新状态开始。
+	{
+		AltitudeMcPosControlState sk;
+		s32 mag;
+
+		AltitudeMcPosControl_Init(&sk);
+		set_sp(&sp, 0, 0, 32768, 1);
+		run(&sk, 1, &sp, 0, 0, 1, &out);
+		if (!out.valid || !near_i(out.a_altz_d_q16, 98467, 3)) {
+			printf("I K1 plus out=%d\n", out.a_altz_d_q16);
+			fail("I K1 plus");
+		}
+		printf("I K1 plus output=%d Q16\n", out.a_altz_d_q16);
+		AltitudeMcPosControl_Init(&sk);
+		set_sp(&sp, 0, 0, -32768, 1);
+		run(&sk, 1, &sp, 0, 0, 1, &out);
+		mag = out.a_altz_d_q16 < 0 ? -out.a_altz_d_q16 : out.a_altz_d_q16;
+		if (!out.valid || out.a_altz_d_q16 >= 0 || !near_i(mag, 98467, 3)) {
+			printf("I K1 minus out=%d\n", out.a_altz_d_q16);
+			fail("I K1 minus");
+		}
+		printf("I K1 minus output=%d Q16\n", out.a_altz_d_q16);
 	}
 #endif
 
@@ -167,6 +192,19 @@ int main(void)
 		run(&sd, 1, &sp, 0, -1, 1, &out);
 		if (!near_i(out.a_altz_d_q16, 196605, 3))
 			fail("D recovery first tick");
+
+		// Kd=0.1、实测 NED 垂速增加 66 个 Q16 LSB、给定为零：
+		// P≈-198 Q16，D≈-1320 Q16，合计≈-1518 Q16（约 -0.0232 m/s²）。
+		AltitudeMcPosControl_Init(&sd);
+		set_sp(&sp, 0, 0, 0, 1);
+		run(&sd, 1, &sp, 0, 0, 1, &out);
+		run(&sd, 1, &sp, 0, -66, 1, &out);
+		if (!out.valid || !near_i(out.a_altz_d_q16, -1518, 5)) {
+			printf("D 66LSB out=%d\n", out.a_altz_d_q16);
+			fail("D 66 LSB derivative");
+		}
+		printf("D 66LSB output=%d Q16 (P~-198, D~-1320)\n",
+			   out.a_altz_d_q16);
 	}
 #endif
 

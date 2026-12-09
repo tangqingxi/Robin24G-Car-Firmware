@@ -161,6 +161,121 @@ static u8 alt_add3_checked(s32 a, s32 b, s32 c, s32 *out)
 	return alt_add_checked(a, b, &t) && alt_add_checked(t, c, out);
 }
 
+/*
+ * 有符号 Q16×Q16 乘积拆成 Q16 整数部分和 16 位小数余数。
+ * 输入乘积可超过 s32；只要 (a×b)>>16 可表示就返回成功。
+ * q16 对应物理量整数部分，frac 单位为 1/65536 个 Q16 LSB。
+ */
+static u8 alt_mul_to_q16_frac(s32 a, s32 b, s32 *q16, s32 *frac)
+{
+	u8 neg = ((a < 0) != (b < 0)) ? 1u : 0u;
+	u32 lo, hi, q, f;
+	s32 out;
+
+	alt_prod_u32(alt_abs_u32(a), alt_abs_u32(b), &lo, &hi);
+	if (hi >> 16) return 0;  // 结果整数部分超过 32 位
+	q = (hi << 16) | (lo >> 16);
+	f = lo & 0xFFFFu;
+	if (!neg && q > 0x7FFFFFFFu) return 0;
+	if (neg && (q > 0x80000000u
+				|| (q == 0x80000000u && f != 0u))) return 0;
+	if (neg) {
+		if (q == 0x80000000u) out = ALT_S32_MIN;
+		else out = -(s32)q;
+	} else {
+		out = (s32)q;
+	}
+	*q16 = out;
+	// 小数余数带符号：负数乘积不能只保留幅值，否则 I/D 方向会反。
+	*frac = neg ? -(s32)f : (s32)f;
+	return 1;
+}
+
+/*
+ * 积分单拍更新：I[k] = I[k-1] + Ki × e_v × dt。
+ * 把 Ki×e_v 拆成 Q16 整数 rate 和 16 位小数 frac；
+ * 增量先按 Q16 整数部分累加，再把 (B%10000)×65536 + frac×dt
+ * 存入 i_rem。i_rem 的单位是 1/(65536×10000) 个 Q16 LSB。
+ * dt 单位是 100 µs 计数；i_q16 单位是 Q16 m/s²。
+ */
+static u8 alt_integral_step(AltitudeMcPosControlState *s, s32 e_v,
+							s32 dt_100us, s32 *i_next)
+{
+	s32 rate, q, r, a, b, inc, rem, rem_part;
+	s32 rem_frac, rem_total, carry;
+	s32 frac;
+
+	if (!alt_mul_to_q16_frac(ALT_KVI_Q16, e_v, &rate, &frac)) return 0;
+	q = rate / 10000;
+	r = rate % 10000;
+	if (!alt_mul32_checked(q, dt_100us, &a)
+		|| !alt_mul32_checked(r, dt_100us, &b)
+		|| !alt_mul32_checked(b % 10000, 65536, &rem_part)
+		|| !alt_mul32_checked((s32)frac, dt_100us, &rem_frac)
+		|| !alt_add_checked(rem_part, rem_frac, &rem)
+		|| !alt_add_checked(s->i_rem, rem, &rem_total)) {
+		return 0;
+	}
+	if (!alt_add_checked(a, b / 10000, &inc)) return 0;
+	carry = rem_total / 655360000;  // 65536 × 10000
+	s->i_rem = rem_total - carry * 655360000;
+	if (!alt_add_checked(s->i_q16, inc, i_next)
+		|| !alt_add_checked(*i_next, carry, i_next)) {
+		return 0;
+	}
+	return 1;
+}
+
+/*
+ * 微分单拍更新：D = -Kd × (v_D[k] - v_D[k-1]) / dt。
+ * Kd×Δv 先拆成 Q16 整数 rate 和 16 位小数 frac，分别除以 dt 后再合并，
+ * 避免“余数×10000”先溢出。首个有效拍只记录垂速，D=0。
+ * dt 单位是 100 µs 计数；D 单位是 Q16 m/s²。
+ */
+static u8 alt_derivative_step(AltitudeMcPosControlState *s, s32 vd,
+							  s32 dt_100us, s32 *d_term)
+{
+	s32 dv, rate, main_part, extra_part, den, ddiv;
+	s32 frac;
+
+	if (!s->have_prev) {
+		s->v_prev_q16 = vd;
+		s->have_prev = 1;
+		*d_term = 0;
+		return 1;
+	}
+	if (!alt_sub_checked(vd, s->v_prev_q16, &dv)
+		|| !alt_mul_to_q16_frac(ALT_KVD_Q16, dv, &rate, &frac)
+		|| !alt_mul_div_checked(rate, 10000, dt_100us, &main_part)
+		|| !alt_mul32_checked(65536, dt_100us, &den)
+		|| !alt_mul_div_checked((s32)frac, 10000, den, &extra_part)
+		|| !alt_add_checked(main_part, extra_part, &ddiv)
+		|| !alt_neg_checked(ddiv, d_term)) {
+		return 0;
+	}
+	s->v_prev_q16 = vd;
+	return 1;
+}
+
+/* 选择目标垂速：优先锁高高度 P 环，否则用离中杆量垂速。 */
+static u8 alt_target_vd(const ManualSetpointOutput *sp, s32 z, s32 *vcmd)
+{
+	if (sp->z_ref_valid) {
+		s32 dz;
+
+		if (!alt_sub_checked(sp->z_ref_q16, z, &dz)
+			|| !alt_mul_q16_checked(ALT_KZ_Q16, dz, vcmd)) {
+			return 0;
+		}
+		return 1;
+	}
+	if (sp->vz_valid) {
+		*vcmd = sp->vz_d_q16;
+		return 1;
+	}
+	return 0;
+}
+
 /* 检查失败统一跳到 invalid 清理，避免每个公式后重复写重置代码。 */
 #define ALT_TRY(expr) do { if (!(expr)) goto invalid; } while (0)
 
@@ -199,9 +314,8 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 								 u32 dt_ticks,
 								 AltitudeMcPosControlOutput *out)
 {
-	s32 z, vd, vcmd, e, p_term, i_next, d_term, dv, sum;
+	s32 z, vd, vcmd, e, p_term, i_next, d_term, sum;
 	s32 dt_100us;
-	u8 use_height;
 
 	if (!out) return;
 	if (!s) {
@@ -216,78 +330,27 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 	}
 	ALT_TRY(alt_dt_100us(dt_ticks, &dt_100us));
 
-	/* 边界只转换一次：气压估计 h/v_up 向上为正，内部 NED 向下为正。 */
+	// z = -h，v_D = -v_up；输入向上为正，内部 NED 向下为正。
 	ALT_TRY(alt_neg_checked(h_q16, &z));
 	ALT_TRY(alt_neg_checked(v_up_q16, &vd));
 
-	use_height = sp->z_ref_valid ? 1u : 0u;
-	if (use_height) {
-		s32 dz;
-
-		// z_ref_q16 是 ManualSetpoint 锁存时写入的 -h，已经是 NED Q16 m；
-		// 当前 z=-h_q16 也是 NED Q16 m。二者相减得到
-		// dz=z_ref-z（Q16 m），向下为正：目标在下方时 dz>0。
-		ALT_TRY(alt_sub_checked(sp->z_ref_q16, z, &dz));
-		// v_D,d = K_z × (z_ref - z)，K_z 为 Q16 1/s。
-		ALT_TRY(alt_mul_q16_checked(ALT_KZ_Q16, dz, &vcmd));
-	} else if (sp->vz_valid) {
-		// 离中路径：直接采用 ManualSetpoint 的 NED 垂速给定，不做限幅。
-		vcmd = sp->vz_d_q16;
-	} else {
-		alt_reset(s, out);
-		return;
-	}
+	// 目标垂速：锁高时 v_D,d = K_z × (z_ref-z)，否则直接用杆量垂速。
+	ALT_TRY(alt_target_vd(sp, z, &vcmd));
 	out->vz_d_q16 = vcmd;
 
-	// e_v = v_D,d - v_D，单位 Q16 m/s。
+	// e_v = v_D,d - v_D。
 	ALT_TRY(alt_sub_checked(vcmd, vd, &e));
-	// P = K_vp × e_v，K_vp 为 Q16 1/s。
+
+	// P = K_vp × e_v。
 	ALT_TRY(alt_mul_q16_checked(ALT_KVP_Q16, e, &p_term));
 
-	// D = -K_vd × Δv_D / dt。
-	// 先保留 K_vd×Δv 的 Q32 乘积，除以实际 dt 后再转换 Q16；
-	// 首个有效拍只初始化历史，D 为零。
-	if (!s->have_prev) {
-		s->v_prev_q16 = vd;
-		s->have_prev = 1;
-		d_term = 0;
-	} else {
-		s32 prod, den, ddiv;
+	// D = -K_vd × Δv_D / dt；首拍只建立历史。
+	ALT_TRY(alt_derivative_step(s, vd, dt_100us, &d_term));
 
-		ALT_TRY(alt_sub_checked(vd, s->v_prev_q16, &dv));
-		ALT_TRY(alt_mul32_checked(ALT_KVD_Q16, dv, &prod));
-		ALT_TRY(alt_mul32_checked(65536, (s32)dt_100us, &den));
-		ALT_TRY(alt_mul_div_checked(prod, 10000, den, &ddiv));
-		ALT_TRY(alt_neg_checked(ddiv, &d_term));
-		s->v_prev_q16 = vd;
-	}
+	// I = I_prev + K_vi × e_v × dt；保留跨拍余数。
+	ALT_TRY(alt_integral_step(s, e, dt_100us, &i_next));
 
-	// I 每拍增加 K_vi × e_v × dt。积分增量在 Q16 下可能小于 1 LSB，
-	// 因此保留跨拍余数：
-	//   rate_num = K_vi(Q16) × e_v(Q16)，Q32；
-	//   increment = rate_num × dt_100us / (65536 × 10000)。
-	// 先拆 rate_num/10000 与余数，避免 Q32×dt 溢出；
-	// i_rem 的单位是 1/(65536×10000) 个 Q16 LSB。
-	{
-		s32 rate_num, q, r, a, b, inc, rem, rem_part;
-		s32 rem_total, carry;
-
-		ALT_TRY(alt_mul32_checked(ALT_KVI_Q16, e, &rate_num));
-		q = rate_num / 10000;
-		r = rate_num % 10000;
-		ALT_TRY(alt_mul32_checked(q, (s32)dt_100us, &a));
-		ALT_TRY(alt_mul32_checked(r, (s32)dt_100us, &b));
-		inc = a / 65536;
-		rem_part = (a % 65536) * 10000;
-		ALT_TRY(alt_add_checked(rem_part, b, &rem));
-		ALT_TRY(alt_add_checked(s->i_rem, rem, &rem_total));
-		carry = rem_total / 655360000;  // 65536 × 10000
-		s->i_rem = rem_total - carry * 655360000;
-		ALT_TRY(alt_add_checked(s->i_q16, inc, &i_next));
-		ALT_TRY(alt_add_checked(i_next, carry, &i_next));
-	}
-
-	// a_altz = P + I + D；不夹 P/I/D、不夹积分状态、不夹输出。
+	// a_altz_d = P + I + D；不夹 P/I/D、积分状态或输出。
 	ALT_TRY(alt_add3_checked(p_term, i_next, d_term, &sum));
 	s->i_q16 = i_next;
 	out->a_altz_d_q16 = sum;
