@@ -52,6 +52,8 @@ try {
     Invoke-Case 'flight_order' @(
         (Join-Path $Here 'test_flight_order.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Flight 'ManualSetpoint.c'),
+        (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Estimation 'AttitudeEstimate.c'),
         (Join-Path $Measurement 'ImuMeasure.c'),
@@ -154,6 +156,23 @@ try {
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_ATT_KP_BENCH=1')
 
+    Invoke-Case 'manual_setpoint' @(
+        (Join-Path $Here 'test_manual_setpoint.c'),
+        (Join-Path $Flight 'ManualSetpoint.c'),
+        (Join-Path $Control 'MotorMixer.c'),
+        (Join-Path $Estimation 'UserEuler.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-fpack-struct')
+
+    Invoke-Case 'manual_setpoint_max_cfg' @(
+        (Join-Path $Here 'test_manual_setpoint.c'),
+        (Join-Path $Flight 'ManualSetpoint.c'),
+        (Join-Path $Control 'MotorMixer.c'),
+        (Join-Path $Estimation 'UserEuler.c')
+    ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
+        '-DC_FLIGHT_CONTROL_EN=1', '-DFLIGHT_MAX_TILT_DEG100=4500',
+        '-fpack-struct')
+
     Invoke-Case 'thrust_alloc' @(
         (Join-Path $Here 'test_thrust_alloc.c'),
         (Join-Path $Control 'MotorMixer.c')
@@ -163,6 +182,8 @@ try {
     $startupSources = @(
         (Join-Path $Here 'test_flight_startup.c'),
         (Join-Path $Flight 'FlightLoop.c'),
+        (Join-Path $Flight 'ManualSetpoint.c'),
+        (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Measurement 'AttitudeTelemetry.c'),
         (Join-Path $Estimation 'AttitudeEstimate.c'),
         (Join-Path $Measurement 'ImuMeasure.c'),

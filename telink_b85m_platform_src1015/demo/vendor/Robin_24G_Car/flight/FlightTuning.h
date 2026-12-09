@@ -127,6 +127,33 @@
 #define FLIGHT_LINK_TIMEOUT_MS          500
 
 /* ------------------------------------------------------------------------- */
+/* 手动给定（ManualSetpoint）                                                */
+/* ------------------------------------------------------------------------- */
+/* 杆量满量程沿用 RcInput/MotorMixer 的 MOTOR_STICK_MAX=307，不在此重复。
+ * 右滚、前推、右偏航、上推油门为正；Q15 的 32768 留在实现内部。 */
+
+/* 两种模式共用的最大倾角，单位 0.01°；初值 3000=30°。
+ * Stabilized 直接使用；Altitude 的 g·tan(倾角) 由该值在初始化时派生。
+ * 允许构建覆盖以验证最大值；上限 4500=45°，避免 tan 奇异和定点溢出。 */
+#ifndef FLIGHT_MAX_TILT_DEG100
+#define FLIGHT_MAX_TILT_DEG100          3000
+#endif
+#if FLIGHT_MAX_TILT_DEG100 <= 0 || FLIGHT_MAX_TILT_DEG100 > 4500
+#error "FLIGHT_MAX_TILT_DEG100 必须在 (0, 4500] 内"
+#endif
+
+/* 两种模式共用：偏航满杆角速度 3 rad/s，Q10 初值 3072。 */
+#define FLIGHT_YAW_STICK_RATE_GAIN_Q10  3072
+
+/* Altitude：油门中位死区 ±30 个解码杆量单位。 */
+#define FLIGHT_ALT_STICK_DEADBAND       30
+/* Altitude：离中满杆目标垂速，初值上升 500 mm/s、下降 250 mm/s。 */
+#define FLIGHT_ALT_VZ_UP_MM_S           500
+#define FLIGHT_ALT_VZ_DOWN_MM_S         250
+/* Altitude：回中制动后，估计垂速进入 ±50 mm/s 才锁高；台架初值待板测。 */
+#define FLIGHT_ALT_LOCK_VZ_MM_S         50
+
+/* ------------------------------------------------------------------------- */
 /* 垂向估计                                                                  */
 /* ------------------------------------------------------------------------- */
 

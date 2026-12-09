@@ -75,6 +75,10 @@ static ModeEchoEvent s_mode_echo_q[MODE_ECHO_QUEUE_LEN];
 static u8 s_mode_echo_head;
 static u8 s_mode_echo_tail;
 
+// 手动给定状态与输出；本轮只生成给定，不参与电机输出。
+static ManualSetpointState s_manual_sp;
+static ManualSetpointOutput s_manual_sp_out;
+
 static void mode_echo_push(u8 boot, u8 from, u8 to)
 {
 	u8 next = (u8)((s_mode_echo_tail + 1u) % MODE_ECHO_QUEUE_LEN);
@@ -133,6 +137,11 @@ unsigned char FlightLoop_GetMode(void)
 	return s_flight_mode;
 }
 
+const ManualSetpointOutput *FlightLoop_GetManualSetpoint(void)
+{
+	return &s_manual_sp_out;
+}
+
 // 编译期锁住指针接口的 4 字节地址；若以后增删成员导致偏移变化，构建直接失败。
 #define FLIGHT_ALIGN4(expr) ((expr) & 3u)
 typedef char flight_align_rc[FLIGHT_ALIGN4(__builtin_offsetof(FlightLoopState, rc)) ? -1 : 1];
@@ -153,6 +162,8 @@ static void flight_state_reset(void)
 
 	RcInput_Init(&s_fl.rc);
 	FlightSafety_Init(&s_fl.safety);
+	ManualSetpoint_Init(&s_manual_sp);
+	memset(&s_manual_sp_out, 0, sizeof(s_manual_sp_out));
 
 	AttitudeEstimate_Init(&s_fl.attitude);
 	s_fl.stats_init = 0;
@@ -308,6 +319,9 @@ void FlightLoop_Process(void)
 	// → 四路 0 输出 → 气压/UART。
 	u32 now, planned;
 	u8 att_updated = 0;
+	s32 h_q16 = 0;
+	s32 v_up_q16 = 0;
+	u8 vert_valid = 0;
 #ifdef FLIGHT_STARTUP_TEST
 	s_replay_att_updated = 0;
 #endif
@@ -385,15 +399,31 @@ void FlightLoop_Process(void)
 #endif
 
 #if C_FLIGHT_BARO_EN
-	// 只更新高度/垂速估计，不读取控制目标。
-	BaroVerticalEstimate_Step(now);
+	// 更新高度/垂速估计，并把同拍结果交给手动给定模块。
+	{
+		u32 sample_tick;
+
+		BaroVerticalEstimate_Step(now);
+		vert_valid = BaroVerticalEstimate_GetControl(
+			now, &h_q16, &v_up_q16, &sample_tick);
+		(void)sample_tick;
+	}
 #endif
 
 	FlightSafety_UpdateFaults(&s_fl.safety, s_fl.rc.link, s_fl.rc.cmd_ok,
 							  att_updated);
 
+	// 生成两种模式的手动给定；给定无效不影响上方 K3 模式切换。
+	ManualSetpoint_Update(&s_manual_sp, s_flight_mode, s_fl.rc.cmd,
+						  (u8)(s_fl.rc.link && s_fl.rc.cmd_ok),
+						  AttitudeEstimate_GetState(&s_fl.attitude),
+						  (u8)(att_updated
+							   && AttitudeEstimate_IsReady(&s_fl.attitude)),
+						  h_q16, v_up_q16, vert_valid,
+						  &s_manual_sp_out);
+
 	// 当前没有闭环控制器：无论杆量、解锁或按键，四路固定为 0。
-	// 后续新控制器从本行之后、flight_zero_output() 之前接入。
+	// 后续新控制器从 flight_zero_output() 之前接入。
 	flight_zero_output();
 
 #if C_FLIGHT_BARO_EN
@@ -478,6 +508,8 @@ void FlightLoop_OrderTestReset(void)
 {
 	RcInput_Init(&s_fl.rc);
 	FlightSafety_Init(&s_fl.safety);
+	ManualSetpoint_Init(&s_manual_sp);
+	memset(&s_manual_sp_out, 0, sizeof(s_manual_sp_out));
 	FlightSafety_InitPwm(&s_fl.safety);
 	s_fl.attitude.att.ready = 1;
 	s_fl.rc.link = 1;

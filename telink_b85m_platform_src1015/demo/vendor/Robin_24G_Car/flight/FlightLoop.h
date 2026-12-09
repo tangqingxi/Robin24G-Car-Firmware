@@ -2,10 +2,7 @@
 #define FLIGHT_LOOP_H
 
 #include "FlightConfig.h"
-
-// 飞行模式：本轮只维护状态和串口回显，不接入任何控制量。
-#define FLIGHT_MODE_STABILIZED  0u
-#define FLIGHT_MODE_ALTITUDE    1u
+#include "ManualSetpoint.h"
 
 void FlightLoop_Init(void);
 void FlightLoop_Process(void);
@@ -19,5 +16,8 @@ void FlightLoop_GetDiagStatus(unsigned char *armed, unsigned short pwm[4],
 							  unsigned short *missed_ticks);
 /* 当前飞行模式；供主机回归和地面工具读取。 */
 unsigned char FlightLoop_GetMode(void);
+
+/* 当前拍手动给定；供后续控制器读取，只读，不改变控制行为。 */
+const ManualSetpointOutput *FlightLoop_GetManualSetpoint(void);
 
 #endif /* FLIGHT_LOOP_H */
