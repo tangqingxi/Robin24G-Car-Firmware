@@ -153,6 +153,17 @@ static u8 alt_dt_100us(u32 dt_ticks, s32 *out)
 	return 1;
 }
 
+/* 三项 Q16 加法，任一步溢出返回 0。 */
+static u8 alt_add3_checked(s32 a, s32 b, s32 c, s32 *out)
+{
+	s32 t;
+
+	return alt_add_checked(a, b, &t) && alt_add_checked(t, c, out);
+}
+
+/* 检查失败统一跳到 invalid 清理，避免每个公式后重复写重置代码。 */
+#define ALT_TRY(expr) do { if (!(expr)) goto invalid; } while (0)
+
 static void alt_reset(AltitudeMcPosControlState *s, AltitudeMcPosControlOutput *out)
 {
 	s->i_q16 = 0;
@@ -203,17 +214,11 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 		alt_reset(s, out);
 		return;
 	}
-	if (!alt_dt_100us(dt_ticks, &dt_100us)) {
-		alt_reset(s, out);
-		return;
-	}
+	ALT_TRY(alt_dt_100us(dt_ticks, &dt_100us));
 
 	/* 边界只转换一次：气压估计 h/v_up 向上为正，内部 NED 向下为正。 */
-	if (!alt_neg_checked(h_q16, &z)
-		|| !alt_neg_checked(v_up_q16, &vd)) {
-		alt_reset(s, out);
-		return;
-	}
+	ALT_TRY(alt_neg_checked(h_q16, &z));
+	ALT_TRY(alt_neg_checked(v_up_q16, &vd));
 
 	use_height = sp->z_ref_valid ? 1u : 0u;
 	if (use_height) {
@@ -222,15 +227,9 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 		// z_ref_q16 是 ManualSetpoint 锁存时写入的 -h，已经是 NED Q16 m；
 		// 当前 z=-h_q16 也是 NED Q16 m。二者相减得到
 		// dz=z_ref-z（Q16 m），向下为正：目标在下方时 dz>0。
-		if (!alt_sub_checked(sp->z_ref_q16, z, &dz)) {
-			alt_reset(s, out);
-			return;
-		}
+		ALT_TRY(alt_sub_checked(sp->z_ref_q16, z, &dz));
 		// v_D,d = K_z × (z_ref - z)，K_z 为 Q16 1/s。
-		if (!alt_mul_q16_checked(ALT_KZ_Q16, dz, &vcmd)) {
-			alt_reset(s, out);
-			return;
-		}
+		ALT_TRY(alt_mul_q16_checked(ALT_KZ_Q16, dz, &vcmd));
 	} else if (sp->vz_valid) {
 		// 离中路径：直接采用 ManualSetpoint 的 NED 垂速给定，不做限幅。
 		vcmd = sp->vz_d_q16;
@@ -241,15 +240,9 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 	out->vz_d_q16 = vcmd;
 
 	// e_v = v_D,d - v_D，单位 Q16 m/s。
-	if (!alt_sub_checked(vcmd, vd, &e)) {
-		alt_reset(s, out);
-		return;
-	}
+	ALT_TRY(alt_sub_checked(vcmd, vd, &e));
 	// P = K_vp × e_v，K_vp 为 Q16 1/s。
-	if (!alt_mul_q16_checked(ALT_KVP_Q16, e, &p_term)) {
-		alt_reset(s, out);
-		return;
-	}
+	ALT_TRY(alt_mul_q16_checked(ALT_KVP_Q16, e, &p_term));
 
 	// D = -K_vd × Δv_D / dt。
 	// 先保留 K_vd×Δv 的 Q32 乘积，除以实际 dt 后再转换 Q16；
@@ -261,14 +254,11 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 	} else {
 		s32 prod, den, ddiv;
 
-		if (!alt_sub_checked(vd, s->v_prev_q16, &dv)
-			|| !alt_mul32_checked(ALT_KVD_Q16, dv, &prod)
-			|| !alt_mul32_checked(65536, (s32)dt_100us, &den)
-			|| !alt_mul_div_checked(prod, 10000, den, &ddiv)
-			|| !alt_neg_checked(ddiv, &d_term)) {
-			alt_reset(s, out);
-			return;
-		}
+		ALT_TRY(alt_sub_checked(vd, s->v_prev_q16, &dv));
+		ALT_TRY(alt_mul32_checked(ALT_KVD_Q16, dv, &prod));
+		ALT_TRY(alt_mul32_checked(65536, (s32)dt_100us, &den));
+		ALT_TRY(alt_mul_div_checked(prod, 10000, den, &ddiv));
+		ALT_TRY(alt_neg_checked(ddiv, &d_term));
 		s->v_prev_q16 = vd;
 	}
 
@@ -282,40 +272,28 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 		s32 rate_num, q, r, a, b, inc, rem, rem_part;
 		s32 rem_total, carry;
 
-		if (!alt_mul32_checked(ALT_KVI_Q16, e, &rate_num)) {
-			alt_reset(s, out);
-			return;
-		}
+		ALT_TRY(alt_mul32_checked(ALT_KVI_Q16, e, &rate_num));
 		q = rate_num / 10000;
 		r = rate_num % 10000;
-		if (!alt_mul32_checked(q, (s32)dt_100us, &a)
-			|| !alt_mul32_checked(r, (s32)dt_100us, &b)) {
-			alt_reset(s, out);
-			return;
-		}
+		ALT_TRY(alt_mul32_checked(q, (s32)dt_100us, &a));
+		ALT_TRY(alt_mul32_checked(r, (s32)dt_100us, &b));
 		inc = a / 65536;
 		rem_part = (a % 65536) * 10000;
-		if (!alt_add_checked(rem_part, b, &rem)
-			|| !alt_add_checked(s->i_rem, rem, &rem_total)) {
-			alt_reset(s, out);
-			return;
-		}
+		ALT_TRY(alt_add_checked(rem_part, b, &rem));
+		ALT_TRY(alt_add_checked(s->i_rem, rem, &rem_total));
 		carry = rem_total / 655360000;  // 65536 × 10000
 		s->i_rem = rem_total - carry * 655360000;
-		if (!alt_add_checked(s->i_q16, inc, &i_next)
-			|| !alt_add_checked(i_next, carry, &i_next)) {
-			alt_reset(s, out);
-			return;
-		}
+		ALT_TRY(alt_add_checked(s->i_q16, inc, &i_next));
+		ALT_TRY(alt_add_checked(i_next, carry, &i_next));
 	}
 
-	// 三项直接相加，不夹 P/I/D、不夹积分状态、不夹输出。
-	if (!alt_add_checked(p_term, i_next, &sum)
-		|| !alt_add_checked(sum, d_term, &sum)) {
-		alt_reset(s, out);
-		return;
-	}
+	// a_altz = P + I + D；不夹 P/I/D、不夹积分状态、不夹输出。
+	ALT_TRY(alt_add3_checked(p_term, i_next, d_term, &sum));
 	s->i_q16 = i_next;
 	out->a_altz_d_q16 = sum;
 	out->valid = 1;
+	return;
+
+invalid:
+	alt_reset(s, out);
 }
