@@ -51,6 +51,27 @@ int main(void)
 	MotorMixer_AllocateThrust(t_high, tau, &o);
 	if (four_equal(&o, MOTOR_PWM_MAX, "最高杆")) return 1;
 
+	// 总推力 ⇄ 共同 PWM/等效油门：与正式混控和手动映射一致。
+	if (MotorMixer_CommonPwmFromTotalQ16(t_low) != 0
+		|| MotorMixer_CommonPwmFromTotalQ16(t_mid) != MODEL_HOVER_PWM
+		|| MotorMixer_CommonPwmFromTotalQ16(t_high) != MOTOR_PWM_MAX)
+		fail("共同 PWM 反解不一致");
+	if (MotorMixer_ThrottleQ8FromTotalQ16(t_low)
+			!= -(s32)MOTOR_STICK_MAX * 256
+		|| MotorMixer_ThrottleQ8FromTotalQ16(t_mid) != 0
+		|| MotorMixer_ThrottleQ8FromTotalQ16(t_high)
+			!= (s32)MOTOR_STICK_MAX * 256)
+		fail("等效油门反解端点不一致");
+	for (int s = -MOTOR_STICK_MAX; s <= MOTOR_STICK_MAX; s += 37) {
+		s32 back = MotorMixer_ThrottleQ8FromTotalQ16(
+			MotorMixer_ManualThrustQ16(s));
+
+		if (back < s * 256 - 256 || back > s * 256 + 256) {
+			printf("FAIL throttle inverse s=%d back=%d\n", s, back);
+			return 1;
+		}
+	}
+
 	// 手动最低杆：即使有姿态力矩，四路实际也必须为 0。
 	tau[0] = 5000;
 	tau[1] = -4000;

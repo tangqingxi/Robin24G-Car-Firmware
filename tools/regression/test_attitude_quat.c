@@ -205,6 +205,56 @@ int main(void)
 		}
 	}
 
+	// 偏航积分跨拍余数：±1 小杆长时间积分应对称，且不能每拍截断为 0。
+	{
+		AttitudeControl a, b;
+		int plus10, minus10;
+
+		AttitudeControl_Init(&a);
+		sticks(&a, 1, 0, 0);
+		for (int i = 0; i < 10; i++) {
+			run(&a, &level, MOTOR_HOVER_THRUST_Q16, 1);
+		}
+		plus10 = a.yaw_deg100;
+		if (plus10 <= 0) {
+			printf("FAIL yaw +1 integration=%d\n", plus10);
+			return 1;
+		}
+		for (int i = 0; i < 1990; i++) {
+			run(&a, &level, MOTOR_HOVER_THRUST_Q16, 1);
+		}
+		// 10 s、0.00977 rad/s ≈ 559 个 0.01°；允许 ±2 个 LSB 误差。
+		if (abs_i(a.yaw_deg100 - 559) > 2) {
+			printf("FAIL yaw +1 long integration=%d want 559\n",
+				   a.yaw_deg100);
+			return 1;
+		}
+		plus10 = a.yaw_deg100;
+
+		AttitudeControl_Init(&b);
+		sticks(&b, -1, 0, 0);
+		for (int i = 0; i < 2000; i++) {
+			run(&b, &level, MOTOR_HOVER_THRUST_Q16, 1);
+		}
+		minus10 = b.yaw_deg100;
+		if (abs_i(minus10 + a.yaw_deg100) > 1) {
+			printf("FAIL yaw ±1 symmetry plus=%d minus=%d\n",
+				   a.yaw_deg100, minus10);
+			return 1;
+		}
+		// 反向再积 10 s 应回到 0 附近，证明余数没有被丢弃。
+		sticks(&a, -1, 0, 0);
+		for (int i = 0; i < 2000; i++) {
+			run(&a, &level, MOTOR_HOVER_THRUST_Q16, 1);
+		}
+		if (abs_i(a.yaw_deg100) > 1) {
+			printf("FAIL yaw ±1 return=%d\n", a.yaw_deg100);
+			return 1;
+		}
+		printf("yaw remainder: +10s=%d, -10s=%d, back=%d\n",
+			   plus10, minus10, a.yaw_deg100);
+	}
+
 	printf("PASS attitude quat: roll/pitch=%d/%d Kp=%d/%d yaw=%d, "
 		   "tilt ff=%d/%d/%d\n",
 		   roll_target, pitch_target, FLIGHT_ATT_KP_ROLL_Q8,

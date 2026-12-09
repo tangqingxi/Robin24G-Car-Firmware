@@ -21,8 +21,15 @@ def check_elf(elf, nm):
     elf = Path(elf)
     if not elf.exists():
         return f"ELF 不存在：{elf}"
-    result = subprocess.run([str(nm), str(elf)], capture_output=True,
-                            text=True, errors="replace")
+    # IoT Studio 普通构建一般把 tc32-elf-nm 放在 PATH；独立构建显式传入。
+    nm_exe = str(nm)
+    if not Path(nm_exe).exists():
+        nm_exe = "tc32-elf-nm"
+    try:
+        result = subprocess.run([nm_exe, str(elf)], capture_output=True,
+                                text=True, errors="replace")
+    except OSError as exc:
+        return f"nm 无法执行：{exc}"
     if result.returncode != 0:
         return f"nm 失败：{result.stderr.strip()}"
     symbols = set()

@@ -76,6 +76,8 @@ typedef struct __attribute__((aligned(4))) {
 } FlightLoopState;
 
 static FlightLoopState s_fl;
+// 上一控制拍实际请求的总推力，Q16 N；K3 接管首拍继承它。
+static s32 s_prev_total_thrust_q16;
 
 // 编译期锁住指针接口的 4 字节地址；若以后增删成员导致偏移变化，构建直接失败。
 #define FLIGHT_ALIGN4(expr) ((expr) & 3u)
@@ -107,6 +109,7 @@ static void flight_state_reset(void)
 	s_fl.max_gap_ms = 0;
 	s_fl.missed_ticks = 0;
 	s_fl.last_actual = 0;
+	s_prev_total_thrust_q16 = 0;
 	ImuMeasure_Init(&s_fl.imu);
 	for (i = 0; i < 3; i++) {
 		s_fl.rate[i] = 0;
@@ -256,6 +259,9 @@ void FlightLoop_Process(void)
 	u8 ctrl_ok = 0;
 	s32 thr_cmd;
 	s32 total_thrust_q16;
+	s32 k3_prev_total_q16 = 0;
+	s32 k3_first_total_q16 = 0;
+	u8 k3_event = 0;
 	u32 att_dt_ticks = 0;
 	u8 thrust_limited = 0;
 	int i;
@@ -372,15 +378,27 @@ void FlightLoop_Process(void)
 			(s_fl.rc.link && s_fl.rc.cmd_ok) ? 1u : 0u,
 			AttitudeEstimate_IsReady(&s_fl.attitude),
 			vertical_ready, vertical_h_q16, vertical_vz_q16,
-			s_fl.rc.cmd[0]);
+			s_fl.rc.cmd[0], s_prev_total_thrust_q16);
 		s_vertical_key_press = 0;
 		// 垂向控制输出进入实际混控，之后仍由 FlightSafety 处理。
 		thr_cmd = vertical_throttle;
+		// 取走本拍模式事件；接管首拍直接继承上一拍请求总推力，
+		// 当前油门只参与垂向目标，不再改变首拍推力。
+		k3_event = VerticalControl_TakeEvent(&s_vertical_control);
 	}
 #endif
 
 	// 手动/ K3 的虚拟油门统一换算成总推力；零推力时外环暂停偏航积分。
 	total_thrust_q16 = MotorMixer_ManualThrustQ16(thr_cmd);
+	if (k3_event == VERTICAL_EVENT_ENTRY) {
+		total_thrust_q16 = s_prev_total_thrust_q16;
+	}
+	if (k3_event != VERTICAL_EVENT_NONE) {
+		k3_prev_total_q16 = s_prev_total_thrust_q16;
+		k3_first_total_q16 = total_thrust_q16;
+	}
+	// 保存本拍请求总推力，供下一拍 K3 接管或退出事件记录使用。
+	s_prev_total_thrust_q16 = total_thrust_q16;
 	if (att_updated && s_fl.rc.link && s_fl.rc.cmd_ok) {
 		AttitudeControl_Update(&s_fl.attc,
 							   AttitudeEstimate_GetState(&s_fl.attitude),
@@ -496,7 +514,8 @@ void FlightLoop_Process(void)
 								s_fl.rc.cmd, total_thrust_q16,
 								&s_fl.attc, s_fl.rate_torque.tau_cmd,
 								s_fl.rate, actual_pwm, thrust_limited,
-								s_fl.missed_ticks);
+								s_fl.missed_ticks, k3_event,
+								k3_prev_total_q16, k3_first_total_q16);
 		ThrustTelemetry_TickEnd(clock_time());
 	}
 #endif

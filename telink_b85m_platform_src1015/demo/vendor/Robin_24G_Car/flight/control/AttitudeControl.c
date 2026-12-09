@@ -24,6 +24,11 @@
 
 #define ATT_ONE          32768
 #define ATT_HALF_DEG100  9000   // 90.00°
+// 偏航积分定点：1 LSB 对应 1/2^20 个 0.01°；dt 与角速度做溢出保护，
+// 正常 5 ms 控制拍和默认 3 rad/s 满杆远低于这两个上限。
+#define ATT_YAW_UNIT              (1 << 20)
+#define ATT_YAW_MAX_DT_100US      750
+#define ATT_YAW_RATE_LIMIT_Q10    4096
 
 static int att_clamp(int v, int lim)
 {
@@ -184,6 +189,8 @@ void AttitudeControl_Init(AttitudeControl *ac)
 	ac->stick_last[1] = 0;
 	ac->stick_yaw_last = 0;
 	ac->yaw_deg100 = 0;
+	ac->yaw_half_rem = 0;
+	ac->yaw_deg_rem = 0;
 	ac->valid = 0;
 	ac->yaw_ref_valid = 0;
 	for (i = 0; i < 4; i++) {
@@ -251,6 +258,9 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
 
 		Euler_GetEulerDeg100(att, &r, &p, &y);
 		ac->yaw_deg100 = y;
+		// 新参考从当前估计航向开始，同时清掉旧参考的积分余数。
+		ac->yaw_half_rem = 0;
+		ac->yaw_deg_rem = 0;
 		att_qz(ac->q_yaw, y);
 		ac->yaw_ref_valid = 1;
 	}
@@ -259,8 +269,29 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
 	if (total_thrust_q16 > 0 && dt_ticks > 0) {
 		s32 dt_100us = (s32)((dt_ticks + FLIGHT_TICKS_PER_100US / 2)
 							 / FLIGHT_TICKS_PER_100US);
-		s32 half = (ac->tgt_yaw_rate * dt_100us * 293) >> 20;
+		s32 rate = ac->tgt_yaw_rate;
+		s32 prod;
+		s32 acc;
+		s32 half;
+		s32 acc_deg;
+		s32 ddeg;
 		s32 dq[4];
+
+		// 溢出保护：正常 5 ms 拍、默认 3 rad/s 满杆远低于上限。
+		if (dt_100us > ATT_YAW_MAX_DT_100US) {
+			dt_100us = ATT_YAW_MAX_DT_100US;
+		}
+		if (rate > ATT_YAW_RATE_LIMIT_Q10) rate = ATT_YAW_RATE_LIMIT_Q10;
+		else if (rate < -ATT_YAW_RATE_LIMIT_Q10) rate = -ATT_YAW_RATE_LIMIT_Q10;
+		prod = rate * dt_100us * 293;
+		// 半角增量保留跨拍余数；有符号除法向零截断，±小杆量严格对称。
+		acc = ac->yaw_half_rem + prod;
+		half = acc / ATT_YAW_UNIT;
+		ac->yaw_half_rem = acc - half * ATT_YAW_UNIT;
+		// 标量航向用整角余数同步累积，避免长期只累加 2×half 造成漂移。
+		acc_deg = ac->yaw_deg_rem + 2 * prod;
+		ddeg = acc_deg / ATT_YAW_UNIT;
+		ac->yaw_deg_rem = acc_deg - ddeg * ATT_YAW_UNIT;
 
 		if (half > ATT_HALF_DEG100) half = ATT_HALF_DEG100;
 		else if (half < -ATT_HALF_DEG100) half = -ATT_HALF_DEG100;
@@ -269,7 +300,7 @@ void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
 		att_qmul(tmp, dq, ac->q_yaw);
 		for (i = 0; i < 4; i++) ac->q_yaw[i] = tmp[i];
 		att_qnorm(ac->q_yaw);
-		ac->yaw_deg100 += 2 * (int)half;
+		ac->yaw_deg100 += ddeg;
 		while (ac->yaw_deg100 > 18000) ac->yaw_deg100 -= 36000;
 		while (ac->yaw_deg100 < -18000) ac->yaw_deg100 += 36000;
 	}
@@ -328,6 +359,8 @@ void AttitudeControl_Inhibit(AttitudeControl *ac)
 	ac->tgt_att[1] = 0;
 	ac->tgt_yaw_rate = 0;
 	ac->yaw_deg100 = 0;
+	ac->yaw_half_rem = 0;
+	ac->yaw_deg_rem = 0;
 	ac->valid = 0;
 	ac->yaw_ref_valid = 0;
 	for (i = 0; i < 4; i++) {

@@ -23,7 +23,6 @@ static s32 s_base_pwm;
 static u8 s_limit_flags;
 static s32 s_vz_target_rem;
 static s32 s_pwm_rem;
-static s32 s_trim_rem;
 static s32 s_trim_q8;
 static s32 s_trim_out_rem;
 static s32 s_vz_i_q16;
@@ -67,7 +66,6 @@ static void vc_reset_state(void)
 	s_limit_flags = 0;
 	s_vz_target_rem = 0;
 	s_pwm_rem = 0;
-	s_trim_rem = 0;
 	s_trim_q8 = 0;
 	s_trim_out_rem = 0;
 	s_vz_i_q16 = 0;
@@ -81,6 +79,7 @@ static void vc_exit_mode(VerticalControl *a, u8 reason)
 	a->exit_reason = reason;
 	a->trim = 0;
 	a->exit_count++;
+	a->event = VERTICAL_EVENT_DISARM_EXIT;
 	vc_reset_state();
 }
 
@@ -105,26 +104,36 @@ static s32 vc_stick_target_vz_ned(s32 thr)
 	return target;
 }
 
-/* 切入初始化：总油门=手动油门，首拍 trim=0；按当拍 P 项反推积分，
- * 使首个控制拍的 P+I=0，避免把切入 P 修正重复叠加到总油门上。 */
-static void vc_entry_track(VerticalControl *a, s32 h_q16, s32 vz_q16, s32 manual)
+/* 切入初始化：基础油门由上一拍请求总推力反解，当前手动杆只决定目标
+ * 垂速/是否中位；首拍 trim=0。按当拍 P 项反推积分，使首个控制拍的
+ * P+I=0，避免把切入 P 修正重复叠加到总油门上。 */
+static void vc_entry_track(VerticalControl *a, s32 h_q16, s32 vz_q16,
+						   s32 manual, s32 prev_total_q16)
 {
 	s32 dead = C_VERTICAL_STICK_CENTER_DEADBAND;
 	s32 vz_ned = -vc_clamp_s32(vz_q16, 5 * 65536);
 	s32 target;
 	s32 p_term;
 	u8 center = (manual >= -dead && manual <= dead) ? 1u : 0u;
+	s32 thr_q8 = MotorMixer_ThrottleQ8FromTotalQ16(prev_total_q16);
 
 	s_center_mode = 0;  // 首个控制拍再按中位沿锁高
 	s_z_ref_ned = -vc_clamp_s32(h_q16, VC_HEIGHT_SAFE_Q16);
 	a->target_h_q16 = h_q16;
-	a->base_throttle = manual;
+	// 基础油门取上一拍总推力的等效值，四舍五入到 1 个杆量单位。
+	a->base_throttle = (thr_q8 >= 0)
+		? ((thr_q8 + 128) / 256)
+		: -(((-thr_q8) + 128) / 256);
 	a->trim = 0;
-	s_base_pwm = MotorMixer_Thrust(manual);
+	// 修正线性化基准用正式总推力映射，不再用旧油门→PWM 曲线。
+	s_base_pwm = MotorMixer_CommonPwmFromTotalQ16(
+		MotorMixer_ManualThrustQ16(a->base_throttle));
+	if (s_base_pwm < MOTOR_PWM_MIN_RUN) {
+		s_base_pwm = MOTOR_PWM_MIN_RUN;
+	}
 	s_limit_flags = center ? 0u : 0x40u;
 	s_vz_target_rem = 0;
 	s_pwm_rem = 0;
-	s_trim_rem = 0;
 	s_trim_q8 = 0;
 	s_trim_out_rem = 0;
 
@@ -233,15 +242,17 @@ static u8 vc_send(VerticalControl *a, u32 now)
 	*p++ = ',';
 	p = vc_put_s32(p, a->base_throttle);
 	*p++ = ',';
-	// 基础 PWM 用切入基础油门换算；总请求油门见 req_thr。
-	p = vc_put_s32(p, MotorMixer_Thrust(a->base_throttle));
+	// 基础 PWM 用正式总推力映射反解；总请求油门见 req_thr。
+	p = vc_put_s32(p, MotorMixer_CommonPwmFromTotalQ16(
+		MotorMixer_ManualThrustQ16(a->base_throttle)));
 	*p++ = ',';
 	p = vc_put_s32(p, a->req_throttle);
 	*p++ = ',';
 	p = vc_put_u32(p, s_limit_flags);
 	*p++ = ',';
-	// hover_pwm 记录切入基础 PWM，offset 固定 0，保留列数兼容旧 CSV。
-	p = vc_put_s32(p, MotorMixer_Thrust(a->base_throttle));
+	// hover_pwm 记录基础 PWM（正式总推力映射），offset 固定 0，保留列数。
+	p = vc_put_s32(p, MotorMixer_CommonPwmFromTotalQ16(
+		MotorMixer_ManualThrustQ16(a->base_throttle)));
 	*p++ = ',';
 	p = vc_put_s32(p, 0);
 	for (u8 i = 0; i < 4; i++) {
@@ -272,14 +283,14 @@ void VerticalControl_Init(VerticalControl *a)
 	a->emit_tick = 0;
 	a->emit_seq = 0;
 	a->pending = 0;
-	a->reserved = 0;
+	a->event = VERTICAL_EVENT_NONE;
 	for (u8 i = 0; i < 4; i++) a->pwm[i] = 0;
 	vc_reset_state();
 }
 
 s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_valid,
 				  u8 att_ready, u8 baro_ok, s32 h_q16, s32 vz_q16,
-				  s32 manual_throttle)
+				  s32 manual_throttle, s32 prev_total_q16)
 {
 	a->last_h_q16 = h_q16;
 	a->last_vz_q16 = vz_q16;
@@ -296,6 +307,7 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 			a->mode = VERTICAL_RETURN;
 			a->exit_reason = VERTICAL_EXIT_SECOND_KEY;
 			a->exit_count++;
+			a->event = VERTICAL_EVENT_KEY_EXIT;
 			a->trim = 0;
 			vc_reset_state();
 			a->req_throttle = a->return_out;
@@ -315,17 +327,19 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 		} else if (!baro_ok) {
 			a->reject_reason = VERTICAL_REJECT_BARO;
 		} else {
-			// 同一控制拍锁存当前滤波高度和当前基础油门；首拍 trim=0。
+			// 同一控制拍锁存当前滤波高度：基础推力继承上一拍请求总推力，
+			// 当前手动杆只参与目标垂速；首拍 trim=0。
 			a->mode = VERTICAL_ACTIVE;
 			a->exit_reason = VERTICAL_EXIT_NONE;
 			a->reject_reason = 0;
 			a->target_h_q16 = h_q16;
-			a->base_throttle = manual_throttle;
 			a->trim = 0;
 			vc_reset_state();
-			vc_entry_track(a, h_q16, vz_q16, manual_throttle);
+			vc_entry_track(a, h_q16, vz_q16, manual_throttle,
+						   prev_total_q16);
 			a->enter_count++;
-			a->req_throttle = vc_clamp_thr(manual_throttle);
+			a->event = VERTICAL_EVENT_ENTRY;
+			a->req_throttle = vc_clamp_thr(a->base_throttle);
 			return a->req_throttle;
 		}
 		a->reject_count++;
@@ -367,6 +381,7 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 		a->mode = VERTICAL_RETURN;
 		a->exit_reason = VERTICAL_EXIT_BARO_INVALID;
 		a->exit_count++;
+		a->event = VERTICAL_EVENT_BARO_EXIT;
 		a->trim = 0;
 		vc_reset_state();
 		a->req_throttle = a->return_out;
@@ -382,8 +397,7 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 		s32 a_cmd_ned;
 		s32 pwm_num;
 		s32 pwm_corr_q8;
-		s32 pwm_q8_limit;
-		s32 trim_num;
+		s32 pwm_gain;
 		s32 trim_target_q8;
 		s32 trim_limit_q8;
 		s32 trim_limit;
@@ -439,8 +453,16 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 			s_vz_target_rem = frac_prod % 65536;
 		}
 
-		// 修正线性化基准取当前实际总油门（切入基础 + 上一拍 PI 修正）。
-		s_base_pwm = MotorMixer_Thrust(a->base_throttle + a->trim);
+		// 修正线性化基准取当前请求总推力对应的共同 PWM；与正式混控
+		// 的 T/4 开方路径一致，不再使用旧油门→PWM 曲线。
+		s_base_pwm = MotorMixer_CommonPwmFromTotalQ16(
+			MotorMixer_ManualThrustQ16(a->base_throttle + a->trim));
+		// 线性化增益在零推力时用最小运行 PWM 兜底，避免失去向上控制权限；
+		// 但目标 PWM 从实际 base（T=0 时为 0）起算，不能凭空加推力。
+		pwm_gain = s_base_pwm;
+		if (pwm_gain < MOTOR_PWM_MIN_RUN) {
+			pwm_gain = MOTOR_PWM_MIN_RUN;
+		}
 
 		// 垂速内环：vz_ref_ned − vz_ned，NED 下正为向下。
 		vz_err_ned = s_target_vz_ned_q16 - vz_ned;
@@ -451,10 +473,12 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 						  + vz_err_ned * C_VERTICAL_VZ_I_NUM;
 			s32 next_i = s_vz_i_q16 + pending / C_VERTICAL_VZ_I_DIV;
 			s32 cur_out = a->base_throttle + a->trim;
-			s32 cur_pwm = MotorMixer_Thrust(cur_out);
-			// 基础油门 ±307 对应的实际 PWM 边界：下限 60、上限 330。
-			s32 pwm_min = MotorMixer_Thrust(-MOTOR_STICK_MAX);
-			s32 pwm_max = MotorMixer_Thrust(MOTOR_STICK_MAX);
+			s32 cur_pwm = MotorMixer_CommonPwmFromTotalQ16(
+				MotorMixer_ManualThrustQ16(cur_out));
+			// 积分抗饱和用正式混控的实际共同 PWM 边界：T≤0 为 0，
+			// 正常正值从 MOTOR_PWM_MIN_RUN 到 MOTOR_PWM_MAX。
+			s32 pwm_min = MOTOR_PWM_MIN_RUN;
+			s32 pwm_max = MOTOR_PWM_MAX;
 			u8 add_thrust = (vz_err_ned < 0) ? 1u : 0u;
 			u8 reduce_thrust = (vz_err_ned > 0) ? 1u : 0u;
 			u8 frozen = 0;
@@ -483,33 +507,44 @@ s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed, u8 rc_val
 
 		// 推力近似 ∝ PWM²；NED 正加速度要求减推力，所以取负号。
 		// PWM 修正用 Q8 保存并跨拍累加余数。
-		pwm_num = -(s_base_pwm * a_cmd_ned) + s_pwm_rem;
+		pwm_num = -(pwm_gain * a_cmd_ned) + s_pwm_rem;
 		pwm_corr_q8 = pwm_num / VC_PWM_SCALE_Q8;
 		s_pwm_rem = pwm_num % VC_PWM_SCALE_Q8;
 
-		// 先限制到当前修正上限对应的 PWM 范围，避免后续乘杆量时溢出。
 		trim_limit_q8 = trim_limit * VC_TRIM_Q8_PER_UNIT;
-		pwm_q8_limit = (trim_limit_q8 * MOTOR_THR_SPAN
-						+ MOTOR_STICK_MAX - 1) / MOTOR_STICK_MAX
-					   + VC_TRIM_Q8_PER_UNIT;
-		if (pwm_corr_q8 > pwm_q8_limit) {
-			pwm_corr_q8 = pwm_q8_limit;
-			s_pwm_rem = 0;
-		} else if (pwm_corr_q8 < -pwm_q8_limit) {
-			pwm_corr_q8 = -pwm_q8_limit;
-			s_pwm_rem = 0;
-		}
 
-		// PWM 修正按本地斜率换回 Q8 推力杆量，同样保留余数。
-		trim_num = pwm_corr_q8 * MOTOR_STICK_MAX + s_trim_rem;
-		trim_target_q8 = trim_num / MOTOR_THR_SPAN;
-		s_trim_rem = trim_num % MOTOR_THR_SPAN;
+		// PWM 目标先换回总推力，再按正式总推力映射反解 Q8 等效油门。
+		// 这样 K3 修正和积分限位与混控使用同一条推力曲线。
+		{
+			s32 pwm_t_q8 = s_base_pwm * 256 + pwm_corr_q8;
+			s32 pwm_min_q8 = 0;
+			s32 pwm_max_q8 = MOTOR_PWM_MAX * 256;
+			s32 pwm_i;
+			s32 pwm_frac;
+			s32 f_lo;
+			s32 f_hi;
+			s32 total_target;
+
+			if (pwm_t_q8 < pwm_min_q8) {
+				pwm_t_q8 = pwm_min_q8;
+				s_pwm_rem = 0;
+			} else if (pwm_t_q8 > pwm_max_q8) {
+				pwm_t_q8 = pwm_max_q8;
+				s_pwm_rem = 0;
+			}
+			pwm_i = pwm_t_q8 / 256;
+			pwm_frac = pwm_t_q8 % 256;
+			f_lo = MotorMixer_ThrustFromPwmQ16(pwm_i);
+			f_hi = MotorMixer_ThrustFromPwmQ16(pwm_i + 1);
+			// 在相邻整数 PWM 之间按 Q8 小数线性插值单路推力。
+			total_target = 4 * (f_lo + ((f_hi - f_lo) * pwm_frac) / 256);
+			trim_target_q8 = MotorMixer_ThrottleQ8FromTotalQ16(total_target)
+							 - a->base_throttle * VC_TRIM_Q8_PER_UNIT;
+		}
 		if (trim_target_q8 > trim_limit_q8) {
 			trim_target_q8 = trim_limit_q8;
-			s_trim_rem = 0;
 		} else if (trim_target_q8 < -trim_limit_q8) {
 			trim_target_q8 = -trim_limit_q8;
-			s_trim_rem = 0;
 		}
 
 		// 修正变化率限制：每拍朝目标最多走 TRIM_STEP 个杆量单位。
@@ -588,5 +623,13 @@ s32 VerticalControl_GetVzIntegralQ16(const VerticalControl *a)
 	(void)a;
 	// 内部 NED 加速度积分，测试用它核对积分方向和抗饱和冻结。
 	return s_vz_i_q16;
+}
+
+u8 VerticalControl_TakeEvent(VerticalControl *a)
+{
+	u8 e = a->event;
+
+	a->event = VERTICAL_EVENT_NONE;
+	return e;
 }
 

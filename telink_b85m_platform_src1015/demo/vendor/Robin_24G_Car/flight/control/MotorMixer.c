@@ -139,6 +139,60 @@ s32 MotorMixer_ManualThrustQ16(int fb)
 	return t;
 }
 
+// 总推力 → 单路共同 PWM；与 AllocateThrust 的 T/4 开方路径一致。
+s32 MotorMixer_CommonPwmFromTotalQ16(s32 total_q16)
+{
+	s32 common;
+	s32 pwm_sq;
+	s32 pwm;
+
+	if (total_q16 <= 0) {
+		return 0;
+	}
+	common = total_q16 / 4;
+	pwm_sq = motor_round_div_s32(common * 16384, (s32)MODEL_K_PWM_Q30);
+	pwm = motor_isqrt_round(pwm_sq);
+	if (pwm < MOTOR_PWM_MIN_RUN) {
+		pwm = MOTOR_PWM_MIN_RUN;
+	} else if (pwm > MOTOR_PWM_MAX) {
+		pwm = MOTOR_PWM_MAX;
+	}
+	return pwm;
+}
+
+// 总推力 → 等效手动油门 Q8；中位为节点分段反解，保留 1/256 杆量。
+s32 MotorMixer_ThrottleQ8FromTotalQ16(s32 total_q16)
+{
+	s32 hover = MOTOR_HOVER_THRUST_Q16;
+	s32 max = MOTOR_TOTAL_MAX_Q16;
+	s32 num;
+	s32 den;
+	s32 q;
+	s32 r;
+
+	if (total_q16 <= 0) {
+		return -(s32)MOTOR_STICK_MAX * 256;
+	}
+	if (total_q16 >= max) {
+		return (s32)MOTOR_STICK_MAX * 256;
+	}
+	if (total_q16 <= hover) {
+		// 下半段：T = mg + s×mg/307，s 为负。
+		num = total_q16 * MOTOR_STICK_MAX;
+		den = hover;
+		q = num / den;
+		r = num % den;
+		return (q - MOTOR_STICK_MAX) * 256
+			   + (r * 256 + den / 2) / den;
+	}
+	// 上半段：T = mg + s×(Tmax−mg)/307。
+	num = (total_q16 - hover) * MOTOR_STICK_MAX;
+	den = max - hover;
+	q = num / den;
+	r = num % den;
+	return q * 256 + (r * 256 + den / 2) / den;
+}
+
 // 总推力 + 三轴力矩 → 四路 PWM。
 void MotorMixer_AllocateThrust(s32 total_q16, const s32 tau_q20[3],
 							   MotorMixerOutput *out)

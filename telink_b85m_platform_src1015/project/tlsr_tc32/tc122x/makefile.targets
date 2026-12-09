@@ -27,9 +27,21 @@ $(FLIGHT_MAP): TC_PLATFORM_SDK_122X.elf
 	tc32-elf-ld --gc-sections -L../../../../chip/tc122x/drivers/lib -T ../boot.link -Map="$(FLIGHT_MAP)" -o "$(FLIGHT_MAP_ELF)" $(OBJS) $(USER_OBJS) $(LIBS)
 	-rm -f "$(FLIGHT_MAP_ELF)"
 
-post-build: $(FLIGHT_MAP)
+# IoT Studio 普通构建也执行 ELF 64 位乘除运行库门禁。
+# 每次 ELF 变化后扫描一次，失败时 make 直接停止，不再生成交付镜像。
+ELF_GATE_PY := ../../../../../tools/check_tc32_elf.py
+ELF_GATE_STAMP := flight_elf_gate.stamp
 
-clean: clean-flight-map
+$(ELF_GATE_STAMP): TC_PLATFORM_SDK_122X.elf $(ELF_GATE_PY)
+	@echo 'Invoking: TC32 ELF 64-bit runtime gate'
+	python "$(ELF_GATE_PY)" --elf "TC_PLATFORM_SDK_122X.elf"
+	@touch "$(ELF_GATE_STAMP)"
+
+post-build: $(FLIGHT_MAP) $(ELF_GATE_STAMP)
+
+clean: clean-flight-map clean-flight-elf-gate
 clean-flight-map:
 	-rm -f "$(FLIGHT_MAP)" "$(FLIGHT_MAP_ELF)"
+clean-flight-elf-gate:
+	-rm -f "$(ELF_GATE_STAMP)"
 endif

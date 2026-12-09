@@ -41,10 +41,15 @@ volatile unsigned char uart_send_end = 1;
 
 void User_pwm_init_func(void) {}
 void Update4MotPwmDuty(void) {}
+static char g_ftb[256];
+static unsigned g_ftb_len;
 unsigned char UartTrySend(unsigned char *d, unsigned char n)
 {
-	(void)d;
-	(void)n;
+	if (n > 3 && memcmp(d, "FTB,", 4) == 0 && n < sizeof(g_ftb)) {
+		memcpy(g_ftb, d, n);
+		g_ftb[n] = 0;
+		g_ftb_len = n;
+	}
 	return 1;
 }
 
@@ -173,6 +178,25 @@ static int pwm_equal(u16 v)
 		&& RBmotDuty == v && RFmotDuty == v;
 }
 
+/* 取 FTB 末尾 4 个 K3 事件字段：event,prev_cn,first_cn,age_ms。 */
+static void ftb_k3_event(int out[4])
+{
+	char buf[256];
+	char *tok[96];
+	int n = 0;
+	char *p;
+
+	out[0] = out[1] = out[2] = out[3] = -1;
+	if (!g_ftb_len) return;
+	strncpy(buf, g_ftb, sizeof(buf) - 1);
+	buf[sizeof(buf) - 1] = 0;
+	for (p = strtok(buf, ","); p && n < 96; p = strtok(NULL, ",")) {
+		tok[n++] = p;
+	}
+	if (n < 4) return;
+	for (int i = 0; i < 4; i++) out[i] = atoi(tok[n - 4 + i]);
+}
+
 /* 手动总推力 → 四路等 PWM 参考值。 */
 static u16 thrust_of(int cmd)
 {
@@ -194,6 +218,7 @@ int main(void)
 	s32 entry_pa;
 	s32 entry_h;
 	s32 entry_pwm;
+	u32 base_enter;
 
 	FlightLoop_Init();
 
@@ -211,6 +236,56 @@ int main(void)
 	step1();
 	if (!pwm_equal(thrust_of(0))) fail("manual throttle pwm");
 
+	/* 同包改杆切入：上一拍油门 150，下一包同一拍把油门改到中位并按 K3。
+	 * 首拍必须继承上一拍请求总推力，当前中位杆只给目标垂速 0。 */
+	rc_packet(150, 0);
+	step1();
+	run_keepalive(10, 150, 0);
+	entry_pwm = pwm0();
+	rc_packet(0, FLIGHT_EVENT_DEMO);
+	step1();
+	st = FlightLoop_VerticalTestState();
+	if (st->mode != VERTICAL_ACTIVE) fail("same-packet k3 did not enter");
+	if (st->base_throttle < 149 || st->base_throttle > 151)
+		fail("same-packet k3 base throttle");
+	if (!pwm_equal((u16)entry_pwm))
+		fail("same-packet entry inherited thrust jump");
+	if (VerticalControl_GetTargetVzUpQ16(st) != 0)
+		fail("same-packet entry target vz");
+	{
+		int ev[4];
+		s32 want_cn = (MotorMixer_ManualThrustQ16(150) * 100 + 32768) >> 16;
+
+		g_ftb_len = 0;
+		run(25);
+		ftb_k3_event(ev);
+		if (ev[0] != VERTICAL_EVENT_ENTRY
+			|| abs(ev[1] - want_cn) > 1 || abs(ev[2] - want_cn) > 1) {
+			printf("FAIL FTB entry event=%d/%d/%d want=%d/%d\n",
+				   ev[0], ev[1], ev[2], VERTICAL_EVENT_ENTRY, want_cn);
+			return 1;
+		}
+	}
+	rc_packet(0, 0);
+	step1();
+	rc_packet(0, FLIGHT_EVENT_DEMO);
+	step1();
+	{
+		int ev[4];
+
+		g_ftb_len = 0;
+		run(25);
+		ftb_k3_event(ev);
+		if (ev[0] != VERTICAL_EVENT_KEY_EXIT) {
+			printf("FAIL FTB key exit event=%d\n", ev[0]);
+			return 1;
+		}
+	}
+	run_keepalive(80, 0, 0);
+	if (st->mode != VERTICAL_OFF) fail("same-packet entry did not return");
+	rc_packet(0, 0);
+	step1();
+
 	/* 制造向上垂速：压力阶跃升高约 0.43 m，再运行 0.6 s。 */
 	entry_pa = g_baro_pa;
 	g_baro_pa = entry_pa - 50;
@@ -220,6 +295,7 @@ int main(void)
 
 	/* 非中位油门、有垂速时按 K3：首拍输出与切入前一致。 */
 	entry_pwm = pwm0();
+	base_enter = st->enter_count;
 	rc_packet(0, FLIGHT_EVENT_DEMO);
 	step1();
 	st = FlightLoop_VerticalTestState();
@@ -230,7 +306,7 @@ int main(void)
 
 	/* 长按：重复同一个按键沿不应再次触发。 */
 	run_keepalive(60, 0, FLIGHT_EVENT_DEMO);
-	if (st->mode != VERTICAL_ACTIVE || st->enter_count != 1)
+	if (st->mode != VERTICAL_ACTIVE || st->enter_count != base_enter + 1)
 		fail("long press retriggered");
 
 	/* 目标高度只锁一次：改变气压后目标保持不变。 */
@@ -280,6 +356,15 @@ int main(void)
 	if (st->mode != VERTICAL_OFF
 		|| st->exit_reason != VERTICAL_EXIT_BARO_INVALID)
 		fail("baro expiry did not return");
+	{
+		int ev[4];
+
+		ftb_k3_event(ev);
+		if (ev[0] != VERTICAL_EVENT_BARO_EXIT) {
+			printf("FAIL FTB baro exit event=%d\n", ev[0]);
+			return 1;
+		}
+	}
 	g_baro_off = 0;
 	g_baro_next = g_now;
 

@@ -7,9 +7,9 @@
 | 机载飞控 | 手动总推力 + K3 无跳变 + 四元数姿态外环/偏航前馈，目标力矩直接解算四路 PWM，FTB 台架遥测，TC32 定点门禁，标准垂向链路，机载姿态遥测，桨风线性压力补偿，200 Hz 控制，5 Hz 高度、130 点最小二乘垂速 | [Robin_24G_Car_Flash.bin](versions/flight_baseline/Robin_24G_Car_Flash.bin) | [FLIGHT_BASELINE.md](versions/flight_baseline/FLIGHT_BASELINE.md)、[THRUST_BENCH.md](versions/flight_baseline/THRUST_BENCH.md) |
 
 ```text
-BIN   37,332 字节  SHA256 9F7E41A6D1F006EB863F92CAAD93A31F9EF5E810BCC9BFA0B3857B8953F2CCE1
-ELF  167,999 字节  SHA256 5F890E043A3CF4AB7F4476E47C7B3498001D36E4589CA3C598957BFD9C879F4E
-map  153,974 字节  SHA256 084BEE2C39E28DDA7759137084FA54900A980ACC3CCEE60127112BB5316565EE
+BIN   38,516 字节  SHA256 A61E1FF3866D42A1F649A307F1C6831CEA0D26644869DEAEEDDB6391A1E2C190
+ELF  136,900 字节  SHA256 2EDCAEC4A4E76A43A7272F01F5646C6BFB7443974341F51BB907C92C789A57E5
+map  155,038 字节  SHA256 A33DE4BD46460BBA80B8AF2D113C63C5192E5D948E76BAADB1EE2D8ACF10287C
 烧录地址 0x4000
 ```
 
@@ -22,7 +22,8 @@ Clean + Build。
 控制链为：手动/K3 → 总推力 T；姿态 → q_des/q_err 四元数外环 + 偏航前馈
 → 角速度 P → 目标角加速度 → 目标力矩 → 总推力与力矩直接解算、逐路夹紧
 → 各路开方 PWM。旧 RateControl/差动混控、轴优先级和退让权重已移除。
-拆桨台架使用 FTB 10 Hz 文本帧，步骤与判据见 `THRUST_BENCH.md`。
+拆桨台架使用 100 ms 周期的 FTB/FTA 文本帧：FTB 记录控制量和 K3 事件，
+FTA 按实际 PWM 反算总推力/力矩与分配差额；步骤与判据见 `THRUST_BENCH.md`。
 
 ## 调参与烧录
 

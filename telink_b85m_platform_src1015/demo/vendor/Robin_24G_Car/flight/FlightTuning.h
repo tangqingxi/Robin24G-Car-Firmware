@@ -74,6 +74,10 @@
 /* B6 遥测周期，ms。B6 只回传温补压力、HB、时间戳和四路 PWM。 */
 #define C_BARO_TELEM_MS                 100
 
+/* 拆桨台架 FTB/FTA 遥测周期，ms。固定 100 ms（10 Hz），
+ * 与 B6 同周期；控制拍频率变化不影响该周期。 */
+#define C_THRUST_TELEM_MS               100
+
 /* 飞控温补温度源：0=最新有效温度，1=最近 3 次有效温度平均。 */
 #define C_BARO_TEMP_AVG3                0
 

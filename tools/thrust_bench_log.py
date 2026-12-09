@@ -33,7 +33,10 @@ def main():
             fp.write("# FTB：mode,armed,thr,yaw,pitch,roll,T,"
                      "tgt_roll,tgt_pitch,yaw_tgt_deg100,yaw_rate_tgt,"
                      "tgt_rate0..2,meas_rate0..2,tau0..2,limited,"
-                     "pwm0..3,estimate0..3,tmax_us,missed,uart_drop\n")
+                     "pwm0..3,estimate0..3,tmax_us,missed,uart_drop,"
+                     "k3_evt,k3_prev_cn,k3_first_cn,k3_age_ms\n")
+            fp.write("# FTA：T_req,T_act,dT,tau_req0..2,tau_act0..2,"
+                     "dtau0..2,sat_hi_mask,sat_lo_mask,limited\n")
             while True:
                 data = ser.read(4096)
                 if not data:
@@ -42,7 +45,8 @@ def main():
                 while b"\n" in buf:
                     raw, buf = buf.split(b"\n", 1)
                     line = raw.decode("ascii", errors="replace").strip()
-                    if not line.startswith("FTB,"):
+                    if not (line.startswith("FTB,")
+                            or line.startswith("FTA,")):
                         continue
                     fp.write(line + "\n")
                     fp.flush()
@@ -52,7 +56,7 @@ def main():
         pass
     finally:
         ser.close()
-    print(f"完成：{rows} 条 FTB，日志：{out}", flush=True)
+    print(f"完成：{rows} 条 FTB/FTA，日志：{out}", flush=True)
 
 
 if __name__ == "__main__":

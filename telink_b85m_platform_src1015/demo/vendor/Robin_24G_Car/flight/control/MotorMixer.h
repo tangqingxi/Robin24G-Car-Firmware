@@ -48,6 +48,13 @@ s32 MotorMixer_ManualThrustQ16(int fb);
 s32 MotorMixer_ThrustFromPwmQ16(int pwm);
 /* 基础 PWM → 四路总推力，Q16 N；用于台架/旧接口换算。 */
 s32 MotorMixer_TotalFromPwmQ16(int base_pwm);
+/* 总推力 T → 单路共同 PWM 的理论反解，与 AllocateThrust 的共同推力
+ * 路径一致：T≤0 返回 0，正值先按 T/4 开方，再夹到电机运行范围。 */
+s32 MotorMixer_CommonPwmFromTotalQ16(s32 total_q16);
+/* 总推力 T → 等效手动油门，Q8（1 LSB = 1/256 个杆量单位）。
+ * 用于 K3 接管时把上一拍请求总推力还原成内部油门状态；反函数与
+ * ManualThrustQ16 的中位分段一致。 */
+s32 MotorMixer_ThrottleQ8FromTotalQ16(s32 total_q16);
 
 /* 正式混控入口：总推力 T（Q16 N）和三轴目标力矩（Q20 N·m）。
  * 四路共同推力为 T/4；T≤0 时四路 PWM 直接写 0，忽略姿态力矩。 */

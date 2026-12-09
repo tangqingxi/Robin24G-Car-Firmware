@@ -35,6 +35,14 @@
 #define VERTICAL_REJECT_ATT         7u
 #define VERTICAL_REJECT_BARO        8u
 
+/* 模式事件：每个事件只在发生拍置一次，由 FlightLoop 取走并送台架遥测。
+ *   1=接管首拍，2=按键退出，3=气压失效退出，4=上锁退出。 */
+#define VERTICAL_EVENT_NONE         0u
+#define VERTICAL_EVENT_ENTRY        1u
+#define VERTICAL_EVENT_KEY_EXIT     2u
+#define VERTICAL_EVENT_BARO_EXIT    3u
+#define VERTICAL_EVENT_DISARM_EXIT  4u
+
 typedef struct __attribute__((aligned(4))) {
 	u8 mode;
 	u8 exit_reason;
@@ -55,7 +63,7 @@ typedef struct __attribute__((aligned(4))) {
 	u32 emit_seq;
 	u16 pwm[4];            /* FlightSafety 写出后的四路实际 PWM */
 	u8 pending;
-	u8 reserved;
+	u8 event;              /* 本拍模式事件，取值 VERTICAL_EVENT_* */
 } VerticalControl;
 
 void VerticalControl_Init(VerticalControl *a);
@@ -69,11 +77,17 @@ void VerticalControl_Init(VerticalControl *a);
  *   baro_ok           气压零点已建立、130 点窗口已满且样本未过期
  *   h_q16, vz_q16     当前估计高度/垂速，Q16 m、Q16 m/s，向上为正
  *   manual_throttle   当前手动油门，±307
+ *   prev_total_q16    上一控制拍实际请求的总推力，Q16 N；接管首拍
+ *                     继承它作为输出，当拍手动油门只用于目标垂速
  * 返回本拍应送入混控的油门。
  */
 s32 VerticalControl_Update(VerticalControl *a, u8 key_press, u8 armed,
 						   u8 rc_valid, u8 att_ready, u8 baro_ok,
-						   s32 h_q16, s32 vz_q16, s32 manual_throttle);
+						   s32 h_q16, s32 vz_q16, s32 manual_throttle,
+						   s32 prev_total_q16);
+
+/* 取走本拍模式事件；返回 VERTICAL_EVENT_NONE 表示没有事件。 */
+u8 VerticalControl_TakeEvent(VerticalControl *a);
 
 /* 控制与安全层写完后调用，保存四路实际 PWM 并按固定周期发送 K6 帧。 */
 void VerticalControl_Service(VerticalControl *a, u32 now, const u16 pwm[4]);

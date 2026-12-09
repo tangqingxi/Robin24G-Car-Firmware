@@ -51,10 +51,19 @@ static s32 stick_down_q16(void)
 	return (C_VERTICAL_STICK_VZ_DOWN_MM_S * 65536 + 500) / 1000;
 }
 
-static s32 update(VerticalControl *a, u8 key, s32 h_mm, s32 vz_mm_s, s32 manual)
+static s32 update_prev(VerticalControl *a, u8 key, s32 h_mm, s32 vz_mm_s,
+					   s32 manual, s32 prev_total)
 {
 	return VerticalControl_Update(a, key, 1, 1, 1, 1,
-						 mm_q16(h_mm), mm_q16(vz_mm_s), manual);
+						 mm_q16(h_mm), mm_q16(vz_mm_s), manual,
+						 prev_total);
+}
+
+static s32 update(VerticalControl *a, u8 key, s32 h_mm, s32 vz_mm_s, s32 manual)
+{
+	// 常规用例假设上一拍就是当前手动油门，便于核对首拍连续。
+	return update_prev(a, key, h_mm, vz_mm_s, manual,
+					   MotorMixer_ManualThrustQ16(manual));
 }
 
 static int enter_center(VerticalControl *a, s32 h_mm)
@@ -190,12 +199,13 @@ int main(void)
 		return fail("mode switch throttle step");
 	(void)out;
 
-	/* 7. 上边界饱和：切入总油门已在 330，积分冻结，反向恢复。 */
+	/* 7. 上边界饱和：满杆总推力对应共同 PWM 400，积分冻结，反向恢复。 */
 	VerticalControl_Init(&a);
 	(void)update(&a, 1, 0, -5000, MOTOR_STICK_MAX);
 	for (int i = 0; i < 10; i++)
 		(void)update(&a, 0, 0, -5000, MOTOR_STICK_MAX);
-	if (MotorMixer_Thrust(a.base_throttle + a.trim) != 330
+	if (MotorMixer_CommonPwmFromTotalQ16(
+			MotorMixer_ManualThrustQ16(a.base_throttle + a.trim)) != 400
 		|| !(VerticalControl_GetLimitFlags(&a) & 0x20u))
 		return fail("upper saturation freeze");
 	s32 i_frozen = VerticalControl_GetVzIntegralQ16(&a);
@@ -205,12 +215,13 @@ int main(void)
 	if (VerticalControl_GetVzIntegralQ16(&a) == i_frozen)
 		return fail("upper reverse integral did not move");
 
-	/* 8. 下边界饱和：切入总油门已在 60，积分冻结，反向恢复。 */
+	/* 8. 下边界饱和：最低杆总推力 0，实际共同 PWM 0，积分冻结，反向恢复。 */
 	VerticalControl_Init(&a);
 	(void)update(&a, 1, 0, 5000, -MOTOR_STICK_MAX);
 	for (int i = 0; i < 10; i++)
 		(void)update(&a, 0, 0, 5000, -MOTOR_STICK_MAX);
-	if (MotorMixer_Thrust(a.base_throttle + a.trim) != 60
+	if (MotorMixer_CommonPwmFromTotalQ16(
+			MotorMixer_ManualThrustQ16(a.base_throttle + a.trim)) != 0
 		|| !(VerticalControl_GetLimitFlags(&a) & 0x20u))
 		return fail("lower saturation freeze");
 	i_frozen = VerticalControl_GetVzIntegralQ16(&a);
@@ -238,13 +249,58 @@ int main(void)
 	}
 	if (k6_field(17) != 0)
 		return fail("K6 offset not zero");
-	if (k6_field(16) != MotorMixer_Thrust(a.base_throttle))
+	if (k6_field(16) != MotorMixer_CommonPwmFromTotalQ16(
+			MotorMixer_ManualThrustQ16(a.base_throttle)))
 		return fail("K6 hover/base pwm");
 	if (k6_field(18) != pwm[0] || k6_field(21) != pwm[3])
 		return fail("K6 PWM passthrough");
 
+	/* 10. 同包改杆切入：首拍继承上一拍总推力，当前杆只给目标垂速。 */
+	VerticalControl_Init(&a);
+	out = update_prev(&a, 1, 0, 0, 0, MotorMixer_ManualThrustQ16(150));
+	if (a.mode != VERTICAL_ACTIVE || a.base_throttle < 149
+		|| a.base_throttle > 151 || out < 149 || out > 151)
+		return fail("same-packet entry did not inherit thrust");
+	if (VerticalControl_GetTargetVzUpQ16(&a) != 0
+		|| (VerticalControl_GetLimitFlags(&a) & 0x40u))
+		return fail("same-packet entry target vz");
+	if (VerticalControl_TakeEvent(&a) != VERTICAL_EVENT_ENTRY)
+		return fail("entry event");
+
+	/* 11. K3 修正/积分使用正式推力映射：中位基础 PWM 为 176。 */
+	VerticalControl_Init(&a);
+	if (enter_center(&a, 1000)) return 1;
+	(void)update(&a, 0, 1000, 0, 100);
+	VerticalControl_Service(&a, 6000000u, pwm);
+	if (k6_field(16) != 176)
+		return fail("K6 base pwm not total-thrust mapping");
+
+	/* 12. 事件码：按键退出、气压失效退出、上锁退出。 */
+	(void)update(&a, 1, 1000, 0, 100);
+	if (VerticalControl_TakeEvent(&a) != VERTICAL_EVENT_KEY_EXIT)
+		return fail("key exit event");
+	VerticalControl_Init(&a);
+	(void)update(&a, 1, 1000, 0, 0);
+	if (VerticalControl_TakeEvent(&a) != VERTICAL_EVENT_ENTRY)
+		return fail("re-enter event");
+	{
+		// 气压失效由调用方用 baro_ok=0 表达，直接调用以保留其它标志。
+		(void)VerticalControl_Update(&a, 0, 1, 1, 1, 0,
+									 mm_q16(1000), 0, 0, 0);
+	}
+	if (VerticalControl_TakeEvent(&a) != VERTICAL_EVENT_BARO_EXIT)
+		return fail("baro exit event");
+	VerticalControl_Init(&a);
+	(void)update(&a, 1, 1000, 0, 0);
+	(void)VerticalControl_Update(&a, 0, 0, 1, 1, 1,
+								 mm_q16(1000), 0, 0, 0);
+	if (VerticalControl_TakeEvent(&a) != VERTICAL_EVENT_DISARM_EXIT)
+		return fail("disarm exit event");
+
 	printf("center hold, stick %d/%d, return lock, PI continuity, "
 		   "saturation freeze/reverse, K6 mode PASS\n",
 		   C_VERTICAL_STICK_VZ_UP_MM_S, C_VERTICAL_STICK_VZ_DOWN_MM_S);
+	printf("PASS K3 entry/thrust mapping: inherit prev T, base pwm=176, "
+		   "events=entry/key/baro/disarm\n");
 	return 0;
 }

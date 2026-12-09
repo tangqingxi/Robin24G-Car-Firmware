@@ -13,6 +13,10 @@ typedef struct __attribute__((aligned(4))) {
 	int q_des[4];         // q_yaw ⊗ q_pitch ⊗ q_roll，Q15
 	int q_err[4];         // inverse(q_est) ⊗ q_des，Q15
 	int yaw_deg100;       // 期望相对航向，0.01°，[-18000,18000]
+	// 偏航积分的跨拍余数：半角 0.01° 和整角 0.01°，单位 1/2^20。
+	// 小杆量每拍增量远小于 1 LSB，保留余数才能长时间对称累积。
+	int yaw_half_rem;
+	int yaw_deg_rem;
 	int stick_last[2];    // 上一次横滚/俯仰杆量，用于“杆量没变不重算”
 	int stick_yaw_last;   // 上一次偏航杆量
 	unsigned char valid;          // 1=已收到过有效杆量
