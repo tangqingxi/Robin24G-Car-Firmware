@@ -315,6 +315,8 @@ void ManualSetpoint_Init(ManualSetpointState *s)
 	s->yaw_ref_valid = 0;
 	s->yaw_lock_valid = 0;
 	s->alt_hold_valid = 0;
+	s->alt_entry_wait = 0;
+	s->alt_entry_protect = 0;
 	s->yaw_deg100 = 0;
 	s->z_ref_q16 = 0;
 	// 高度不变时竖直推力抵消重力，水平/竖直分量之比为 tan(α_max)，
@@ -333,11 +335,12 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 	s32 yaw_est;
 	s32 yaw_rate;
 	s32 s_roll, s_pitch;
-	s32 vd_est;
 
 	if (!out) return;
 	ms_output_zero(out, mode);
 	if (!s) return;
+	center = (cmd[0] >= -FLIGHT_ALT_STICK_DEADBAND
+			  && cmd[0] <= FLIGHT_ALT_STICK_DEADBAND) ? 1u : 0u;
 
 	// 模式切换：旧航向/锁高参考全部作废，下一有效拍从估计重建立。
 	if (s->last_mode != mode) {
@@ -346,14 +349,25 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 		s->yaw_lock_valid = 0;
 		s->alt_hold_valid = 0;
 		s->z_ref_q16 = 0;
+		s->alt_entry_wait = 0;
+		s->alt_entry_protect = 0;
+		if (mode == FLIGHT_MODE_ALTITUDE) {
+			// K3 切入 Altitude 后等首个有效垂向估计立即锁高。
+			s->alt_entry_wait = 1;
+			// 切入时油门已离中：首次回中前优先保持切入锁高。
+			s->alt_entry_protect = center ? 0u : 1u;
+		}
 	}
 
 	if (!rc_valid || !att_valid || !att || !att->ready) {
-		// 失联、遥控无效或姿态无效：输出无效，旧参考失效。
+		// 失联、遥控无效或姿态无效：输出无效，旧参考和入口状态失效。
 		s->yaw_ref_valid = 0;
 		s->yaw_lock_valid = 0;
 		s->alt_hold_valid = 0;
 		s->z_ref_q16 = 0;
+		s->alt_entry_wait = (mode == FLIGHT_MODE_ALTITUDE) ? 1u : 0u;
+		s->alt_entry_protect = (mode == FLIGHT_MODE_ALTITUDE && !center)
+							   ? 1u : 0u;
 		return;
 	}
 
@@ -423,28 +437,62 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 						 + ms_mul_q15_s32(a_r, cy);
 	}
 
-	/* 垂向给定分三种状态。离中直接给 v_D,d；刚回中给 v_D,d = 0 制动；
-	 * 垂向估计有效且 |v_D| ≤ 锁高阈值时，锁存 z_ref = -h，随后保持。
-	 * 锁高时 v_D,d = 0 是前馈，后续高度环根据 z_ref - z 生成垂速目标。
-	 * vz_valid 表示杆量产生了垂速给定，垂向反馈是否有效由 vert_valid 体现。 */
-	center = (cmd[0] >= -FLIGHT_ALT_STICK_DEADBAND
-			  && cmd[0] <= FLIGHT_ALT_STICK_DEADBAND) ? 1u : 0u;
-	vd_est = -v_up_q16;  // 输入向上为正，内部 NED 向下为正
+	/* Altitude 垂向给定：
+	 *   1) K3 切入后的首个有效垂向估计拍立即锁存 z_ref=-h，不看当前升降速度；
+	 *   2) 离中切入时首次回中只解除入口保护，继续保留 K3 锁存高度；
+	 *   3) 正常杆量控垂速时，回中当拍立即锁存当拍有效高度；
+	 *   4) 再次离中才清除锁高，改由杆量给 v_D,d。
+	 * 锁高时 v_D,d=0 是前馈，后续高度环用 z_ref-z 生成目标垂速。
+	 */
+	if (s->alt_entry_wait) {
+		out->vz_d_q16 = 0;
+		out->vz_valid = 1;
+		if (vert_valid) {
+			// 首个有效高度：立即锁存，上升/下降状态都不等待。
+			s->z_ref_q16 = -h_q16;
+			s->alt_hold_valid = 1;
+			s->alt_entry_wait = 0;
+			out->z_ref_q16 = s->z_ref_q16;
+			out->z_ref_valid = 1;
+		}
+		if (center) {
+			// 第一次回中只解除入口保护，高度参考不变。
+			s->alt_entry_protect = 0;
+		}
+		return;
+	}
+
+	if (s->alt_entry_protect) {
+		// 离中切入后保持高度；首次回中前不进入杆量控垂速。
+		if (!vert_valid) {
+			// 垂向估计失效：旧锁高作废，等恢复后重新锁存。
+			s->alt_hold_valid = 0;
+			s->z_ref_q16 = 0;
+			s->alt_entry_wait = 1;
+		}
+		out->vz_d_q16 = 0;
+		out->vz_valid = 1;
+		if (s->alt_hold_valid) {
+			out->z_ref_q16 = s->z_ref_q16;
+			out->z_ref_valid = 1;
+		}
+		if (center) s->alt_entry_protect = 0;
+		return;
+	}
 
 	if (center) {
-		// 回中先给零垂速制动；垂速足够小才锁存当拍高度。
+		// 正常回中：若此前离中已清除参考，当拍有效高度立即锁存；
+		// 若已有参考（含 K3 切入后的第一次回中），保持原锁存高度。
 		out->vz_d_q16 = 0;
 		out->vz_valid = 1;
 		if (!vert_valid) {
 			s->alt_hold_valid = 0;
 			s->z_ref_q16 = 0;
-		} else if (s->alt_hold_valid) {
-			out->z_ref_q16 = s->z_ref_q16;
-			out->z_ref_valid = 1;
-		} else if (vd_est <= MS_ALT_LOCK_VZ_Q16
-				   && vd_est >= -MS_ALT_LOCK_VZ_Q16) {
+		} else if (!s->alt_hold_valid) {
 			s->z_ref_q16 = -h_q16;
 			s->alt_hold_valid = 1;
+		}
+		if (s->alt_hold_valid) {
 			out->z_ref_q16 = s->z_ref_q16;
 			out->z_ref_valid = 1;
 		}

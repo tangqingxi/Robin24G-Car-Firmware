@@ -256,8 +256,11 @@ int main(void)
 		}
 	}
 
-	// 6. Altitude 升降符号和死区连续性。
-	cmd[2] = 0; cmd[3] = 0;
+	// 6. Altitude 正常杆量：先回中完成 K3 入口锁高，再测试升降符号。
+	ManualSetpoint_Init(&s);
+	cmd[0] = 0; cmd[2] = 0; cmd[3] = 0;
+	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 0, 0, 1, &out);
+	if (!out.z_ref_valid) fail("altitude center entry lock");
 	cmd[0] = MOTOR_STICK_MAX;
 	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 0, 0, 1, &out);
 	if (!out.vz_valid || out.vz_d_q16 != -TEST_VZ_UP_Q16)
@@ -273,24 +276,96 @@ int main(void)
 	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 0, 0, 1, &out);
 	if (out.vz_d_q16 >= 0) fail("altitude deadband edge");
 
-	// 7. 回中制动：垂速大时不锁高；低速后锁存当拍高度并给零垂速。
-	cmd[0] = 100;
-	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 65536, 13107, 1, &out);
-	if (out.z_ref_valid) fail("altitude locked while moving");
-	cmd[0] = 0;
-	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 65536, 13107, 1, &out);
-	if (out.z_ref_valid || out.vz_d_q16 != 0) fail("altitude brake");
-	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 65536, 655, 1, &out);
-	if (!out.z_ref_valid || out.z_ref_q16 != -65536 || out.vz_d_q16 != 0)
-		fail("altitude lock after brake");
-	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 131072, 0, 1, &out);
-	if (!out.z_ref_valid || out.z_ref_q16 != -65536)
-		fail("altitude hold overwritten");
-	cmd[0] = 100;
-	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 131072, 0, 1, &out);
-	if (out.z_ref_valid) fail("altitude hold not cleared");
+	// 7. K3 切入 Altitude 立即锁高：上升/下降都锁当前高度，不等垂速。
+	for (int k = 0; k < 2; k++) {
+		ManualSetpointState sk;
 
-	// 8. 模式切换重建立航向；输入失效清空输出，恢复后重新锁存。
+		ManualSetpoint_Init(&sk);
+		cmd[0] = 0; cmd[2] = 0; cmd[3] = 0;
+		run(&sk, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			65536, k ? -32768 : 32768, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -65536
+			|| out.vz_d_q16 != 0)
+			fail("K3 immediate hold");
+	}
+
+	// 离中切入：立即锁高；第一次回中只清保护，不重锁；再次离中后
+	// 回中立即锁到新高度。
+	{
+		ManualSetpointState sp;
+
+		ManualSetpoint_Init(&sp);
+		cmd[0] = 100; cmd[2] = 0; cmd[3] = 0;
+		run(&sp, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			65536, 32768, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -65536
+			|| out.vz_d_q16 != 0)
+			fail("off-center K3 entry does not hold");
+		// 下一拍高度变化，参考必须保持。
+		run(&sp, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			131072, 32768, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -65536)
+			fail("K3 hold overwritten");
+		// 第一次回中：只解除切入保护，仍保持 K3 高度。
+		cmd[0] = 0;
+		run(&sp, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			131072, 32768, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -65536)
+			fail("first center relocked");
+		// 持续回中也不重锁。
+		run(&sp, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			196608, 32768, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -65536)
+			fail("center hold overwritten");
+		// 再次离中进入杆量控垂速，回中当拍立即锁新高度。
+		cmd[0] = 100;
+		run(&sp, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			196608, 0, 1, &out);
+		if (out.z_ref_valid) fail("off-center hold not cleared");
+		cmd[0] = 0;
+		run(&sp, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			262144, 0, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -262144
+			|| out.vz_d_q16 != 0)
+			fail("normal re-center did not lock new height");
+	}
+
+	// 9. 垂向估计无效时 K3 仍可切到 Altitude；首个有效样本才锁高。
+	{
+		ManualSetpointState sv;
+
+		ManualSetpoint_Init(&sv);
+		cmd[0] = 0; cmd[2] = 0; cmd[3] = 0;
+		run(&sv, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			65536, 0, 0, &out);
+		if (!out.valid || out.z_ref_valid)
+			fail("invalid vertical should wait");
+		run(&sv, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			131072, 0, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -131072)
+			fail("vertical recovery did not lock");
+	}
+
+	// 8. 退出 Altitude 清除旧锁高，再进入时重新锁存。
+	{
+		ManualSetpointState se;
+
+		ManualSetpoint_Init(&se);
+		cmd[0] = 0; cmd[2] = 0; cmd[3] = 0;
+		run(&se, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			65536, 0, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -65536)
+			fail("exit test initial hold");
+		run(&se, FLIGHT_MODE_STABILIZED, cmd, 1, &level, 1,
+			65536, 0, 1, &out);
+		if (out.z_ref_valid) fail("exit did not clear hold");
+		run(&se, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			131072, 0, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -131072)
+			fail("re-enter did not relock");
+	}
+
+	// 9. 模式切换重建立航向；输入失效清空输出，恢复后重新锁存。
 	cmd[0] = 0;
 	run(&s, FLIGHT_MODE_STABILIZED, cmd, 1, &yaw40, 1, 0, 0, 0, &out);
 	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &yaw56, 1, 0, 0, 0, &out);

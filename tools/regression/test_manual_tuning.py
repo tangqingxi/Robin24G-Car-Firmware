@@ -39,7 +39,6 @@ def run_generator(tuning_text):
             "yaw": parse(out, "MS_YAW_RATE_Q10"),
             "vz_up": parse(out, "MS_ALT_VZ_UP_Q16"),
             "vz_down": parse(out, "MS_ALT_VZ_DOWN_Q16"),
-            "lock": parse(out, "MS_ALT_LOCK_VZ_Q16"),
         }
 
 
@@ -48,7 +47,7 @@ def main():
     base = run_generator(text)
     if base["tilt"] != 3000 or base["yaw"] != 3072 or \
             base["vz_up"] != 32768 or base["vz_down"] != 16384 or \
-            base["lock"] != 3277 or base["acc"] != 5798:
+            base["acc"] != 5798:
         raise SystemExit(f"默认参数换算错误：{base}")
 
     # 只替换 FlightTuning.h 的唯一倾角，验证姿态和加速度量程同步变化。

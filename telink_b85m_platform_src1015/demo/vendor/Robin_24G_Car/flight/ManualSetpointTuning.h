@@ -8,7 +8,6 @@
  *   最大倾角 30 度
  *   满杆偏航角速度 3 rad/s
  *   上升/下降垂速 0.5/0.25 m/s
- *   锁高垂速阈值 0.05 m/s
  *   重力 9.80698 m/s²
  */
 #ifndef MANUAL_SETPOINT_TUNING_H
@@ -27,9 +26,6 @@
 #ifndef MS_ALT_VZ_DOWN_Q16
 #define MS_ALT_VZ_DOWN_Q16              16384
 #endif
-#ifndef MS_ALT_LOCK_VZ_Q16
-#define MS_ALT_LOCK_VZ_Q16              3277
-#endif
 #ifndef MS_ALT_ACC_Q10
 #define MS_ALT_ACC_Q10                  5798
 #endif
@@ -40,9 +36,6 @@
 #endif
 #if MS_ALT_VZ_UP_Q16 <= 0 || MS_ALT_VZ_DOWN_Q16 <= 0
 #error "定高升降速度必须为正"
-#endif
-#if MS_ALT_LOCK_VZ_Q16 <= 0
-#error "锁高垂速阈值必须为正"
 #endif
 #if MS_ALT_ACC_Q10 <= 0
 #error "Altitude 水平加速度上限必须为正"

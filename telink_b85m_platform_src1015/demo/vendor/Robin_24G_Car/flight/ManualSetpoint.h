@@ -53,6 +53,8 @@ typedef struct __attribute__((aligned(4))) {
 	u8 yaw_ref_valid;     // 航向参考已建立
 	u8 yaw_lock_valid;    // 回中航向已锁存
 	u8 alt_hold_valid;    // Altitude 锁高有效
+	u8 alt_entry_wait;    // K3 切入后等待首个有效垂向估计
+	u8 alt_entry_protect; // 离中切入后，首次回中前保持切入锁高
 	s32 yaw_deg100;       // 当前共用航向/锁存航向，0.01°
 	s32 z_ref_q16;        // 锁存高度，NED Q16 m
 	s32 alt_acc_q10;      // Altitude 水平加速度上限 g·tan(倾角)，Q10

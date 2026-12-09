@@ -42,7 +42,6 @@ def main():
     yaw_rate = define_value(tuning, "FLIGHT_YAW_RATE_MAX_RAD_S")
     vz_up = define_value(tuning, "FLIGHT_ALT_VZ_UP_MPS")
     vz_down = define_value(tuning, "FLIGHT_ALT_VZ_DOWN_MPS")
-    vz_lock = define_value(tuning, "FLIGHT_ALT_LOCK_VZ_MPS")
     gravity_q16 = define_value(model, "MODEL_GRAVITY_Q16")
     gravity = gravity_q16 / 65536.0
 
@@ -52,14 +51,11 @@ def main():
         raise SystemExit("FLIGHT_YAW_RATE_MAX_RAD_S 必须为正")
     if not (0.0 < vz_up <= 10.0 and 0.0 < vz_down <= 10.0):
         raise SystemExit("定高升降速度必须在 (0, 10] m/s")
-    if not (0.0 < vz_lock < min(vz_up, vz_down)):
-        raise SystemExit("锁高垂速阈值必须小于升降速度上限")
 
     tilt_deg100 = int(round(tilt_deg * 100.0))
     yaw_q10 = int(round(yaw_rate * 1024.0))
     vz_up_q16 = int(round(vz_up * 65536.0))
     vz_down_q16 = int(round(vz_down * 65536.0))
-    vz_lock_q16 = int(round(vz_lock * 65536.0))
     alt_acc_q10 = int(round(gravity * math.tan(math.radians(tilt_deg)) * 1024.0))
 
     text = f"""/*
@@ -72,7 +68,6 @@ def main():
  *   最大倾角 {tilt_deg:g} 度
  *   满杆偏航角速度 {yaw_rate:g} rad/s
  *   上升/下降垂速 {vz_up:g}/{vz_down:g} m/s
- *   锁高垂速阈值 {vz_lock:g} m/s
  *   重力 {gravity:g} m/s²
  */
 #ifndef MANUAL_SETPOINT_TUNING_H
@@ -91,9 +86,6 @@ def main():
 #ifndef MS_ALT_VZ_DOWN_Q16
 #define MS_ALT_VZ_DOWN_Q16              {vz_down_q16}
 #endif
-#ifndef MS_ALT_LOCK_VZ_Q16
-#define MS_ALT_LOCK_VZ_Q16              {vz_lock_q16}
-#endif
 #ifndef MS_ALT_ACC_Q10
 #define MS_ALT_ACC_Q10                  {alt_acc_q10}
 #endif
@@ -105,9 +97,6 @@ def main():
 #if MS_ALT_VZ_UP_Q16 <= 0 || MS_ALT_VZ_DOWN_Q16 <= 0
 #error "定高升降速度必须为正"
 #endif
-#if MS_ALT_LOCK_VZ_Q16 <= 0
-#error "锁高垂速阈值必须为正"
-#endif
 #if MS_ALT_ACC_Q10 <= 0
 #error "Altitude 水平加速度上限必须为正"
 #endif
@@ -118,7 +107,7 @@ def main():
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     print(f"generated {out}: tilt={tilt_deg100}, yaw_q10={yaw_q10}, "
-          f"vz={vz_up_q16}/{vz_down_q16}, lock={vz_lock_q16}, "
+          f"vz={vz_up_q16}/{vz_down_q16}, "
           f"alt_acc_q10={alt_acc_q10}")
 
 
