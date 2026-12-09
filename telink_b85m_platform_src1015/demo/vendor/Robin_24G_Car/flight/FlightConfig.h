@@ -19,41 +19,20 @@
 #define C_RC_BRINGUP_EN 0
 #endif
 
-// 标准机载飞控：200 Hz 控制拍，垂向估计/控制接入。
+// 标准机载飞控：200 Hz 控制拍，只做采样、估计、安全和零输出。
 // 0=台架姿态/六轴入口，不启动电机。
 #ifndef C_FLIGHT_CONTROL_EN
 #define C_FLIGHT_CONTROL_EN 0
 #endif
 
-// 温补气压链路：1=启用 BaroMeasure、零点和 HB、垂向估计与 B6/K6 遥测。
+// 温补气压链路：1=启用 BaroMeasure、零点和 HB、垂向估计与 B6 遥测。
 #ifndef C_FLIGHT_BARO_EN
 #define C_FLIGHT_BARO_EN 0
 #endif
 
-// 联合台架诊断拆成独立构建，默认都关闭；诊断宏不能同时打开。
-// 偏航零偏：显式传 -DC_YAW_BIAS_BENCH=1。
-// 饱和性能：显式传 -DC_ALLOC_PERF_BENCH=1。
-// 姿态估计 Kp 在线对比：显式传 -DC_ATT_KP_BENCH=1。
-#ifndef C_YAW_BIAS_BENCH
-#define C_YAW_BIAS_BENCH 0
-#endif
-#ifndef C_ALLOC_PERF_BENCH
-#define C_ALLOC_PERF_BENCH 0
-#endif
+// 姿态估计 Kp 在线对比台架；只收发 ATTK 帧，电机始终为 0。
 #ifndef C_ATT_KP_BENCH
 #define C_ATT_KP_BENCH 0
-#endif
-// 带桨台架子模式：必须同时打开 C_ATT_KP_BENCH；电机只受手动油门控制。
-#ifndef C_ATT_KP_MOTOR_ON
-#define C_ATT_KP_MOTOR_ON 0
-#endif
-// 正式飞控的拆桨台架 UART 遥测；诊断构建各自使用专用帧，默认关闭。
-#ifndef C_FLIGHT_THRUST_TELEM
-#if C_FLIGHT_CONTROL_EN && !C_YAW_BIAS_BENCH && !C_ALLOC_PERF_BENCH 	&& !C_ATT_KP_BENCH
-#define C_FLIGHT_THRUST_TELEM 1
-#else
-#define C_FLIGHT_THRUST_TELEM 0
-#endif
 #endif
 
 // 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
@@ -74,16 +53,8 @@
 #error "机载飞控的垂向链路只允许 64 Hz/OSR8 温补压力"
 #endif
 
-#if (C_YAW_BIAS_BENCH && C_ALLOC_PERF_BENCH) 	|| (C_ATT_KP_BENCH && (C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH))
-#error "台架诊断是独立构建，不能同时打开多个诊断宏"
-#endif
-
-#if C_ATT_KP_MOTOR_ON && !C_ATT_KP_BENCH
-#error "C_ATT_KP_MOTOR_ON 需要同时打开 C_ATT_KP_BENCH"
-#endif
-
-#if (C_YAW_BIAS_BENCH || C_ALLOC_PERF_BENCH || C_ATT_KP_BENCH) 	&& !C_FLIGHT_CONTROL_EN
-#error "台架诊断构建需要机载飞控"
+#if C_ATT_KP_BENCH && !C_FLIGHT_CONTROL_EN
+#error "姿态 Kp 台架需要机载飞控入口"
 #endif
 
 #endif /* FLIGHT_CONFIG_H */

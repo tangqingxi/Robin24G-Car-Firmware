@@ -101,6 +101,15 @@ unsigned char FlightLoop_StartupTestArmed(void);
 unsigned int FlightLoop_StartupTestStillN(void);
 unsigned int FlightLoop_StartupTestStillTicks(void);
 int FlightLoop_StartupTestLpf(int i);
+void FlightLoop_StartupTestPwm(unsigned short out[4]);
+
+static int pwm_all_zero(void)
+{
+	u16 pwm[4];
+
+	FlightLoop_StartupTestPwm(pwm);
+	return pwm[0] == 0 && pwm[1] == 0 && pwm[2] == 0 && pwm[3] == 0;
+}
 
 int main(void)
 {
@@ -153,6 +162,27 @@ int main(void)
 		return 1;
 	}
 	printf("PASS valid 0002 unlocks after startup\n");
+
+	// 正式路径没有闭环控制器：中高油门和 K3 按键都不得驱动电机。
+	// fb=0x1BFE 对应 +307 满油门；0x176C 对应约 +190 中高油门。
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x1BFE, 0x1000, 0x0004);
+	g_now += FLIGHT_PERIOD_TICKS;
+	FlightLoop_Process();
+	if (!pwm_all_zero()) {
+		printf("FAIL high throttle armed pwm nonzero\n");
+		return 1;
+	}
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x176C, 0x1000, 0x0004);
+	g_now += FLIGHT_PERIOD_TICKS;
+	FlightLoop_Process();
+	if (!pwm_all_zero()) {
+		printf("FAIL mid-high throttle + K3 pwm nonzero\n");
+		return 1;
+	}
+	printf("PASS armed high/mid throttle + K3 keep pwm zero\n");
+
+	// 回到低油门，后续仍检查 ATT 节奏。
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x0400, 0x1000, 0);
 	for (int step = 0; step < 100; ++step) {
 		g_now += FLIGHT_PERIOD_TICKS;
 		FlightLoop_Process();

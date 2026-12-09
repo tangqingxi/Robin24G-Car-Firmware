@@ -3,12 +3,11 @@
  *
  * 机载飞控基线的手动调参入口。
  *
- * 当前唯一垂向链路：
+ * 当前 feat/next 只保留采样、姿态估计和垂向估计参数；闭环控制器已删除。
  *   64 Hz / OSR8 温补压力 → 气压零点与 HB → 200 Hz 控制拍更新 5 Hz
  *   高度低通 → 最近 130 个滤后高度点的最小二乘垂速。
- * 垂向估计参数和垂向控制参数集中在下方“垂向估计与控制”区块。
  *
- * 单位约定：内部 Q16 SI（m、m/s、m/s²），向上为正；控制器内部转 NED。
+ * 单位约定：内部 Q16 SI（m、m/s、m/s²），向上为正。
  * 定点换算：实际量 = 整数 / 2^小数位数。Q16 除以 65536，Q15 除以 32768，
  * Q10 除以 1024，Q8 除以 256。带 MS 或 US 后缀的时间直接填毫秒或微秒。
  */
@@ -74,10 +73,6 @@
 /* B6 遥测周期，ms。B6 只回传温补压力、HB、时间戳和四路 PWM。 */
 #define C_BARO_TELEM_MS                 100
 
-/* 拆桨台架 FTB/FTA 遥测周期，ms。固定 100 ms（10 Hz），
- * 与 B6 同周期；控制拍频率变化不影响该周期。 */
-#define C_THRUST_TELEM_MS               100
-
 /* 飞控温补温度源：0=最新有效温度，1=最近 3 次有效温度平均。 */
 #define C_BARO_TEMP_AVG3                0
 
@@ -124,71 +119,15 @@
 #define C_ATT_MAX_STEP_Q10              1024
 
 /* ------------------------------------------------------------------------- */
-/* 遥控与姿态控制                                                            */
+/* 遥控与安全                                                                */
 /* ------------------------------------------------------------------------- */
 
 /* 遥控超时：200 ms = 40 个 200 Hz 控制拍；失联 500 ms = 100 拍。 */
 #define FLIGHT_CMD_TIMEOUT_MS           200
 #define FLIGHT_LINK_TIMEOUT_MS          500
 
-/* 杆量上限 307；最大倾角 3000×0.01°=30°。
- * yaw 摇杆增益 Q10：默认 3072，满杆 3072/1024=3 rad/s≈172°/s。
- * 这是默认灵敏度；提高增益后，超过 3 rad/s 的请求原样进入角速度环。 */
-#define FLIGHT_STICK_MAX                307
-#define FLIGHT_MAX_TILT_DEG100          3000
-#ifndef FLIGHT_YAW_STICK_RATE_GAIN_Q10
-#define FLIGHT_YAW_STICK_RATE_GAIN_Q10  3072
-#endif
-#if FLIGHT_YAW_STICK_RATE_GAIN_Q10 < 0
-#error "FLIGHT_YAW_STICK_RATE_GAIN_Q10 不能为负"
-#endif
-
-/* 姿态外环：误差四元数向量部 × 2 × 各轴独立 P。
- * roll/pitch 初值分别 1500/256≈5.859 s⁻¹；yaw 初值 512/256=2.0 s⁻¹，
- * 标注为台架初值，可单独调整。 */
-#ifndef FLIGHT_ATT_KP_ROLL_Q8
-#define FLIGHT_ATT_KP_ROLL_Q8           1500
-#endif
-#ifndef FLIGHT_ATT_KP_PITCH_Q8
-#define FLIGHT_ATT_KP_PITCH_Q8          1500
-#endif
-#ifndef FLIGHT_ATT_KP_YAW_Q8
-#define FLIGHT_ATT_KP_YAW_Q8            512
-#endif
-
 /* ------------------------------------------------------------------------- */
-/* 角加速度环与目标力矩（唯一驱动链）                                        */
-/* ------------------------------------------------------------------------- */
-/* 角速度误差 eω = ω目标 − ω实测，单位 rad/s（沿用 Q10）。
- * 目标角加速度 α = Kp·eω，Kp 单位 1/s；当前只保留 P。
- * α 用 Q16 rad/s²，即 1 LSB = 1/65536 rad/s²。
- * 30/18/19 s⁻¹ 是在 176 PWM 附近贴近旧基线小信号响应的初值。
- *
- * 常用调参换算（1 rad/s 误差下的 α）：
- *   roll  30 s⁻¹ → Q16 1966080，α=30 rad/s²
- *   pitch 18 s⁻¹ → Q16 1179648，α=18 rad/s²
- *   yaw   19 s⁻¹ → Q16 1245184，α=19 rad/s²
- * 参考角速度误差 4 rad/s → 120/72 rad/s²，3 rad/s → 57 rad/s²；
- * 目标角速度不再硬限幅，这里仅作增益量级参考。 */
-#ifndef FLIGHT_ALPHA_KP_ROLL_Q16
-#define FLIGHT_ALPHA_KP_ROLL_Q16        (30 * 65536)  /* 30 1/s */
-#endif
-#ifndef FLIGHT_ALPHA_KP_PITCH_Q16
-#define FLIGHT_ALPHA_KP_PITCH_Q16       (18 * 65536)  /* 18 1/s */
-#endif
-#ifndef FLIGHT_ALPHA_KP_YAW_Q16
-#define FLIGHT_ALPHA_KP_YAW_Q16         (19 * 65536)  /* 19 1/s */
-#endif
-
-/* 推力分配不再做轴优先级或退让：三轴目标力矩直接换算成四路推力，
- * 每路独立夹到电机运行边界，再开平方转 PWM。单路碰限后，实际总推力
- * 和力矩可能偏离请求，不做统一缩放或补偿性重分配。 */
-
-/* 三轴惯量、力臂、推力系数和反扭矩比统一在 flight/model.h。
- * τ = diag(Ixx, Iyy, Izz) · α，随后进入 MotorMixer 的推力分配。 */
-
-/* ------------------------------------------------------------------------- */
-/* 垂向估计与控制（唯一飞控链路）                                            */
+/* 垂向估计                                                                  */
 /* ------------------------------------------------------------------------- */
 
 /* 估计器：高度低通截止频率，Hz。构建时自动换算成 Q16 数字 -3 dB 系数，
@@ -198,58 +137,12 @@
 #define C_VERTICAL_HEIGHT_FC_HZ         (5.0f)
 #endif
 /* 垂速拟合点数：最近 N 个 200 Hz 控制拍的滤后高度点。窗口填满且压力
- * 未过期才允许垂向控制接管。130 点 = 130×5 ms = 650 ms。 */
+ * 未过期才输出有效高度/垂速估计。130 点 = 130×5 ms = 650 ms。 */
 #ifndef C_VERTICAL_VZ_WINDOW_POINTS
 #define C_VERTICAL_VZ_WINDOW_POINTS     130u
 #endif
 
-/* 离中杆量控垂速：死区边缘为 0，满杆为目标值。
- * 500 mm/s=0.50 m/s；250 mm/s=0.25 m/s。
- * 这两个上限只用于离中分支；中位位置环输出不受它们约束。 */
-#define C_VERTICAL_STICK_VZ_UP_MM_S     500
-#define C_VERTICAL_STICK_VZ_DOWN_MM_S   250
-/* 油门中位死区，杆量单位（0..307 的绝对值）。 */
-#define C_VERTICAL_STICK_CENTER_DEADBAND 30
-
-/* 中位定高：位置 P = 0.15 s⁻¹（Q16 9830）。目标垂速 = P × 高度误差，
- * 直接送入共用垂速环，不做升降速度前置裁剪或后置限幅。 */
-#define C_VERTICAL_HEIGHT_P_Q16         9830
-
-/* 共用垂速 PI：P=3 s⁻¹；每拍积分增量 = 误差 × NUM / DIV，
- * 连续时间 I = NUM × 控制频率 / DIV = 1×200/2000 = 0.10 s⁻²。 */
-#ifndef C_VERTICAL_VZ_P
-#define C_VERTICAL_VZ_P                 3
-#endif
-#define C_VERTICAL_VZ_I_NUM             1
-#define C_VERTICAL_VZ_I_DIV             (10 * FLIGHT_LOOP_HZ)
-/* 积分状态限幅约 4g（2571632/65536≈39.2 m/s²）；
- * 最终加速度指令仍夹到 2g（1285816/65536≈19.6 m/s²）。 */
-#define C_VERTICAL_I_LIMIT_Q16          2571632
-#define C_VERTICAL_ACC_LIMIT_Q16        1285816
-/* Q16 加速度换 PWM 的分母，约 2×9.81×65536=1285816。 */
-#define C_VERTICAL_PWM_SCALE            1285816
-
-/* 修正/交回/输出：修正变化率 1/拍；交回 4/拍；内部总油门限幅 ±1000。 */
-#define C_VERTICAL_TRIM_STEP            1
-#define C_VERTICAL_RETURN_STEP          4
-#define C_VERTICAL_OUT_LIMIT            1000
-/* K6 遥测周期，ms。 */
-#define C_VERTICAL_TELEM_MS             200
-
-/* ------------------------------------------------------------------------- */
-/* 调参速查（只读注释，不参与编译）                                          */
-/* ------------------------------------------------------------------------- */
-/* 控制周期：200 Hz → 5 ms。
- * 姿态外环 P：1500/256≈5.86。
- * roll/pitch 目标角速度：不再硬限幅，外环输出直接进入角速度环。
- * yaw 摇杆增益：默认 3072/1024=3 rad/s满杆；可调高，>3 rad/s 原样通过。
- * 角速度 P：30/18/19 s⁻¹ → Q16 1966080/1179648/1245184。
- * 推力分配：三轴力矩直接解算，四路独立夹到 45..400 PWM，无退让权重。
- * 高度低通：5 Hz → Q16 9509。
- * 垂速窗口：130 点 × 5 ms = 650 ms。
- * 离中垂速：500/250 mm/s = 0.50/0.25 m/s。
- * 垂速 PI：P=3 s⁻¹，I=0.10 s⁻²。
- * 积分限幅：4g；最终 a_cmd：2g。
- */
+/* 调参速查：控制周期 200 Hz → 5 ms；高度低通 5 Hz → Q16 9509；
+ * 垂速窗口 130 点 × 5 ms = 650 ms。 */
 
 #endif /* FLIGHT_TUNING_H */

@@ -3,14 +3,13 @@
  * FlightLoop_PreSampleSafety / FlightSafety / RcInput）。
  *
  * 覆盖：
- *   1. 新 0001 事件先触发四路清零，同包不再做目标姿态换算；
+ *   1. 新 0001 事件先触发四路清零；
  *   2. 失联/指令超时的采样前安全门确实调用 PWM 清零。
  */
 #include <stdio.h>
 #include <string.h>
 
 #include "FlightLoop.h"
-#include "AttitudeControl.h"
 
 unsigned short LFmotDuty;
 unsigned short LBmotDuty;
@@ -28,7 +27,6 @@ u8 UartTrySend(u8 *d, u8 n)
 static int seq;
 static int zero_writes;
 static int zero_seq = -1;
-static int target_calls;
 
 void User_pwm_init_func(void) {}
 void Update4MotPwmDuty(void)
@@ -40,20 +38,6 @@ void Update4MotPwmDuty(void)
 	}
 }
 
-void AttitudeControl_Init(AttitudeControl *ac) { (void)ac; }
-void AttitudeControl_OnStick(AttitudeControl *ac, const int cmd[4])
-{
-	(void)ac; (void)cmd;
-	target_calls++;
-	seq++;
-}
-void AttitudeControl_Inhibit(AttitudeControl *ac) { (void)ac; }
-void AttitudeControl_ClearOutputs(AttitudeControl *ac) { (void)ac; }
-void AttitudeControl_Update(AttitudeControl *ac, const euler_q_t *att,
-							unsigned char armed, s32 total_thrust_q16,
-							u32 dt_ticks)
-{
-	(void)armed; (void)total_thrust_q16; (void)dt_ticks; (void)ac; (void)att; }
 
 // FlightLoop 其他路径的链接桩；顺序测试不进入这些函数。
 u8 t3488_bench_init(u8 lpf, u8 *rb) { (void)lpf; if (rb) *rb = 0; return 1; }
@@ -79,18 +63,13 @@ int main(void)
 	seq = 0;
 	zero_writes = 0;
 	zero_seq = -1;
-	target_calls = 0;
 
 	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x1000, 0x1000, 0x0001);
 	if (zero_writes < 1 || zero_seq < 0) {
 		printf("FAIL estop did not zero pwm\n");
 		return 1;
 	}
-	if (target_calls != 0) {
-		printf("FAIL target conversion ran in estop packet\n");
-		return 1;
-	}
-	printf("PASS 0001 zero pwm before target conversion (seq=%d)\n", zero_seq);
+	printf("PASS 0001 zero pwm before any control path (seq=%d)\n", zero_seq);
 
 	FlightLoop_OrderTestReset();
 	FlightLoop_OrderTestSetRc(0, 1);

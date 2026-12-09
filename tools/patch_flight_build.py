@@ -15,31 +15,26 @@ MODULES = [
     "PressSen_Lpc2623_Ready",
     # 飞控入口
     "FlightLoop", "FlightSafety",
-    # 控制
-    "AttitudeControl", "RateTorque", "MotorMixer",
-    "VerticalControl",
+    # 混控（保留给后续控制器）
+    "MotorMixer",
     # 估计
     "AttitudeEstimate", "UserEuler", "BaroVerticalEstimate", "BaroHb",
     # 测量
     "BaroFixed", "BaroMeasure", "ImuMeasure", "BaroTelemetry",
-    "BaroPwmLinearComp", "AttitudeTelemetry", "YawBiasAllocBench",
-    "ThrustTelemetry",
+    "BaroPwmLinearComp", "AttitudeTelemetry", "AttitudeKpBench",
 ]
 FLIGHT_PATHS = {
     "RcInput": "app",
     "PressSen_Lpc2623_Ready": "board",
     "FlightLoop": "flight", "FlightSafety": "flight",
-    "AttitudeControl": "flight/control",
-    "RateTorque": "flight/control",
-    "MotorMixer": "flight/control", "VerticalControl": "flight/control",
+    "MotorMixer": "flight/control",
     "AttitudeEstimate": "flight/estimation", "UserEuler": "flight/estimation",
     "BaroVerticalEstimate": "flight/estimation", "BaroHb": "flight/measurement",
     "BaroFixed": "flight/measurement", "BaroMeasure": "flight/measurement",
     "ImuMeasure": "flight/measurement", "BaroTelemetry": "flight/measurement",
     "BaroPwmLinearComp": "flight/measurement",
     "AttitudeTelemetry": "flight/measurement",
-    "YawBiasAllocBench": "flight/measurement",
-    "ThrustTelemetry": "flight/measurement",
+    "AttitudeKpBench": "flight/measurement",
 }
 SOURCE_PREFIX = "../../../../demo/vendor/Robin_24G_Car/"
 

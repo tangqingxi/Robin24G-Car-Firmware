@@ -19,7 +19,6 @@ void FlightSafety_Init(FlightSafety *s)
 	s->key_prev = 0;
 	s->att_ever_ready = 0;
 	s->pwm_ready = 0;
-	s->demo_key = 0;
 }
 
 // 正常飞控启动 PWM 并保持四路 0；抓包模式不调用本函数。
@@ -65,23 +64,15 @@ unsigned char FlightSafety_OnKey(FlightSafety *s, unsigned short key,
 							  && !(s->key_prev & FLIGHT_EVENT_ESTOP);
 	unsigned char new_unlock = (key & FLIGHT_EVENT_UNLOCK)
 							   && !(s->key_prev & FLIGHT_EVENT_UNLOCK);
-	unsigned char new_demo = (key & FLIGHT_EVENT_DEMO)
-							 && !(s->key_prev & FLIGHT_EVENT_DEMO);
-
 	s->key_prev = key;
 
 	// 急停优先：同包同时出现解锁位也不处理解锁
 	if (new_estop) {
-		s->demo_key = 0;
 		s->armed = 0;
 		s->reason = FLIGHT_LOCK_MANUAL;
 		return FLIGHT_LOCK_MANUAL;
 	}
 
-	if (new_demo) {
-		// 短按沿只记录一次；同一按键的重复遥控包不再触发。
-		s->demo_key = 1;
-	}
 	if (new_unlock) {
 		if (packet_valid && !(key & FLIGHT_EVENT_ESTOP)
 			&& thr_low && sticks_center && att_ready && link_ok
@@ -94,10 +85,9 @@ unsigned char FlightSafety_OnKey(FlightSafety *s, unsigned short key,
 	return 0;
 }
 
-// 失联/指令超时/姿态未更新/控制失败统一锁定。
+// 失联/指令超时/姿态未更新统一锁定。
 void FlightSafety_UpdateFaults(FlightSafety *s, unsigned char link_ok,
-							   unsigned char cmd_ok, unsigned char att_updated,
-							   unsigned char ctrl_ok)
+							   unsigned char cmd_ok, unsigned char att_updated)
 {
 	if (!link_ok) {
 		FlightSafety_Lock(s, FLIGHT_LOCK_LINK);
@@ -106,8 +96,6 @@ void FlightSafety_UpdateFaults(FlightSafety *s, unsigned char link_ok,
 	} else if (!att_updated) {
 		FlightSafety_Lock(s, s->att_ever_ready
 						  ? FLIGHT_LOCK_ATT : FLIGHT_LOCK_BOOT);
-	} else if (!ctrl_ok) {
-		FlightSafety_Lock(s, FLIGHT_LOCK_ATT);
 	}
 }
 
@@ -121,13 +109,6 @@ void FlightSafety_Apply(FlightSafety *s, const MotorMixerOutput *out)
 		return;
 	}
 	safety_write(out->front, out->rear, out->left, out->right);
-}
-
-unsigned char FlightSafety_TakeDemoKey(FlightSafety *s)
-{
-	unsigned char v = s->demo_key;
-	s->demo_key = 0;
-	return v;
 }
 
 void FlightSafety_GetPwm(const FlightSafety *s, unsigned short out[4])
