@@ -5,6 +5,9 @@ TUNING_HDR := $(FLIGHT_DIR)/FlightTuning.h
 VERTICAL_ALPHA_HDR := $(FLIGHT_DIR)/estimation/BaroVerticalAlpha.h
 VERTICAL_ALPHA_GEN := ../../../../../tools/gen_vertical_alpha.py
 VERTICAL_EST_OBJ := ./vendor/Robin_24G_Car/flight/estimation/BaroVerticalEstimate.o
+MANUAL_TUNING_HDR := $(FLIGHT_DIR)/ManualSetpointTuning.h
+MANUAL_TUNING_GEN := ../../../../../tools/gen_manual_setpoint.py
+MANUAL_OBJ := ./vendor/Robin_24G_Car/flight/ManualSetpoint.o
 
 # 修改高度截止频率时先生成 Q16 系数，再编译估计器；
 # 调参宏变化后重编全部飞控对象。
@@ -13,6 +16,13 @@ $(VERTICAL_ALPHA_HDR): $(TUNING_HDR) $(VERTICAL_ALPHA_GEN)
 	python "$(VERTICAL_ALPHA_GEN)" --flight-tuning "$(TUNING_HDR)" --out "$@"
 
 $(VERTICAL_EST_OBJ): $(VERTICAL_ALPHA_HDR) $(FLIGHT_DIR)/estimation/BaroFit.h
+
+# 手动给定参数用物理单位填写，构建时换算成整数定点常量。
+$(MANUAL_TUNING_HDR): $(TUNING_HDR) $(FLIGHT_DIR)/model.h $(MANUAL_TUNING_GEN)
+	@echo 'Generating: $@'
+	python "$(MANUAL_TUNING_GEN)" --flight-tuning "$(TUNING_HDR)" --model "$(FLIGHT_DIR)/model.h" --out "$@"
+
+$(MANUAL_OBJ): $(MANUAL_TUNING_HDR) $(FLIGHT_DIR)/ManualSetpoint.h
 $(OBJS): $(TUNING_HDR) $(FLIGHT_DIR)/FlightConfig.h ../.cproject
 
 TC_PLATFORM_SDK_122X.elf: ../.cproject

@@ -40,6 +40,12 @@ function Invoke-Case([string]$Name, [string[]]$Sources, [string[]]$Definitions, 
 }
 
 try {
+    python (Join-Path $Root 'tools\gen_manual_setpoint.py') `
+        --flight-tuning (Join-Path $Flight 'FlightTuning.h') `
+        --model (Join-Path $Flight 'model.h') `
+        --out (Join-Path $Flight 'ManualSetpointTuning.h')
+    if ($LASTEXITCODE -ne 0) { throw 'gen_manual_setpoint failed' }
+
     Invoke-Case 'flash_crc' @(
         (Join-Path $Here 'test_flash_fw_check.c'),
         (Join-Path $Root 'telink_b85m_platform_src1015\demo\vendor\common\common\flash_fw_check.c')
@@ -170,8 +176,8 @@ try {
         (Join-Path $Control 'MotorMixer.c'),
         (Join-Path $Estimation 'UserEuler.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DFLIGHT_MAX_TILT_DEG100=4500',
-        '-fpack-struct')
+        '-DC_FLIGHT_CONTROL_EN=1', '-DFLIGHT_MAX_TILT_DEG=45.0f',
+        '-DMS_TILT_DEG100=4500', '-DMS_ALT_ACC_Q10=10042', '-fpack-struct')
 
     Invoke-Case 'thrust_alloc' @(
         (Join-Path $Here 'test_thrust_alloc.c'),
@@ -209,7 +215,7 @@ try {
     foreach ($test in @('test_baro_export.py', 'test_baro_fixed_v4_export.py',
             'test_package_bin.py', 'test_baro64_ui.py',
             'test_baro_comp_entry.py', 'test_att_kp_parser.py',
-            'test_elf_gate.py')) {
+            'test_manual_tuning.py', 'test_elf_gate.py')) {
         python (Join-Path $Here $test)
         if ($LASTEXITCODE -ne 0) { throw ($test + ' failed') }
     }

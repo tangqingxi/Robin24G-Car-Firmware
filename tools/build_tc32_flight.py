@@ -57,6 +57,15 @@ def build(source_root, toolchain, out_dir, extra_defines=None):
                "estimation" / "BaroVerticalAlpha.h")
     run([sys.executable, gen, "--flight-tuning", tuning, "--out", alpha_h])
 
+    # 手动给定的物理单位参数 → 整数定点常量；正式编译只读生成头。
+    gen_manual = source_root / "tools" / "gen_manual_setpoint.py"
+    manual_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
+                "ManualSetpointTuning.h")
+    model_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
+               "model.h")
+    run([sys.executable, gen_manual, "--flight-tuning", tuning,
+         "--model", model_h, "--out", manual_h])
+
     objects = []
     for source in sorted(sources):
         obj = out_dir / "obj" / source.relative_to(sdk).with_suffix(".o")

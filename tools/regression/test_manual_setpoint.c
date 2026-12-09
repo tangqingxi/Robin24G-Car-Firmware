@@ -16,8 +16,8 @@
 #include "FlightTuning.h"
 #include "MotorMixer.h"
 
-#define TEST_VZ_UP_Q16 	((s32)(((s32)FLIGHT_ALT_VZ_UP_MM_S * 65536 + 500) / 1000))
-#define TEST_VZ_DOWN_Q16 	((s32)(((s32)FLIGHT_ALT_VZ_DOWN_MM_S * 65536 + 500) / 1000))
+#define TEST_VZ_UP_Q16 	((s32)lround(FLIGHT_ALT_VZ_UP_MPS * 65536.0))
+#define TEST_VZ_DOWN_Q16 	((s32)lround(FLIGHT_ALT_VZ_DOWN_MPS * 65536.0))
 
 static int fail(const char *what)
 {
@@ -67,8 +67,7 @@ static double limit_stick(int roll, int pitch, double *sr, double *sp)
 static void expected_q(int roll, int pitch, double yaw_deg, double qe[4])
 {
 	double sr, sp, m = limit_stick(roll, pitch, &sr, &sp);
-	double alpha = FLIGHT_MAX_TILT_DEG100 / 100.0 * 3.14159265358979323846
-				   / 180.0;
+	double alpha = FLIGHT_MAX_TILT_DEG * 3.14159265358979323846 / 180.0;
 	double theta = alpha * m;
 	double ax = 0, ay = 0;
 	double qy[4], qt[4];
@@ -93,7 +92,7 @@ static void expected_acc(int roll, int pitch, double yaw_deg,
 						 double *an, double *ae)
 {
 	double sr, sp;
-	double a = 9.80665 * tan(FLIGHT_MAX_TILT_DEG100 / 100.0
+	double a = 9.80665 * tan(FLIGHT_MAX_TILT_DEG
 							 * 3.14159265358979323846 / 180.0);
 	double y = yaw_deg * 3.14159265358979323846 / 180.0;
 	double af, ar;
@@ -212,7 +211,7 @@ int main(void)
 	cmd[0] = 0; cmd[1] = MOTOR_STICK_MAX;
 	run(&s, FLIGHT_MODE_STABILIZED, cmd, 1, &yaw40, 1, 0, 0, 0, &out);
 	if (out.yaw_lock_valid || abs(out.yaw_deg100 - 4000) > 30
-		|| out.yaw_rate_d_q10 != FLIGHT_YAW_STICK_RATE_GAIN_Q10)
+		|| out.yaw_rate_d_q10 != (s32)lround(FLIGHT_YAW_RATE_MAX_RAD_S * 1024.0))
 		fail("yaw stick");
 	cmd[1] = 0;
 	run(&s, FLIGHT_MODE_STABILIZED, cmd, 1, &yaw56, 1, 0, 0, 0, &out);
