@@ -13,6 +13,7 @@ extern unsigned int clock_time(void);
 #endif
 #include "RcInput.h"
 #include "FlightSafety.h"
+#include "UserUart.h"
 #include "my_t3488.h"
 #include "ImuMeasure.h"
 #include "AttitudeEstimate.h"
@@ -60,6 +61,77 @@ typedef struct __attribute__((aligned(4))) {
 } FlightLoopState;
 
 static FlightLoopState s_fl;
+
+// 本轮只维护模式状态和 MODE 文本回显；不产生任何控制量。
+static u8 s_flight_mode;
+#define MODE_ECHO_QUEUE_LEN 4u
+typedef struct {
+	u8 boot;   // 1=上电消息，0=K3 切换
+	u8 from;
+	u8 to;
+} ModeEchoEvent;
+
+static ModeEchoEvent s_mode_echo_q[MODE_ECHO_QUEUE_LEN];
+static u8 s_mode_echo_head;
+static u8 s_mode_echo_tail;
+
+static void mode_echo_push(u8 boot, u8 from, u8 to)
+{
+	u8 next = (u8)((s_mode_echo_tail + 1u) % MODE_ECHO_QUEUE_LEN);
+
+	if (next == s_mode_echo_head) {
+		// 队列满时丢弃最旧事件，保留后续切换；正常按键间隔不会触发。
+		s_mode_echo_head = (u8)((s_mode_echo_head + 1u)
+								% MODE_ECHO_QUEUE_LEN);
+	}
+	s_mode_echo_q[s_mode_echo_tail].boot = boot;
+	s_mode_echo_q[s_mode_echo_tail].from = from;
+	s_mode_echo_q[s_mode_echo_tail].to = to;
+	s_mode_echo_tail = next;
+}
+
+static void mode_echo_toggle(void)
+{
+	u8 from = s_flight_mode;
+
+	s_flight_mode = (u8)((s_flight_mode == FLIGHT_MODE_STABILIZED)
+						 ? FLIGHT_MODE_ALTITUDE
+						 : FLIGHT_MODE_STABILIZED);
+	mode_echo_push(0, from, s_flight_mode);
+}
+
+// 用现有非阻塞 UART 发送；忙时保留当前事件，下一拍继续尝试。
+static void mode_echo_service(void)
+{
+	static const char boot_line[] = "MODE,BOOT,Stabilized\n";
+	static const char to_alt_line[] = "MODE,K3,Stabilized,Altitude\n";
+	static const char to_stab_line[] = "MODE,K3,Altitude,Stabilized\n";
+	const char *line;
+	u8 len;
+
+	if (s_mode_echo_head == s_mode_echo_tail) {
+		return;
+	}
+	if (s_mode_echo_q[s_mode_echo_head].boot) {
+		line = boot_line;
+		len = (u8)(sizeof(boot_line) - 1u);
+	} else if (s_mode_echo_q[s_mode_echo_head].to == FLIGHT_MODE_ALTITUDE) {
+		line = to_alt_line;
+		len = (u8)(sizeof(to_alt_line) - 1u);
+	} else {
+		line = to_stab_line;
+		len = (u8)(sizeof(to_stab_line) - 1u);
+	}
+	if (UartTrySend((unsigned char *)line, len)) {
+		s_mode_echo_head = (u8)((s_mode_echo_head + 1u)
+								% MODE_ECHO_QUEUE_LEN);
+	}
+}
+
+unsigned char FlightLoop_GetMode(void)
+{
+	return s_flight_mode;
+}
 
 // 编译期锁住指针接口的 4 字节地址；若以后增删成员导致偏移变化，构建直接失败。
 #define FLIGHT_ALIGN4(expr) ((expr) & 3u)
@@ -144,6 +216,10 @@ void FlightLoop_Init(void)
 	}
 
 	flight_state_reset();
+	s_flight_mode = FLIGHT_MODE_STABILIZED;
+	s_mode_echo_head = 0;
+	s_mode_echo_tail = 0;
+	mode_echo_push(1, FLIGHT_MODE_STABILIZED, FLIGHT_MODE_STABILIZED);
 	FlightSafety_InitPwm(&s_fl.safety);
 
 #if C_FLIGHT_BARO_EN
@@ -160,6 +236,8 @@ void FlightLoop_Init(void)
 #endif
 	s_fl.next_tick = now + FLIGHT_PERIOD_TICKS;
 	s_fl.inited = 1;
+	// 初始化完成后立即尝试发上电模式行；UART 忙则由主循环继续重试。
+	mode_echo_service();
 }
 
 // 收包路径：只消费 0001/0002 安全事件；控制目标不再生成。
@@ -189,6 +267,11 @@ void FlightLoop_OnRcPacket(unsigned short thr, unsigned short rot,
 	if (stop) {
 		// 急停优先：先锁存并写四路 0 PWM。
 		FlightSafety_Lock(&s_fl.safety, stop);
+		return;
+	}
+	// K3 短按只在按键沿触发一次；重复射频包由 FlightSafety 去重。
+	if (FlightSafety_TakeDemoKey(&s_fl.safety)) {
+		mode_echo_toggle();
 	}
 }
 
@@ -338,6 +421,9 @@ void FlightLoop_Process(void)
 	AttitudeKpBench_Service(clock_time(), &s_fl.attitude, s_fl.missed_ticks);
 	AttitudeKpBench_TickEnd(clock_time());
 #endif
+
+	// 排在原有遥测之后发送；UART 忙时保留事件到下一拍。
+	mode_echo_service();
 }
 
 // 供地面工具读取当前安全状态和调度统计；不改变控制行为。

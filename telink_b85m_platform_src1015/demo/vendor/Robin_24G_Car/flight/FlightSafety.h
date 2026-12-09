@@ -4,9 +4,10 @@
 #include "MotorMixer.h"
 #include "FlightConfig.h"
 
-// 实测短事件：0002=解锁，0001=急停；每次 0→1 沿只处理一次。
+// 实测短事件：0002=解锁，0001=急停，0004=K3 短按；每次 0→1 沿只处理一次。
 #define FLIGHT_EVENT_ESTOP        0x0001
 #define FLIGHT_EVENT_UNLOCK       0x0002
+#define FLIGHT_EVENT_DEMO         0x0004
 
 // 当前基线的解锁条件（FlightSafety_OnKey）：
 //   收到有效包、按键为 0002 上升沿、无 0001 急停、油门低、
@@ -28,6 +29,7 @@ typedef struct __attribute__((aligned(4))) {
 	unsigned short key_prev;
 	unsigned char att_ever_ready;
 	unsigned char pwm_ready;
+	unsigned char demo_key;
 } FlightSafety;
 
 void FlightSafety_Init(FlightSafety *s);
@@ -45,5 +47,7 @@ void FlightSafety_UpdateFaults(FlightSafety *s, unsigned char link_ok,
 							   unsigned char att_updated);
 void FlightSafety_Apply(FlightSafety *s, const MotorMixerOutput *out);
 void FlightSafety_GetPwm(const FlightSafety *s, unsigned short out[4]);
+/* 取走一次 K3 短按事件；每个按键沿只返回一次，重复射频包不会重复触发。 */
+unsigned char FlightSafety_TakeDemoKey(FlightSafety *s);
 
 #endif /* FLIGHT_SAFETY_H */
