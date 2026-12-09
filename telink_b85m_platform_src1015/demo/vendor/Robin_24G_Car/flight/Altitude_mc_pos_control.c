@@ -159,6 +159,7 @@ static void alt_reset(AltitudeMcPosControlState *s, AltitudeMcPosControlOutput *
 	s->v_prev_q16 = 0;
 	s->have_prev = 0;
 	out->a_altz_d_q16 = 0;
+	out->vz_d_q16 = 0;
 	out->valid = 0;
 }
 
@@ -183,6 +184,7 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 	if (!out) return;
 	if (!s) {
 		out->a_altz_d_q16 = 0;
+		out->vz_d_q16 = 0;
 		out->valid = 0;
 		return;
 	}
@@ -223,6 +225,7 @@ void AltitudeMcPosControl_Update(AltitudeMcPosControlState *s,
 		alt_reset(s, out);
 		return;
 	}
+	out->vz_d_q16 = vcmd;
 
 	// e_v = v_D,d - v_D，单位 Q16 m/s。
 	if (!alt_sub_checked(vcmd, vd, &e)) {

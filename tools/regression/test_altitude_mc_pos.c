@@ -58,7 +58,8 @@ int main(void)
 	//    误差 z_ref-z=-0.5 m，目标垂速为负（向上），加速度为负（NED）。
 	set_sp(&sp, -65536, 1, 0, 0);
 	run(&s, 1, &sp, 32768, 0, 1, &out);
-	if (!out.valid || !near_i(out.a_altz_d_q16, -14745, 20)) {
+	if (!out.valid || !near_i(out.a_altz_d_q16, -14745, 20)
+		|| !near_i(out.vz_d_q16, -4915, 5)) {
 		printf("FAIL height P out=%d valid=%d\n",
 			   out.a_altz_d_q16, out.valid);
 		return 1;
@@ -67,7 +68,8 @@ int main(void)
 	// 2. 未锁高：直接采用垂速给定，跳过高度环。
 	set_sp(&sp, 0, 0, -32768, 1);
 	run(&s, 1, &sp, 131072, 0, 1, &out);
-	if (!out.valid || !near_i(out.a_altz_d_q16, -98304, 20))
+	if (!out.valid || !near_i(out.a_altz_d_q16, -98304, 20)
+		|| out.vz_d_q16 != -32768)
 		fail("vz direct");
 
 	// 3. 估计失效清状态；恢复首拍 D 历史重新初始化。

@@ -23,11 +23,12 @@
  *   a_altz_d_q16  Q16 m/s²，NED 向下为正
  *   valid         1 表示本拍控制量和估计均有效
  *
- * 本模块只输出垂向加速度给定，不解算姿态和总推力，不驱动电机。
+ * 本模块输出目标垂速和垂向加速度给定，不解算姿态和总推力，不驱动电机。
  */
 
 typedef struct __attribute__((aligned(4))) {
 	s32 a_altz_d_q16;       // Q16 m/s²，NED 向下为正
+	s32 vz_d_q16;           // 高度环或离中杆量给出的目标垂速，Q16 m/s，NED
 	u8 valid;               // 1=本拍输出有效
 } AltitudeMcPosControlOutput;
 
