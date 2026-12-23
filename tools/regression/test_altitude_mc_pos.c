@@ -1,8 +1,16 @@
 /*
  * Altitude 垂向 P–PID 回归。
  *
- * 覆盖高度环、离中垂速直通、估计失效/恢复、退出模式清理、超旧 ±2g
- * 的可表示结果、非零 I/D 和首拍微分初始化。所有注释使用中文。
+ * 覆盖高度环、离中垂速直通、估计失效/恢复、退出模式清理、超过旧 ±2g
+ * 但仍可表示的输出、非零 I/D 和首拍微分初始化。
+ *
+ * 主机整数与物理量换算（只在本文件使用）：
+ *   - 高度 h / 目标高度 z_ref：1 m 编码为 65536；例如 z_ref=-65536 表示
+ *     目标在 NED 下 -1 m（即向上 1 m）。
+ *   - 垂速：1 m/s 编码为 65536；向上为负，向下为正。
+ *   - 加速度：1 m/s² 编码为 65536；NED 下向上为负。
+ *   - 控制周期由 FLIGHT_PERIOD_TICKS 决定，本用例为 5 ms。
+ * 所有注释使用中文。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,7 +91,8 @@ int main(void)
 	run(&s, 0, &sp, 131072, 0, 1, &out);
 	if (out.valid || out.a_altz_d_q16 != 0) fail("mode exit");
 
-	// 5. 可表示但超过旧 ±2g 的结果不被限幅。
+	// 5. 结果超过旧版 ±2g 限幅但仍在整数可表示范围内，应原样输出，
+	//    不能用历史限幅掩盖大给定。
 	set_sp(&sp, 0, 0, 655360, 1);
 	run(&s, 1, &sp, 0, 0, 1, &out);
 	if (!out.valid || !near_i(out.a_altz_d_q16, 1966080, 20)) {
@@ -109,7 +118,8 @@ int main(void)
 		for (int i = 0; i < 2000; i++) {
 			run(&si, 1, &sp, 0, 0, 1, &out);
 		}
-		// P=3×0.02=0.06 m/s² (3932 Q16)，I≈0.002 (131 Q16)。
+		// P=3 1/s × 0.02 m/s = 0.06 m/s²，I 累积约 0.002 m/s²，
+		// 合计约 0.062 m/s²。
 		if (!out.valid || !near_i(out.a_altz_d_q16, 4063, 4)) {
 			printf("I 10s out=%d\n", out.a_altz_d_q16);
 			fail("I long integration");
@@ -156,11 +166,49 @@ int main(void)
 		}
 		printf("I K1 minus output=%d Q16\n", out.a_altz_d_q16);
 	}
+#elif ALT_KVI_Q16 == 655360000
+	// Ki=10000、e=±4 m/s、dt=5 ms：P=12 m/s²、I 增量=200 m/s²，
+	// 输出应为 ±212 m/s²。Ki×e 的 Q16 中间值虽超过 s32，但计入 dt 后
+	// 的积分结果仍可表示，必须正常输出。
+	{
+		AltitudeMcPosControlState si;
+
+		AltitudeMcPosControl_Init(&si);
+		set_sp(&sp, 0, 0, 4 * 65536, 1);
+		run(&si, 1, &sp, 0, 0, 1, &out);
+		if (!out.valid || !near_i(out.a_altz_d_q16, 212 * 65536, 3)) {
+			printf("Ki10000 plus out=%d valid=%d\n",
+				   out.a_altz_d_q16, out.valid);
+			fail("I wide positive");
+		}
+		printf("Ki10000 plus output=%d Q16\n", out.a_altz_d_q16);
+
+		AltitudeMcPosControl_Init(&si);
+		set_sp(&sp, 0, 0, -4 * 65536, 1);
+		run(&si, 1, &sp, 0, 0, 1, &out);
+		if (!out.valid || !near_i(out.a_altz_d_q16, -212 * 65536, 3)) {
+			printf("Ki10000 minus out=%d valid=%d\n",
+				   out.a_altz_d_q16, out.valid);
+			fail("I wide negative");
+		}
+		printf("Ki10000 minus output=%d Q16\n", out.a_altz_d_q16);
+
+		// 计入 dt 后积分仍超出 s32：本拍必须无效并清零。
+		AltitudeMcPosControl_Init(&si);
+		set_sp(&sp, 0, 0, 50000000, 1);
+		run(&si, 1, &sp, 0, 0, 1, &out);
+		if (out.valid || out.a_altz_d_q16 != 0) {
+			printf("Ki10000 overflow out=%d valid=%d\n",
+				   out.a_altz_d_q16, out.valid);
+			fail("I wide overflow");
+		}
+		printf("Ki10000 overflow -> invalid\n");
+	}
 #endif
 
 #if ALT_KVD_Q16 != 0
-	// 8. Kd=0.1：首拍 D=0；给定阶跃不触发 D；实测垂速变化 1 个
-	//    Q16 LSB、dt=5 ms，D≈-20 Q16 LSB。反向变化为 +20。
+	// 8. Kd=0.1：首拍 D=0；给定阶跃不触发 D；实测垂速变化
+	//    1/65536 m/s、dt=5 ms，D≈-20/65536 m/s²。反向变化符号相反。
 	{
 		AltitudeMcPosControlState sd;
 
@@ -173,7 +221,7 @@ int main(void)
 		run(&sd, 1, &sp, 0, 0, 1, &out);
 		if (!near_i(out.a_altz_d_q16, 196608, 2))
 			fail("D setpoint step kick");
-		// v_D=+1/65536 m/s，dv=1 Q16 LSB；D=-20 Q16。
+		// v_D 增加 1/65536 m/s，dv 即 1 个计数；D≈-20/65536 m/s²。
 		run(&sd, 1, &sp, 0, -1, 1, &out);
 		if (!near_i(out.a_altz_d_q16, 196585, 3)) {
 			printf("D forward out=%d\n", out.a_altz_d_q16);
@@ -193,8 +241,8 @@ int main(void)
 		if (!near_i(out.a_altz_d_q16, 196605, 3))
 			fail("D recovery first tick");
 
-		// Kd=0.1、实测 NED 垂速增加 66 个 Q16 LSB、给定为零：
-		// P≈-198 Q16，D≈-1320 Q16，合计≈-1518 Q16（约 -0.0232 m/s²）。
+		// Kd=0.1、实测 NED 垂速增加 66/65536 m/s、给定为零：
+		// P≈-198/65536 m/s²，D≈-1320/65536 m/s²，合计约 -0.0232 m/s²。
 		AltitudeMcPosControl_Init(&sd);
 		set_sp(&sp, 0, 0, 0, 1);
 		run(&sd, 1, &sp, 0, 0, 1, &out);

@@ -1,7 +1,11 @@
 #include "AttitudeEstimate.h"
 #include "FlightConfig.h"
 
-// 静止窗口和长间隔阈值沿用原 FlightLoop 参数。
+// 姿态估计调度层：负责把实际 IMU 采样间隔换算成积分步长，
+// 维护上电静止初始化窗口，并在姿态未就绪或长间隔时阻止错误积分。
+// 具体四元数积分和加速度纠偏在 UserEuler.c；静止/长间隔阈值来自 FlightTuning.h。
+
+// 清空连续静止窗口：样本计数、三轴比力累加和累计时长都归零。
 static void still_reset(AttitudeEstimate *a)
 {
 	a->still_ticks = 0;
@@ -11,6 +15,9 @@ static void still_reset(AttitudeEstimate *a)
 	a->still_sum[2] = 0;
 }
 
+// 上电初始化阶段：只有连续静止的样本才计入窗口。
+// 窗口至少持续 FLIGHT_INIT_STILL_TICKS（24 MHz tick）且样本数大于 0 时，
+// 用平均比力确定横滚/俯仰；任一拍不静止就清空窗口重新计时。
 static void startup_step(AttitudeEstimate *a, const s32 acc_mg[3],
 						 const s32 gyr_q10[3], u32 tick, u32 dt_ticks)
 {
@@ -30,7 +37,8 @@ static void startup_step(AttitudeEstimate *a, const s32 acc_mg[3],
 		if (a->still_ticks >= FLIGHT_INIT_STILL_TICKS && a->still_n > 0) {
 			s32 avg[3];
 
-			// 平均前先转有符号，避免负加速度被当成无符号。
+			// 除数显式转有符号，避免负的比力累加与无符号样本数相除时
+			// 被提升成无符号运算。
 			avg[0] = a->still_sum[0] / (s32)a->still_n;
 			avg[1] = a->still_sum[1] / (s32)a->still_n;
 			avg[2] = a->still_sum[2] / (s32)a->still_n;
@@ -51,6 +59,8 @@ void AttitudeEstimate_Init(AttitudeEstimate *a)
 	AttitudeEstimate_Reset(a);
 }
 
+// 回到单位四元数并清空积分余数、静止窗口和上一拍比力；
+// 上电、初始化失败或状态损坏时调用，复位后需要重新完成静止初始化。
 void AttitudeEstimate_Reset(AttitudeEstimate *a)
 {
 	int i;
@@ -69,13 +79,16 @@ u8 AttitudeEstimate_Update(AttitudeEstimate *a, const s32 acc_mg[3],
 {
 	u32 dt_100us = 0;
 
-	// 超过 100 ms 的长间隔：清积分端点、静止窗口和本拍积分时间。
+	// 间隔超过 100 ms：线性化积分误差过大，清积分端点、静止窗口，
+	// 并把本拍积分时间置 0（本拍不推进姿态）。
 	if (dt_ticks > (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
 		a->dt_rem = 0;
 		a->att.have_prev = 0;
 		still_reset(a);
 		dt_ticks = 0;
 	}
+	// 把 24 MHz tick 换算成 100µs 积分步长；不足一步的 tick 留在 dt_rem，
+	// 下一拍继续累计。这样 5 ms 控制拍不会因整数截断长期丢失时间。
 	if (dt_ticks) {
 		a->dt_rem += dt_ticks;
 		dt_100us = a->dt_rem / FLIGHT_TICKS_PER_100US;
@@ -104,7 +117,7 @@ u8 AttitudeEstimate_UpdateKp(AttitudeEstimate *a, const s32 acc_mg[3],
 	u32 dt_100us = 0;
 
 	// 与正式 AttitudeEstimate_Update 相同的长间隔/静止初始化规则，
-	// 只把四元数更新换成显式 Kp 的 Euler_UpdateKp。
+	// 只把四元数更新换成显式增益的 Euler_UpdateKp（台架 2.0/6.0/10.0）。
 	if (dt_ticks > (u32)C_ATT_MAX_GAP_100US * FLIGHT_TICKS_PER_100US) {
 		a->dt_rem = 0;
 		a->att.have_prev = 0;

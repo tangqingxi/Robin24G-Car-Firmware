@@ -3,6 +3,8 @@
  *
  * 只提供 i2c_read_reg_s2，若实现误走 s1 会在链接期失败；同时检查寄存器
  * 地址、逐项成功标志和失败时固定 0xFF。
+ * 配置寄存器中 0x63/0x80 为压力/温度采样率与过采样组合，0x07 为
+ * 连续测量模式位；单项 I2C 失败时该项必须显示 0xFF，不能回退成默认值。
  */
 #include <assert.h>
 #include <stdio.h>
@@ -62,7 +64,7 @@ int main(void)
 	assert(cfg.prs_cfg == 0x63 && cfg.tmp_cfg == 0x80
 		   && (cfg.meas_cfg & 0x07) == 0x07);
 
-	// 单项失败不能把默认值当成有效回读。
+	// 单项失败不能把默认值当成有效回读，只有该项置 0xFF 且 ok=0。
 	memset(cfg_fail, 0, sizeof(cfg_fail));
 	cfg_fail[1] = 1;
 	BaroMeasure_Init(0);

@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""姿态 Kp 对比 ATTK 二进制帧解析回归。"""
+"""姿态 Kp 对比 ATTK 二进制帧解析回归。
+
+帧内单位与编码：加速度 mg（1000 = 1g），角速度 1/1024 rad/s，
+四元数 1.0 = 32768，Kp 1/s 按 1/65536 编码（65536 = 1.0 1/s），
+时间字段 µs、tick 为系统时钟计数。覆盖 v1/v2/v3 帧、长间隔、
+PWM/解锁字段和坏帧拒绝。
+"""
 import math
 import struct
 import sys
@@ -14,6 +20,7 @@ from att_kp_monitor import (ATTK_HDR_V1, ATTK_HDR_V2, ATTK_HDR_V3,
                             parse_attk)
 
 
+# 默认帧模拟 Kp=2.0/6.0/10.0，即整数 65536/196608/327680。
 def make_frame(tick=0x12345678, dt_us=5000, valid=0x0F,
                acc=(0, 1000, 0), gyro=(0, 0, 0),
                qs=((32768, 0, 0, 0), (32768, 0, 0, 0),
@@ -63,7 +70,8 @@ def test_parse():
     assert rec["skip"] == 2 and rec["uart_drop"] == 1
     assert rec["tick_max_us"] == 1200 and rec["seq"] == 7
 
-    # 120 ms 断采：dt_us 必须完整保存，并带累计长间隔次数。
+    # 120 ms 断采：dt_us 必须完整保存（不能截断成 16 位），
+    # 并带累计长间隔次数。
     rec = parse_attk(make_frame(dt_us=120000, long_gaps=1))
     assert rec is not None
     assert rec["dt_us"] == 120000 and rec["long_gaps"] == 1
@@ -76,7 +84,8 @@ def test_parse():
         60, 60, 60, 60)
     assert len(make_v3_frame()) == ATTK_LEN_V3
 
-    # 旧版 v1 帧仍可解析，dt 为 16 位、长间隔字段补 0。
+    # 旧版 v1 帧仍可解析：dt 为 16 位，长间隔字段补 0，
+    # 保证旧日志工具兼容。
     rec = parse_attk(make_v1_frame())
     assert rec is not None
     assert rec["frame_version"] == 1 and rec["dt_us"] == 5000
@@ -92,6 +101,7 @@ def test_parse():
     assert abs(float(rec["roll_0_deg"]) - 30.0) < 0.01
 
 
+# 空帧、短帧、错魔数和截断帧都必须返回 None，不能读出越界数据。
 def test_reject():
     assert parse_attk(b"") is None
     assert parse_attk(b"ATK\x01" + b"\0" * 10) is None

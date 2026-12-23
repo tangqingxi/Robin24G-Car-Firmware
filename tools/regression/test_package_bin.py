@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""打包尺寸门的回归：超限必须返回非零且不覆盖交付文件。"""
+"""打包尺寸门的回归：超限必须返回非零且不覆盖交付文件。
+
+尺寸上限 DEFAULT_LIMIT 单位为字节。打包成功时原子发布并清理 .tmp；
+超限时保留旧交付文件、返回 1，避免把不可烧录镜像发出去。
+"""
 import sys
 import tempfile
 import unittest

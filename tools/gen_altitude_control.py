@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""从 FlightTuning.h 生成 Altitude 垂向 P–PID 的 Q16 定点增益。
+"""从 FlightTuning.h 的物理单位参数生成 Altitude 垂向 P–PID 增益头。
 
-日常只改 FlightTuning.h 中的物理单位小数；生成器负责四舍五入为 Q16。
-正式 TC32 逐拍路径只读整数，不执行浮点。
+读取的物理参数及单位：
+  - FLIGHT_ALT_POS_P：高度误差到目标垂速的比例增益，单位 1/s；
+  - FLIGHT_ALT_VZ_P：垂速误差到垂向加速度的比例增益，单位 1/s；
+  - FLIGHT_ALT_VZ_I：垂速误差积分到垂向加速度，单位 1/s²；
+  - FLIGHT_ALT_VZ_D：垂速误差微分到垂向加速度，无量纲。
+日常只改 FlightTuning.h 中的物理小数；本工具在构建前换算成整数写入
+AltitudeMcPosControlTuning.h，正式 TC32 逐拍路径只读整数，不执行浮点。
 """
 import argparse
 import math
@@ -43,6 +48,8 @@ def main():
             raise SystemExit(f"{name} 不是有限数值（NaN/Inf）：{v}")
         if v < 0.0:
             raise SystemExit(f"{name} 不能为负：{v}")
+        # 统一按 1/65536 的整数计数：例如 0.15 1/s -> 9830，
+        # 1.0 1/s² -> 65536；运行时按同一比例换回 SI 物理值。
         q = int(round(v * 65536.0))
         if q > 0x7FFFFFFF:
             raise SystemExit(f"{name} 的 Q16 值 {q} 超出 s32 正数范围")

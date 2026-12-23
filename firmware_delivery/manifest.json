@@ -1,6 +1,6 @@
 {
   "schema": 3,
-  "generated_at": "2026-12-09",
+  "generated_at": "2026-12-22",
   "source_commit_latest": "main PX4 StickYaw 偏航目标生成",
   "current": {
     "flight_baseline": {
@@ -151,6 +151,12 @@
   ],
   "archive": [
     {
+      "role": "滚转积分与急停复位试验版",
+      "file": "archive/Robin_24G_Car_RollI3_Reset_F6238CF4.bin",
+      "bytes": 42740,
+      "sha256": "F6238CF4DB6DDCB078491FF79A515D15C04A7FE7CA8BBCC6F0F44AA8219A9B1E"
+    },
+    {
       "role": "拆分前 200 Hz 飞控回退",
       "file": "archive/Robin_24G_Car_flight_control_b3cb56f.bin",
       "bytes": 35108,
@@ -274,6 +280,66 @@
     ]
   },
   "diagnostic": [
+    {
+      "role": "D9 电机分配、PWM 反解及 IMU 分段计时",
+      "flash_address": "0x4000",
+      "doc": "versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md",
+      "board_test": "仅拆桨台架，定高四项增益为零，可能自动复转",
+      "bytes": 44084,
+      "sha256": "1F960DB555A7CD06B699B937B599B03EA378FBB23AA3379D2917831371530625",
+      "file": "versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D9_fast2.bin",
+      "elf_bytes": 143559,
+      "elf_sha256": "C752E264324A4FF7D1EAB385EBB6739092B43B7BDACC66263EF29BDE3DBAF5B7",
+      "elf": "versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D9_fast2.elf",
+      "map_bytes": 244337,
+      "map_sha256": "97FEFC4E283F69174F4E7633D03361B2E4D584CB596184D47A15A1F51FC63A60",
+      "map": "versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D9_fast2.map"
+    },
+    {
+      "role": "D8 Fast 姿态及角速度定点运算对比",
+      "flash_address": "0x4000",
+      "doc": "versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md",
+      "board_test": "仅拆桨台架，保留 D8 诊断协议，定高四项增益为零",
+      "bytes": 44004,
+      "sha256": "B5AA8B2512112CA14B156AF78249F373B22EB8725699ADE6EAEAE23026E36709",
+      "file": "versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8_fast.bin",
+      "elf_bytes": 143422,
+      "elf_sha256": "FE4ADF0AC0B1718CE2DBF9FBC826CBBC7388BA3C8B616024EDECEAD7DFDD16F7",
+      "elf": "versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8_fast.elf",
+      "map_bytes": 244127,
+      "map_sha256": "F877DEDF2B9101EF203998F758B468729E86151A296C9B19FE50E82F633AF771",
+      "map": "versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8_fast.map"
+    },
+    {
+      "role": "D7 气压采样状态诊断",
+      "flash_address": "0x4000",
+      "doc": "versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md",
+      "board_test": "仅拆桨台架，定高四项增益全零",
+      "file": "versions/allocator_perf_bench/Robin_24G_Car_D7_3B96B20F.bin",
+      "bytes": 43604,
+      "sha256": "3B96B20F996AE70215FBE78765E6C98E4041B5232AB0D25A8D89F471449B0E8F",
+      "elf": "versions/allocator_perf_bench/Robin_24G_Car_D7_3B96B20F.elf",
+      "elf_bytes": 142717,
+      "elf_sha256": "ED88805319C2EE54DD1B4F84E825C152A3C1783A35E91A57A61A77ACE39308E1",
+      "map": "versions/allocator_perf_bench/Robin_24G_Car_D7_3B96B20F.map",
+      "map_bytes": 242935,
+      "map_sha256": "DC90FF4581902D8EFC0DF70C7FF81D52B92FC1BCE590A206F91739ECEE8F772C"
+    },
+    {
+      "role": "D8 飞控时序与气压预算诊断",
+      "flash_address": "0x4000",
+      "doc": "versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md",
+      "board_test": "仅拆桨台架，定高四项增益全零",
+      "file": "versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8.bin",
+      "bytes": 43972,
+      "sha256": "E43F0EE4A043C4AA521933D155BCF3CDB9FBC677D278EFEB20F7D9CA42CA22BC",
+      "elf": "versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8.elf",
+      "elf_bytes": 143329,
+      "elf_sha256": "1EB0DFFB56B755010202271CB8F8C28975B5B86A79511D5B4AD086602104C3F8",
+      "map": "versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8.map",
+      "map_bytes": 243952,
+      "map_sha256": "86709143CFB4FE08F79F26AD58081CAE8B5E7C8B9B659A5FB21B56CC20C010F6"
+    },
     {
       "flash_address": "0x4000",
       "build": "TC32 独立构建：python tools/build_tc32_flight.py --define=-DC_YAW_BIAS_BENCH=1",

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""从 FlightTuning.h 的物理单位参数生成 ManualSetpoint 定点常量。
+"""从 FlightTuning.h 的物理单位参数生成 ManualSetpoint 定点常量头。
 
-日常只改 FlightTuning.h 中的度、rad/s、m/s 小数；本工具负责：
-  - 倾角度 → 0.01°；
-  - 偏航角速度 → Q10；
-  - 垂速 → Q16；
-  - 由唯一最大倾角和 model.h 的重力派生 Altitude 水平加速度 Q10。
-生成头文件只包含整数宏，TC32 逐拍路径不执行浮点。
+日常只改 FlightTuning.h 中的度、rad/s、m/s 小数；本工具在构建前读取：
+  - FLIGHT_MAX_TILT_DEG：最大倾角，单位度；
+  - FLIGHT_YAW_RATE_MAX_RAD_S：满杆偏航角速度，单位 rad/s；
+  - FLIGHT_ALT_VZ_UP_MPS / FLIGHT_ALT_VZ_DOWN_MPS：定高上升/下降垂速，单位 m/s；
+  - model.h 的 MODEL_GRAVITY_Q16：重力加速度，除以 65536 得 m/s²。
+再派生 Altitude 水平加速度上限 a = g·tan(最大倾角)，单位为 m/s²。
+
+整数编码只在下面各转换语句旁说明一次。生成头文件只包含整数宏，
+正式 TC32 逐拍路径不执行浮点。
 """
 import math
 import re
@@ -52,10 +55,14 @@ def main():
     if not (0.0 < vz_up <= 10.0 and 0.0 < vz_down <= 10.0):
         raise SystemExit("定高升降速度必须在 (0, 10] m/s")
 
+    # 倾角按 0.01° 计数：30.0° -> 3000，用于限幅姿态倾转。
     tilt_deg100 = int(round(tilt_deg * 100.0))
+    # 偏航角速度按 1/1024 rad/s 计数：1.5 rad/s -> 1536，用作前馈。
     yaw_q10 = int(round(yaw_rate * 1024.0))
+    # 垂速按 1/65536 m/s 计数：0.5 m/s -> 32768，正负方向由调用方决定。
     vz_up_q16 = int(round(vz_up * 65536.0))
     vz_down_q16 = int(round(vz_down * 65536.0))
+    # 水平加速度上限按 1/1024 m/s² 计数：9.80665·tan30° ≈ 5.66 m/s² -> 5798。
     alt_acc_q10 = int(round(gravity * math.tan(math.radians(tilt_deg)) * 1024.0))
 
     text = f"""/*

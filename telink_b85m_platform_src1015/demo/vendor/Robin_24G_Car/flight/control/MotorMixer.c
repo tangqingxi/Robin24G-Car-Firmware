@@ -1,33 +1,16 @@
 /*
  * MotorMixer.c
  *
- * 手动油门换算 + 目标力矩直接分配到四路推力。
+ * 手动油门映射与四路 PWM 输出类型。
  *
- * 输入：
- *   base_pwm : 手动油门/K3 换算后的基础 PWM（约 60..340）
- *   tau_q20  : roll/pitch/yaw 目标力矩，Q20 N·m
- *
- * 分配关系（单路推力，N）：
- *   b = K_F × u0²，总推力参考 4b
- *   r = τ_roll  / (2 × roll 力臂)
- *   p = τ_pitch / (2 × pitch 力臂)
- *   y = τ_yaw   / (4 × κ)
- *   front = b + p - y
- *   rear  = b - p - y
- *   left  = b + r + y
- *   right = b - r + y
- *
- * 三轴不做优先级、统一缩放或补偿性重分配；每路先夹到电机运行推力边界，
- * 再 PWM = round(sqrt(F / K_F))。负推力请求先被夹到物理下限再开方。
- * 单路或多路碰限时，实际总推力和力矩可能偏离请求，这是本版的明确取舍。
+ * 控制分配已迁移到 ControlAllocator：本文件只保留手动油门到总推力的
+ * 映射、总推力到共同 PWM/等效油门的反解，以及 MotorMixerOutput 类型。
+ * 四路 PWM 计数周期为 400，即 100% 占空比；0 由安全门直接写入。
  */
 #include "MotorMixer.h"
+#include "MotorPwmSetpoint.h"
 
-/* 力矩分配前的安全上限，Q20 N·m；约 0.19 N·m，远高于四电机物理可达力矩。
- * 限幅只用于保证 32 位乘除不溢出。 */
-#define MOTOR_TAU_LIMIT_Q20 200000
-
-// 对称限幅。
+// 对称限幅：把 v 限制在 [-lim, +lim]。
 static int motor_clamp(int v, int lim)
 {
 	if (v > lim) {
@@ -39,50 +22,75 @@ static int motor_clamp(int v, int lim)
 	return v;
 }
 
-// 32 位有符号除法舍入，分母为正。调用前保证分子不溢出 s32。
-static s32 motor_round_div_s32(s32 num, s32 den)
+static u32 motor_abs_u32(s32 v)
 {
-	if (den <= 0) {
-		return 0;
-	}
-	if (num >= 0) {
-		return (num + den / 2) / den;
-	}
-	return -(((-num) + den / 2) / den);
+	return (v < 0) ? ((u32)(-(v + 1)) + 1u) : (u32)v;
 }
 
-// 整数平方根，四舍五入到最近整数。输入为 PWM²，范围约 0..160000。
-static int motor_isqrt_round(s32 value)
+static u8 motor_add_checked(s32 a, s32 b, s32 *out)
 {
-	s32 x;
-	s32 res = 0;
-	s32 bit = 1 << 30;
+	if (b > 0 && a > 2147483647 - b) return 0;
+	if (b < 0 && a < (-2147483647 - 1) - b) return 0;
+	*out = a + b;
+	return 1;
+}
 
-	if (value <= 0) {
-		return 0;
-	}
-	x = value;
-	while (bit > x) {
-		bit >>= 2;
-	}
-	while (bit) {
-		if (x >= res + bit) {
-			x -= res + bit;
-			res = (res >> 1) + bit;
-		} else {
-			res >>= 1;
+/* 16 位分段计算 32×32 无符号乘积。 */
+static void motor_prod_u32(u32 a, u32 b, u32 *lo, u32 *hi)
+{
+	u32 a0 = a & 0xFFFFu, a1 = a >> 16;
+	u32 b0 = b & 0xFFFFu, b1 = b >> 16;
+	u32 p0 = a0 * b0, p1 = a0 * b1, p2 = a1 * b0, p3 = a1 * b1;
+	u32 l = p0, h = 0, t;
+
+	t = p1 << 16;
+	l += t;
+	if (l < t) h++;
+	h += p1 >> 16;
+	t = p2 << 16;
+	l += t;
+	if (l < t) h++;
+	h += p2 >> 16;
+	h += p3;
+	*lo = l;
+	*hi = h;
+}
+
+/* a×b/den 的向零截断商，den>0；完整乘积用两个 32 位字保存。 */
+static u8 motor_mul_div_trunc(s32 a, s32 b, s32 den, s32 *out)
+{
+	u8 neg = ((a < 0) != (b < 0)) ? 1u : 0u;
+	u32 lo, hi, rem = 0, qlo = 0, qhi = 0;
+	u32 den_u;
+	int i;
+
+	if (den <= 0) return 0;
+	motor_prod_u32(motor_abs_u32(a), motor_abs_u32(b), &lo, &hi);
+	den_u = (u32)den;
+	for (i = 63; i >= 0; i--) {
+		u32 bit = (i >= 32) ? ((hi >> (i - 32)) & 1u)
+							: ((lo >> i) & 1u);
+
+		rem = (rem << 1) | bit;
+		if (rem >= den_u) {
+			rem -= den_u;
+			if (i >= 32) qhi |= 1u << (i - 32);
+			else qlo |= 1u << i;
 		}
-		bit >>= 2;
 	}
-	// PWM² 范围约 0..160000；用 32 位无符号比较，避免 __muldi3。
-	if (2u * (u32)value >= (u32)res * (u32)res
-		+ (u32)(res + 1) * (u32)(res + 1)) {
-		res++;
+	if (qhi != 0u) return 0;
+	if (!neg && qlo > 0x7FFFFFFFu) return 0;
+	if (neg && qlo > 0x80000000u) return 0;
+	if (neg) {
+		*out = (qlo == 0x80000000u) ? (-2147483647 - 1) : -(s32)qlo;
+	} else {
+		*out = (s32)qlo;
 	}
-	return res;
+	return 1;
 }
 
-// 手动油门 FB(±307) → 基础 PWM(60..340)；中心 190。
+// 手动油门原始计数 fb（±307）→ 基础 PWM 计数：中位 190、伸缩 ±140；
+// 公式端点 50..330，再夹到 60..340，因此实际输出 60..330。
 int MotorMixer_Thrust(int fb)
 {
 	int thrust = MOTOR_THR_MID
@@ -95,63 +103,45 @@ int MotorMixer_Thrust(int fb)
 	return thrust;
 }
 
-// 单路 PWM → 推力估算，Q16 N；只用于诊断日志。
-s32 MotorMixer_ThrustFromPwmQ16(int pwm)
-{
-	s32 k_pwm = (s32)MODEL_K_PWM_Q30;
-
-	if (pwm <= 0) {
-		return 0;
-	}
-	if (pwm > MOTOR_PWM_MAX) {
-		pwm = MOTOR_PWM_MAX;
-	}
-	return (k_pwm * pwm * pwm + 8192) >> 14;
-}
-
-// 基础 PWM（旧接口）→ 四路等效总推力，Q16 N。
-s32 MotorMixer_TotalFromPwmQ16(int base_pwm)
-{
-	if (base_pwm < MOTOR_PWM_MIN_RUN) {
-		base_pwm = MOTOR_PWM_MIN_RUN;
-	} else if (base_pwm > MOTOR_PWM_MAX) {
-		base_pwm = MOTOR_PWM_MAX;
-	}
-	return 4 * MotorMixer_ThrustFromPwmQ16(base_pwm);
-}
-
-// 手动油门 → 总推力：最低 0、中位 mg、最高四路 PWM 上限总推力。
+// 手动油门原始计数 → 四路总推力 T：以中位为分段节点，
+// 下拉最低杆 T=0，中位 T=m×g，上推最高杆 T=四路 PWM 上限总推力；
+// 两段各自线性，最后夹到 0..T_max。
 s32 MotorMixer_ManualThrustQ16(int fb)
 {
 	s32 s = motor_clamp(fb, MOTOR_STICK_MAX);
-	s32 t;
+	s32 delta = (s <= 0) ? MOTOR_HOVER_THRUST_Q16
+						 : (MOTOR_TOTAL_MAX_Q16 - MOTOR_HOVER_THRUST_Q16);
+	s32 part, t;
 
-	if (s <= 0) {
-		t = MOTOR_HOVER_THRUST_Q16
-			+ (s * MOTOR_HOVER_THRUST_Q16) / MOTOR_STICK_MAX;
-	} else {
-		t = MOTOR_HOVER_THRUST_Q16
-			+ (s * (MOTOR_TOTAL_MAX_Q16 - MOTOR_HOVER_THRUST_Q16))
-			  / MOTOR_STICK_MAX;
+	// 先做“杆量 × 推力差 / 满杆量”的分段乘除，避免大质量配置时
+	// 杆量×推力差超过 32 位。向零取整，符号随杆量。
+	if (!motor_mul_div_trunc(s, delta, MOTOR_STICK_MAX, &part)
+		|| !motor_add_checked(MOTOR_HOVER_THRUST_Q16, part, &t)) {
+		return (s > 0) ? MOTOR_TOTAL_MAX_Q16 : 0;
 	}
 	if (t < 0) t = 0;
 	if (t > MOTOR_TOTAL_MAX_Q16) t = MOTOR_TOTAL_MAX_Q16;
 	return t;
 }
 
-// 总推力 → 单路共同 PWM；与 AllocateThrust 的 T/4 开方路径一致。
+// 总推力 → 单路共同 PWM 计数：先取 T/4，再复用 PWM 模块的单路
+// 推力换算；零推力返回 0，达到执行器总上限直接返回最大 PWM。
 s32 MotorMixer_CommonPwmFromTotalQ16(s32 total_q16)
 {
 	s32 common;
-	s32 pwm_sq;
 	s32 pwm;
 
 	if (total_q16 <= 0) {
 		return 0;
 	}
+	if (total_q16 >= MOTOR_TOTAL_MAX_Q16) {
+		return MOTOR_PWM_MAX;
+	}
 	common = total_q16 / 4;
-	pwm_sq = motor_round_div_s32(common * 16384, (s32)MODEL_K_PWM_Q30);
-	pwm = motor_isqrt_round(pwm_sq);
+	if (common <= 0) {
+		return MOTOR_PWM_MIN_RUN;
+	}
+	pwm = MotorPwmSetpoint_ThrustToPwm(common);
 	if (pwm < MOTOR_PWM_MIN_RUN) {
 		pwm = MOTOR_PWM_MIN_RUN;
 	} else if (pwm > MOTOR_PWM_MAX) {
@@ -160,7 +150,8 @@ s32 MotorMixer_CommonPwmFromTotalQ16(s32 total_q16)
 	return pwm;
 }
 
-// 总推力 → 等效手动油门 Q8；中位为节点分段反解，保留 1/256 杆量。
+// 总推力 → 等效手动油门：返回值以 1/256 个杆量计数为单位
+// （整数/256 = 杆量计数，例如 76800 表示 +300）；以中位为节点分段反解。
 s32 MotorMixer_ThrottleQ8FromTotalQ16(s32 total_q16)
 {
 	s32 hover = MOTOR_HOVER_THRUST_Q16;
@@ -191,92 +182,4 @@ s32 MotorMixer_ThrottleQ8FromTotalQ16(s32 total_q16)
 	q = num / den;
 	r = num % den;
 	return q * 256 + (r * 256 + den / 2) / den;
-}
-
-// 总推力 + 三轴力矩 → 四路 PWM。
-void MotorMixer_AllocateThrust(s32 total_q16, const s32 tau_q20[3],
-							   MotorMixerOutput *out)
-{
-	s32 common_q16;
-	s32 r_q16;
-	s32 p_q16;
-	s32 y_q16;
-	s32 f_q16[4];
-	s32 tr;
-	s32 tp;
-	s32 ty;
-	int limited = 0;
-	int i;
-
-	if (!out) {
-		return;
-	}
-	if (total_q16 <= 0) {
-		// 手动最低杆的总推力为 0：四路实际 0，姿态误差不产生电机输出。
-		out->front = 0;
-		out->rear = 0;
-		out->left = 0;
-		out->right = 0;
-		out->limited = 1;
-		for (i = 0; i < 4; i++) {
-			out->thrust_q16[i] = 0;
-		}
-		return;
-	}
-
-	common_q16 = total_q16 / 4;
-
-	// 力矩 → 单路推力；τ 为 Q20，力臂/κ 为 Q16。
-	tr = motor_clamp(tau_q20[0], MOTOR_TAU_LIMIT_Q20);
-	tp = motor_clamp(tau_q20[1], MOTOR_TAU_LIMIT_Q20);
-	ty = motor_clamp(tau_q20[2], MOTOR_TAU_LIMIT_Q20);
-	r_q16 = motor_round_div_s32(tr * 2048, MODEL_ARM_ROLL_Q16);
-	p_q16 = motor_round_div_s32(tp * 2048, MODEL_ARM_PITCH_Q16);
-	y_q16 = motor_round_div_s32(ty * 1024, MODEL_KAPPA_Q16);
-
-	// 四路请求推力：前、后、左、右。
-	f_q16[0] = common_q16 + p_q16 - y_q16;
-	f_q16[1] = common_q16 - p_q16 - y_q16;
-	f_q16[2] = common_q16 + r_q16 + y_q16;
-	f_q16[3] = common_q16 - r_q16 + y_q16;
-
-	for (i = 0; i < 4; i++) {
-		s32 f_use = f_q16[i];
-		s32 pwm_sq;
-		int pwm;
-
-		// 单路负推力或过小请求先夹到物理下限，再开方。
-		if (f_use < MOTOR_THRUST_MIN_Q16) {
-			f_use = MOTOR_THRUST_MIN_Q16;
-			limited = 1;
-		} else if (f_use > MOTOR_THRUST_MAX_Q16) {
-			f_use = MOTOR_THRUST_MAX_Q16;
-			limited = 1;
-		}
-		pwm_sq = motor_round_div_s32(f_use * 16384,
-									 (s32)MODEL_K_PWM_Q30);
-		pwm = motor_isqrt_round(pwm_sq);
-		if (pwm < MOTOR_PWM_MIN_RUN) {
-			pwm = MOTOR_PWM_MIN_RUN;
-		} else if (pwm > MOTOR_PWM_MAX) {
-			pwm = MOTOR_PWM_MAX;
-		}
-		switch (i) {
-		case 0: out->front = (unsigned short)pwm; break;
-		case 1: out->rear = (unsigned short)pwm; break;
-		case 2: out->left = (unsigned short)pwm; break;
-		default: out->right = (unsigned short)pwm; break;
-		}
-		// 保存直接解算出的请求推力，便于诊断是否碰限。
-		out->thrust_q16[i] = f_q16[i];
-	}
-	out->limited = (unsigned char)limited;
-}
-
-// 旧基础 PWM 入口：换算等效总推力后走正式入口。
-void MotorMixer_Allocate(int base_pwm, const s32 tau_q20[3],
-						 MotorMixerOutput *out)
-{
-	MotorMixer_AllocateThrust(MotorMixer_TotalFromPwmQ16(base_pwm),
-							  tau_q20, out);
 }

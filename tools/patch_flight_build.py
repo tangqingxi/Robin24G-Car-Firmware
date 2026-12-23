@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""把拆分后的机载飞控模块加入 TC32 生成的 subdir.mk（构建目录被 .gitignore 忽略）。
+"""把拆分后的机载飞控模块写入 TC32 生成的 subdir.mk。
+
+构建目录被 .gitignore 忽略；IoT Studio 每次重新生成 Makefile 后，
+subdir.mk 只保留旧的模块列表，因此需要本脚本补入新增的源文件、目标文件
+和编译规则。脚本以 UserRxdFunc 的生成模板为锚点，保持生成器原有格式。
 
 用法：
   python tools/patch_flight_build.py <Robin_24G_Car_Flash>/vendor/Robin_24G_Car/subdir.mk
@@ -13,8 +17,10 @@ MODULES = [
     "RcInput",
     # 板级驱动
     "PressSen_Lpc2623_Ready",
-    # 飞控入口、手动给定与 Altitude 垂向控制
+    # 飞控入口、手动给定、Altitude 垂向控制与统一姿态/推力给定
     "FlightLoop", "FlightSafety", "ManualSetpoint", "Altitude_mc_pos_control",
+    "AttitudeThrustSetpoint", "McAttControl", "McRateControl",
+    "ControlAllocator", "MotorPwmSetpoint",
     # 混控（保留给后续控制器）
     "MotorMixer",
     # 估计
@@ -29,6 +35,10 @@ FLIGHT_PATHS = {
     "FlightLoop": "flight", "FlightSafety": "flight",
     "ManualSetpoint": "flight",
     "Altitude_mc_pos_control": "flight/control",
+    "AttitudeThrustSetpoint": "flight/control",
+    "McAttControl": "flight/control", "McRateControl": "flight/control",
+    "ControlAllocator": "flight/control",
+    "MotorPwmSetpoint": "flight/control",
     "MotorMixer": "flight/control",
     "AttitudeEstimate": "flight/estimation", "UserEuler": "flight/estimation",
     "BaroVerticalEstimate": "flight/estimation", "BaroHb": "flight/measurement",
@@ -47,8 +57,8 @@ def main() -> int:
         return 2
     p = Path(sys.argv[1])
     s = p.read_text(encoding="utf-8-sig")
-    # 从含 sources.mk 的工程根搜索规则文件，才能看到 flight/measurement
-    # 等兄弟目录，避免把已存在的模块重复加入 app 规则。
+    # 从含 sources.mk 的工程根搜索所有 subdir.mk，才能看到 flight/measurement
+    # 等兄弟目录中已生成的规则，避免把模块重复加入 app 规则。
     search_root = p.parent
     for parent in p.parents:
         if (parent / "sources.mk").is_file():
@@ -69,6 +79,7 @@ def main() -> int:
 
     # 新版 Eclipse 规则带 app/ 前缀，旧扁平布局没有，这里都兼容。
     # make 行续接符用 chr() 拼接，避免源码里的反斜杠转义歧义。
+    # 后续以 UserRxdFunc 的源文件、目标文件和规则作为插入锚点。
     cont = " " + chr(92) + chr(10)
     blank = chr(10) + chr(10)
     source_markers = (
@@ -100,6 +111,7 @@ def main() -> int:
         src = f"{SOURCE_PREFIX}{folder + '/' if folder else ''}{name}.c"
         if src in generated_sources:
             continue
+        # 目标文件沿用旧扁平路径命名，由规则自身决定实际编译目录。
         obj = f"./vendor/Robin_24G_Car/{name}.o"
         if src not in s:
             s = s.replace(source_marker, source_marker + src + cont, 1)

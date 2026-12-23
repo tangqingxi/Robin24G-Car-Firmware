@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""64 Hz 气压界面回归：统计帧先到、B6 方向、断线、CSV 和旧格式。"""
+"""64 Hz 气压界面回归：统计帧先到、B6 方向、断线、CSV 和旧格式。
+
+帧内单位：高度 mm，垂速 mm/s，压力 0.1 Pa，PWM 为原始占空比计数，
+时间 rel_s 为秒、dt_ms 为毫秒、age_us 为微秒。界面把压力除以 10
+显示为 Pa，垂直速度除以 1000 显示为 m/s。
+"""
 import csv
 import math
 import os
@@ -44,6 +49,7 @@ class SplitSource:
         pass
 
 
+# 混合帧经工作线程写入 CSV：验证记录数、帧计数、字段和原始单位保留。
 def test_worker_csv():
     tmp = Path(tempfile.gettempdir()) / (
         f"baro64_ui_{os.getpid()}_{time.time_ns()}")
@@ -99,6 +105,7 @@ class OneSource:
         pass
 
 
+# 停止后必须把缓存原子落盘为最终 CSV，且不残留 .tmp 文件。
 def test_close_save():
     tmp = Path(tempfile.gettempdir()) / (
         f"baro64_close_{os.getpid()}_{time.time_ns()}")
@@ -143,7 +150,11 @@ def _pm_line(tick, seq, pressure, ctrl_tick, pwm, hb, h, vz, age,
 
 
 def test_pm_parse():
-    """旧 15 字段和新 17 字段 PM 都能解析，旧帧不伪造温度。"""
+    """旧 15 字段和新 17 字段 PM 都能解析，旧帧不伪造温度。
+
+    压力字段单位 0.1 Pa，温度字段为原始计数；旧帧缺温度时应保持空值，
+    不能填零冒充有效温度。
+    """
     old = parse_line(_pm_line(0xFFFFFFFF, 1, 1000000, 0x10,
                               [0, 0, 0, 0], 0, 0, 0, 5, 0, 0x13))
     assert old["kind"] == "PM"
@@ -246,7 +257,11 @@ class _PMWorker:
 
 
 def test_pressure_baseline_lock():
-    """起始停桨锁存；缓存裁剪/回零不改写；新一轮重建；缺失提示。"""
+    """起始停桨锁存基准；缓存裁剪、回零和数据源切换都不改写已锁值。
+
+    新一轮会话重新建立基准；缺少起始停桨段时提示基准缺失，
+    相对压力曲线保持为空。压力单位 0.1 Pa，垂速由相对压力换算为 mm/s。
+    """
     os.environ["BARO_COMP_HEADLESS"] = "1"
     w = _PMWorker()
     seq = 0
@@ -323,7 +338,11 @@ def _b6_rec(rel, p, pwm, seq=1, hb=0):
 
 
 def test_baseline_mixed_arrival():
-    """有 PM 时只用 PM 的板端时间和同源 PWM 定基准，B6 先到不提前定值。"""
+    """有 PM 时只用 PM 的板端时间和同源 PWM 定基准，B6 先到不提前定值。
+
+    基准取起始停桨段的中位数；锁定后交错到达的 B6/PM 帧不得改变基准，
+    也不得让候选列表继续增长。
+    """
     os.environ["BARO_COMP_HEADLESS"] = "1"
 
     # 场景 1：B6 10 ms 先到，PM 0 ms 更早；基准应为 1000000。
@@ -387,7 +406,7 @@ def test_baseline_mixed_arrival():
 
 
 def test_baseline_no_candidate_growth():
-    """PM 锁定后追加 2048 条 PM，候选列表不增长。"""
+    """PM 锁定后追加 2048 条运行档 PM，候选列表不得增长，避免内存累积。"""
     os.environ["BARO_COMP_HEADLESS"] = "1"
     w = _PMWorker()
     w.queue.put(_pm_rec(0.000, 1, 0, 1000000))
@@ -413,7 +432,10 @@ def test_baseline_no_candidate_growth():
 
 
 def test_b6_baseline():
-    """纯 B6 会话保留兼容：起始停桨段和首次升档确定基准。"""
+    """纯 B6 会话保留兼容：由起始停桨段和首次升档确定基准。
+
+    基准锁定后相对压力应回到 0 附近，升档后的压力差换算为向上垂速。
+    """
     os.environ["BARO_COMP_HEADLESS"] = "1"
     w = _PMWorker()
     seq = 0
@@ -451,7 +473,11 @@ def _b6_locked_plot():
 
 
 def test_b6_to_pm_switch():
-    """B6 锁定后首条 PM 切换基准：清空旧 p0，按 PM 重新判定。"""
+    """B6 锁定后首条 PM 切换基准：清空旧基准，按 PM 重新判定。
+
+    首条 PM 若是停桨样本，则暂不定值并在后续升档样本上锁定；
+    若首条 PM 已是运行档，则提示基准缺失而不是沿用 B6 基准。
+    """
     os.environ["BARO_COMP_HEADLESS"] = "1"
 
     # 首条 PM 是停桨样本：清空 B6 基准，按 PM 暂定 1000200，显示 0.0 Pa。
@@ -484,7 +510,10 @@ def test_b6_to_pm_switch():
 
 
 def test_pm_mixed_csv():
-    """混合 PM/B6/K6、tick 回绕和 PM 序号断点写入同一张 CSV。"""
+    """混合 PM/B6/K6、tick 回绕和 PM 序号断点写入同一张 CSV。
+
+    tick 回绕后相对时间仍应单调；PM 序号断点应被统计并保留在 CSV。
+    """
     tmp = Path(tempfile.gettempdir()) / (
         f"pm_mixed_{os.getpid()}_{time.time_ns()}")
     tmp.mkdir()
@@ -543,7 +572,10 @@ def test_pm_mixed_csv():
 
 
 def test_k6_csv():
-    """K3 候选 K6 诊断帧应写入 CSV，且 B6 解析不受影响。"""
+    """旧 20 列纯 P 的 K6 诊断帧应写入 CSV，且 B6 解析不受影响。
+
+    缺串级新增字段时 CSV 对应列留空，不能误填默认值。
+    """
     line = ("K6,FFFFFFFF,1,1,0,0,11,1200,1250,50,8,150,158,"
             "258,258,258,258")
     rec = parse_line(line)
@@ -593,7 +625,10 @@ def test_k6_csv():
 
 
 def test_k6_cascade_csv():
-    """K3 串级 K6 帧应解析出目标垂速、基础 PWM 和限幅状态。"""
+    """K3 串级 K6 帧应解析出目标垂速、基础 PWM 和限幅状态。
+
+    目标垂速单位 mm/s，基础 PWM 为原始计数，限幅位按位域保留。
+    """
     line = ("K6,FFFFFFFF,2,1,0,0,11,1200,50,1250,-20,8,150,"
             "258,158,10,258,258,258,258")
     rec = parse_line(line)
@@ -645,7 +680,10 @@ def test_k6_cascade_csv():
 
 
 def test_k6_hover_csv():
-    """悬停 166 K6 帧应解析出固定基准和过渡偏置。"""
+    """悬停 166 列 K6 帧应解析出固定基准 PWM 和过渡偏置。
+
+    新增字段存在时必须读取真实值，不能被旧列布局的默认值覆盖。
+    """
     line = ("K6,FFFFFFFF,3,1,0,0,11,1200,50,1250,-20,8,100,"
             "235,100,10,166,153,258,258,258,258")
     rec = parse_line(line)
@@ -690,7 +728,7 @@ def test_k6_hover_csv():
 
 
 def test_legacy_layout():
-    """旧 BH 模式仍保持两行布局，不显示压力行。"""
+    """旧 BH 模式仍保持两行布局，不显示压力行；收到 B6 后恢复三行布局。"""
     os.environ["BARO_COMP_HEADLESS"] = "1"
 
     class W:

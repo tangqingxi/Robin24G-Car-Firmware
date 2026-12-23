@@ -21,8 +21,8 @@
 //*******************************************************************
 #if(Project_XH261009_Rxd)
 //*******************************************************************
-//Pin define
-//Robin Flash SOP16 Pins
+//引脚定义
+//Robin Flash SOP16 封装引脚分配
 //*************************************************************************
 //	ANT			--					XC0			--
 //	GND			--					XC1			--
@@ -34,29 +34,29 @@
 //	PA0			IIC_SDA				VCC			--
 //*************************************************************************
 // =================================================
-//for Project_XH261009 四轴飞行器
+// XH261009 项目：四轴飞行器
 // =================================================
 // =================================================
-//电源管理
-#define PowerLock_Pin		GPIO_PA2		//系统电源控制，上电后输出高电平，不操作5分钟输出低电平关机
+// 电源管理
+#define PowerLock_Pin		GPIO_PA2		//系统电源控制：上电后输出高电平，无操作 5 分钟后输出低电平关机
 #define LPDadc_Pin			GPIO_PB2		//低电压检测，ADC2
-#define Isen1_Pin			GPIO_PB1		//大电流检测1，ADC1
-#define Isen2_Pin			GPIO_PB0		//大电流检测2，ADC0
+#define Isen1_Pin			GPIO_PB1		//大电流检测 1，ADC1
+#define Isen2_Pin			GPIO_PB0		//大电流检测 2，ADC0
 
-//马达PWM
-#define LFmotPwm_Pin     	GPIO_PA5		//Pwm1, to motor driver 前
-#define RBmotPwm_Pin     	GPIO_PA4		//Pwm0, to motor driver 左
-#define	LBmotPwm_Pin    	GPIO_PA7		//Pwm3, to motor driver	后
-#define RFmotPwm_Pin		GPIO_PA6		//Pwm2, to motor driver	右
+// 电机 PWM
+#define LFmotPwm_Pin     	GPIO_PA5		//PWM1，输出到左前电机驱动
+#define RBmotPwm_Pin     	GPIO_PA4		//PWM0，输出到右后电机驱动
+#define	LBmotPwm_Pin    	GPIO_PA7		//PWM3，输出到左后电机驱动
+#define RFmotPwm_Pin		GPIO_PA6		//PWM2，输出到右前电机驱动
 
-//Speech IC
+// 语音 IC
 
-//IIC for 陀螺仪
+// 陀螺仪 IIC
 #define IIC_SDA_Pin			GPIO_PA0
 #define IIC_SCL_Pin			GPIO_PA1
 
-//LED
-#define SWSLed_Pin			GPIO_PA3		//SWS, 车体前灯,Low active
+// LED
+#define SWSLed_Pin			GPIO_PA3		//SWS 调试/车体前灯复用，低电平点亮
 
 #define Testing_Pin		PowerLock_Pin
 
@@ -135,36 +135,37 @@
 #define RfSendKey_MicroAdj	8		//微调模式
 #define RfSendKey_Headless	0x10	//无头模式
 
-// Define key bitmask, for key program
+// 遥控按键位掩码，用于按键程序
 #define cAllKeysMask		0x1F
 
 extern unsigned short u16RemotorKeyVal;
 //**********************************************************************************
-//实际电位器装配电气参数方向:
-//速度（油门拉）增大 ==> Adc值变大
-//旋转向右 ==> 	Adc值变小
-//前后平移向后 ==>	Adc值变小
-//左右平移向左 ==>	Adc值变小
+// 实际电位器装配后的电气方向：
+// 油门行程增大（向下拉） ==> ADC 值变大
+// 旋转向右             ==> ADC 值变小
+// 前后平移向后         ==> ADC 值变小
+// 左右平移向左         ==> ADC 值变小
 //**********************************************************************************
 //油门为左摇杆上下移动杆：管控本飞行器的上下移动速度；左摇杆上下移动杆处于释放状态时，飞行器悬停;
 //						上推则向上移动（推动幅度与移动速度对应），下拉则向下移动推动幅度与移动速度对应）；
 //(左摇杆左右移动杆)Rotation旋转（对应偏航）：管控本飞行器的机头方向；左摇杆左右移动杆处于释放状态时，飞行器机头方向不变;
 //						左推则机头方向向左旋转（推动幅度与旋转速度对应），右推则机头方向向右旋转（推动幅度与旋转速度对应）；
 //*******************************************************************
-//通道				功能			范围				中心值		映射目标
-//Throttle			油门			0x400~0x1C00	0x1000		目标相对升降速度		±12cm/S（满杆 1/8）
-//Rotation			旋转			0x400~0x1C00	0x1000		目标对应偏航角速度 	±30°/S
-//FBmove			前后平移		0x400~0x1C00	0x1000		目标俯仰角 ±30°
-//LRmove			左右平移		0x400~0x1C00	0x1000		目标滚转角 ±30°
+// 通道协议含义（当前飞控的最终映射见 RcInput.c）：
+// 通道        功能      原始范围        中位     旧协议目标
+// Throttle    油门      0x400~0x1C00   0x1000   相对升降速度 ±0.12 m/s
+// Rotation    旋转      0x400~0x1C00   0x1000   偏航角速度 ±30°/s（约 0.524 rad/s）
+// FBmove      前后平移  0x400~0x1C00   0x1000   俯仰角 ±30°
+// LRmove      左右平移  0x400~0x1C00   0x1000   横滚角 ±30°
 //*******************************************************************
 #define RfDataMaxValue	0x1C00
 #define RfDataMinValue	0x0400
 #define RfDataMiddle	0x1000
 
-extern volatile unsigned short	u16Throttle_Rxd;		//Remotor speed data value for send
-extern volatile unsigned short	u16Rotation_Rxd;		//Remotor rotation data value for send
-extern volatile unsigned short	u16FBmove_Rxd;		//Remotor FBmove data value for send
-extern volatile unsigned short	u16LRmove_Rxd;		//Remotor LRmove data value for send
+extern volatile unsigned short	u16Throttle_Rxd;		//接收到的油门通道原始值，0x0400..0x1C00
+extern volatile unsigned short	u16Rotation_Rxd;		//接收到的旋转通道原始值，0x0400..0x1C00
+extern volatile unsigned short	u16FBmove_Rxd;		//接收到的前后平移通道原始值，0x0400..0x1C00
+extern volatile unsigned short	u16LRmove_Rxd;		//接收到的左右平移通道原始值，0x0400..0x1C00
 //**********************************************************************************
 //**********************************************************************************
 #define	Light_SwsLed	ChangePA3ToGPIO_OutHigh()
@@ -183,13 +184,13 @@ extern unsigned char    link_ok_flag;
 
 //extern unsigned char	LargeCurrentFlag;
 extern unsigned char	FunCtrlFlag;
-#define WorkingStatus	0x01	//: FunCtrlFlag.0; =1 for system working
-#define CarDemoFlag		0x02	//: FunCtrlFlag.1; //特技表演,RfSendKey_StuntShow
-#define CarSpeedFlag	0x04	//: FunCtrlFlag.2; speed low=0; speed high=1;
-#define CarLightFlag	0x08	//: FunCtrlFlag.3; Light on =1;
-#define CarOneKRun		0x10	//: FunCtrlFlag.4; //一键起降
-#define CarHeadless		0x20	//: FunCtrlFlag.5; //无头模式
-#define CarMicroAdj		0x40	//: FunCtrlFlag.6; //微调模式
+#define WorkingStatus	0x01	//FunCtrlFlag 第 0 位：1=系统工作
+#define CarDemoFlag		0x02	//FunCtrlFlag 第 1 位：特技表演，对应 RfSendKey_StuntShow
+#define CarSpeedFlag	0x04	//FunCtrlFlag 第 2 位：0=低速，1=高速
+#define CarLightFlag	0x08	//FunCtrlFlag 第 3 位：1=开灯
+#define CarOneKRun		0x10	//FunCtrlFlag 第 4 位：一键起降
+#define CarHeadless		0x20	//FunCtrlFlag 第 5 位：无头模式
+#define CarMicroAdj		0x40	//FunCtrlFlag 第 6 位：微调模式
 
 extern unsigned char	DemoProcess, SubProcess;
 //extern unsigned char u8VoiceStChkDelayCnt;
@@ -208,7 +209,7 @@ void system_enter_sleep(void);
 //void GetUsb5VinStatus(void);
 //void CheckChargeStatus(void);
 
-void GetBatteryVoltage(void);	//运行一次用时280uS
+void GetBatteryVoltage(void);	//单次运行约 280 微秒
 //void LargeCurrentProtect(void);
 //void ChkLargeCurrentProtExit(void);
 //void OverCurrentHandler(void);	//10mS loop
@@ -222,11 +223,11 @@ void car_work(void);
 extern unsigned short u16RfSpeedVal;
 extern unsigned short u16RfDirectionVal;
 extern unsigned short u16DirectionAssist;	//漂移辅助输出（叠加反打修正后的方向值）
-void LedScanControl(void);		//2mS loop
-//void SetLedPins(void);		//10mS loop
+void LedScanControl(void);		//2 ms 周期调用
+//void SetLedPins(void);		//10 ms 周期调用
 void PairingDisplay(void);		//配对显示：配对中闪烁，匹配完成常亮
 
-void CarDemoHandler(void);	//10mS loop
+void CarDemoHandler(void);	//10 ms 周期调用
 
 void TimeBaseGenerate(void);
 void UserPowOnStart(void);

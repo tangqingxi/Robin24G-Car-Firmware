@@ -2,6 +2,20 @@
 # -*- coding: utf-8 -*-
 """地面 UART 诊断（YAW 文本）解析、CSV 与 GUI。
 
+固件以约 10 Hz 输出一行 ASCII（以换行结尾），字段依次为：
+  t   上电毫秒（ms）
+  th  油门输入（PWM 计数）
+  y   偏航摇杆输入（PWM 计数，右正）
+  tr  三轴角速度目标（整数，单位 1/1024 rad/s），依次为 roll/pitch/yaw
+  gy  三轴陀螺实测角速度（同标度）
+  co  三轴角速度修正量（同标度）
+  p   四路电机 PWM 计数，依次 front/rear/left/right
+  q   姿态四元数 [w,x,y,z]（1.0 对应 32768）
+  j   三轴加速度抖动峰峰值（原始计数，2048 计数 = 9.80665 m/s²）
+  a   解锁标志（1=已解锁）
+  l   限幅/链路标志（1=生效）
+
+偏航角以度为单位，跨 ±180° 时需要展开成连续角度再绘图。
 只处理电脑端，不复用飞控固件；串口源和旧监视模式由 uart_sensor_monitor.py 提供。
 """
 import csv
@@ -40,12 +54,22 @@ CSV_FIELDS = [
 
 
 def q10_rad_s_to_dps(value):
-    """飞控 Q10 rad/s 转 °/s。"""
+    """飞控角速度整数转 °/s。
+
+    编码：整数 1024 表示 1 rad/s（即 Q10，1/1024 rad/s 一个计数）；
+    例如 512 → 0.5 rad/s ≈ 28.65 °/s，-1024 → -1 rad/s ≈ -57.30 °/s。
+    符号保持传感器轴向正方向，正值表示绕该轴逆时针（右手定则）。
+    """
     return value * (180.0 / math.pi) / 1024.0
 
 
 def quat_q15_to_euler_deg(q):
-    """Q15 四元数 [w,x,y,z] 转横滚/俯仰/偏航，约定与固件一致。"""
+    """Q15 四元数 [w,x,y,z] 转横滚/俯仰/偏航（°），约定与固件一致。
+
+    编码：32768 表示 1.0；四元数只在旋转意义上有效，因此先按模长归一化
+    （模长接近 0 视为无效帧并返回 None），再换算为机器人常用的 Z-Y-X 欧拉角。
+    返回的横滚、俯仰、偏航均为度，偏航范围 ±180°。
+    """
     n = math.sqrt(sum(float(v) * float(v) for v in q))
     if n < 1e-6:
         return None
@@ -70,7 +94,11 @@ def unwrap_yaw(previous, yaw):
 
 
 def parse_ground_line(line):
-    """解析一行 YAW；残缺/未知行返回 None，不抛出。"""
+    """解析一行 YAW；残缺/未知行返回 None，不抛出。
+
+    角速度目标与实测值在此处由整数换算成 °/s，四元数换算成欧拉角（°），
+    其余字段保留原始计数或标志位，便于 CSV 中追溯固件侧数值。
+    """
     if not line:
         return None
     m = YAW_RE.match(line.strip())
@@ -95,6 +123,7 @@ def parse_ground_line(line):
 
 
 def ground_frame_to_row(frame, unwrapped_yaw):
+    """把一帧解析结果转成 CSV 行；角度保留两位小数，其余为原始计数。"""
     pwm = frame["pwm"]
     return {
         "board_ms": frame["board_ms"], "throttle": frame["throttle"],
@@ -122,7 +151,11 @@ def ground_frame_to_row(frame, unwrapped_yaw):
 
 
 class GroundDiagWorker(threading.Thread):
-    """读串口、按行解析、写 CSV；坏行计数后跳过。"""
+    """读串口、按行解析、写 CSV；坏行计数后跳过。
+
+    串口是字节流，可能在一行中间被切开，因此用换行符分帧并缓存半行。
+    界面队列满时丢弃最旧一帧（只影响绘图实时性），CSV 始终逐帧完整写入。
+    """
 
     def __init__(self, source, csv_path, frame_queue):
         super().__init__(daemon=True)
@@ -180,7 +213,10 @@ class GroundDiagWorker(threading.Thread):
 
 
 class GroundDiagMonitor:
-    """四组实时曲线；GUI 只消费最近数据，CSV 不受界面丢帧影响。"""
+    """四组实时曲线：姿态角、偏航目标/角速度、四路 PWM、加速度抖动。
+
+    GUI 只消费最近数据（窗口内显示），CSV 不受界面丢帧影响。
+    """
 
     def __init__(self, worker, frame_queue, duration, window):
         import tkinter as tk
@@ -227,6 +263,7 @@ class GroundDiagMonitor:
 
     def draw(self):
         rows = list(self.data)
+        # 上电毫秒换算为秒作横轴；PWM 以计数显示，抖动为加速度峰峰值（计数）
         t = np.array([r["board_ms"] / 1000.0 for r in rows])
         pwm = np.array([r["pwm"] for r in rows], dtype=float)
         jit = np.array([r["jitter"] for r in rows], dtype=float)
@@ -263,6 +300,7 @@ class GroundDiagMonitor:
         labels = ["front", "rear", "left", "right"]
         for i, lab in enumerate(labels):
             ax.plot(t, pwm[:, i], label=lab)
+        # 左右两侧与前后两侧的 PWM 之和差，反映偏航差动是否对称
         ax.plot(t, pwm[:, 2] + pwm[:, 3] - pwm[:, 0] - pwm[:, 1],
                 "k--", label="L+R-F-R")
         ax.set_ylabel("PWM")
@@ -276,6 +314,7 @@ class GroundDiagMonitor:
         ax.set_ylabel("acc pp")
         ax.legend(loc="upper right", fontsize=8)
         ax.grid(True, alpha=0.3)
+        # 解锁状态翻转处画竖线：红色表示解锁，灰色表示上锁
         armed = [r["armed"] for r in rows]
         for i in range(1, len(rows)):
             if armed[i] != armed[i - 1]:
@@ -296,7 +335,7 @@ class GroundDiagMonitor:
 
 
 def euler_deg_to_quat_q15(roll, pitch, yaw):
-    """仅 --simulate 使用：欧拉角转 Q15 四元数。"""
+    """仅 --simulate 使用：欧拉角（°）转 Q15 四元数（32768 表示 1.0）。"""
     r = math.radians(roll) / 2
     p = math.radians(pitch) / 2
     y = math.radians(yaw) / 2

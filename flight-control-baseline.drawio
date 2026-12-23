@@ -1,0 +1,225 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="Electron" agent="draw.io" type="device">
+  <diagram id="flight-closed-loop" name="飞控信号">
+    <mxGraphModel dx="2440" dy="1330" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="2440" pageHeight="1350" background="#FFFFFF" adaptiveColors="none" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="page" value="" style="rounded=1;arcSize=2;strokeColor=#DFE7EF;fillColor=#FFFFFF;pointerEvents=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="18" y="14" width="2418" height="1324" as="geometry" />
+        </mxCell>
+        <mxCell id="vertical_b" value="" style="rounded=1;arcSize=13;strokeColor=#B9DCCE;fillColor=#EFF8F4;strokeWidth=1.3;pointerEvents=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="46" y="126" width="1068" height="736" as="geometry" />
+        </mxCell>
+        <mxCell id="att_b" value="" style="rounded=1;arcSize=13;strokeColor=#BDD2EE;fillColor=#F1F6FE;strokeWidth=1.3;pointerEvents=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="1134" y="126" width="666" height="736" as="geometry" />
+        </mxCell>
+        <mxCell id="plant_b" value="" style="rounded=1;arcSize=13;strokeColor=#CCD7E4;fillColor=#F6F8FB;strokeWidth=1.3;pointerEvents=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="1820" y="126" width="588" height="736" as="geometry" />
+        </mxCell>
+        <mxCell id="sensor_b" value="" style="rounded=1;arcSize=13;strokeColor=#CCD7E4;fillColor=#F2F7FA;strokeWidth=1.3;pointerEvents=0;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="46" y="908" width="2362" height="395" as="geometry" />
+        </mxCell>
+        <mxCell id="title" value="泡沫飞机｜飞控信号框图" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=36;fontColor=#13263B;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="48" y="26" width="1800" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="sub" value="200 Hz 控制拍（约 0.005 s） · 同拍计算四路目标推力和 PWM · 经过输出许可与安全门下发" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=20;fontColor=#475C73;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="50" y="80" width="1760" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="key" value="实线  当前计算和输出    虚线  估计反馈和 PWM 回读" style="text;html=1;whiteSpace=wrap;align=right;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=17;fontColor=#475C73;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="1790" y="78" width="591" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="vert_title" value="遥控给定与定高控制" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#106C60;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="69" y="140" width="1000" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="att_title" value="统一给定、姿态与角速度控制" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#245C9E;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1157" y="140" width="556" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="plant_title" value="控制分配与电机输出" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#13263B;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1844" y="140" width="523" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="sensor_title" value="测量、估计与反馈" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=25;fontColor=#13263B;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="69" y="923" width="1300" height="35" as="geometry" />
+        </mxCell>
+        <mxCell id="rc" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#106C60;margin-bottom:4px;&quot;&gt;遥控器与 K3&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;RcInput · FlightLoop&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;默认 Stabilized&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;K3 短按在两种模式间切换&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FBFEFC;strokeColor=#9DCCBA;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="70" y="205" width="238" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="manual_setpoint" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#106C60;margin-bottom:4px;&quot;&gt;手动给定与航向锁定&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;ManualSetpoint&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;偏航离中取当前航向，给转速前馈&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;回中锁存当前航向，满杆 3.0 rad/s&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FBFEFC;strokeColor=#9DCCBA;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="348" y="196" width="366" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="stabilized" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#106C60;margin-bottom:4px;&quot;&gt;姿态模式&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;Stabilized&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;q_d = q_yaw ⊗ q_tilt，最大倾斜 0.52 rad&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;油门直接给 T_d，中位约 0.413 N&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FBFEFC;strokeColor=#9DCCBA;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="766" y="201" width="318" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="alt_xy" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#106C60;margin-bottom:4px;&quot;&gt;定高模式 · 水平给定&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;Altitude · ManualSetpoint&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;俯仰 / 横滚杆 → 前向 / 右向加速度&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;按期望航向旋转得到 a_N、a_E&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FBFEFC;strokeColor=#9DCCBA;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="766" y="390" width="318" height="113" as="geometry" />
+        </mxCell>
+        <mxCell id="alt_input" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#106C60;margin-bottom:4px;&quot;&gt;定高模式 · 垂向给定&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;Altitude · ManualSetpoint&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;切入后的首个有效高度立即锁存&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;离中切入时，首次回中前保持所锁高度&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;正常离中给垂速：升 0.50、降 0.25 m/s&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;正常回中当拍锁高&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FBFEFC;strokeColor=#9DCCBA;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="348" y="385" width="374" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="alt_pid" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#106C60;margin-bottom:4px;&quot;&gt;高度外环 P → 垂速内环 PID&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;Altitude_mc_pos_control&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;锁高：v_D,d = 0.15 × (z_ref − z)&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;离中：杆量直接给 v_D,d，跳过高度环&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;垂速误差 → a_D，P = 3.0 s⁻¹，I = D = 0&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FBFEFC;strokeColor=#9DCCBA;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="682" y="612" width="402" height="144" as="geometry" />
+        </mxCell>
+        <mxCell id="ned_note" value="局部 NED 的 D 轴向下。估计器的高度 h、垂速 v_up 向上为正，进入高度控制时取负。" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=17;fontColor=#106C60;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="70" y="799" width="986" height="29" as="geometry" />
+        </mxCell>
+        <mxCell id="unified" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#245C9E;margin-bottom:4px;&quot;&gt;统一姿态与推力给定&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;AttitudeThrustSetpoint&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;Stabilized 透传 q_d、T_d 和偏航前馈&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;Altitude：u = g·e_D − a_d，T_d = m·‖u‖&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;以 u 的方向为机体向下轴，结合航向构造 q_d&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;a_d = [a_N, a_E, a_D]，单位 m/s²&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FCFDFF;strokeColor=#9FBDE7;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1164" y="243" width="386" height="164" as="geometry" />
+        </mxCell>
+        <mxCell id="att" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#245C9E;margin-bottom:4px;&quot;&gt;四元数姿态外环 P&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;McAttControl&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;q_e = normalize(conj(q̂) ⊗ q_d)，取短旋转&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;角速度反馈项 = 2·vec(q_e) × 三轴 Kp&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;叠加按当前姿态投影的偏航前馈&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FCFDFF;strokeColor=#9FBDE7;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1164" y="485" width="386" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="rate" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#245C9E;margin-bottom:4px;&quot;&gt;机体角速度内环 PID&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;McRateControl&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;ω_d − ω̂ → 角加速度 α，τ_d = diag(J)·α&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;P：横滚 30、俯仰 18、偏航 19 s⁻¹&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;默认 I = D = 0，使用实际采样间隔&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FCFDFF;strokeColor=#9FBDE7;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1164" y="686" width="386" height="142" as="geometry" />
+        </mxCell>
+        <mxCell id="allocator" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#13263B;margin-bottom:4px;&quot;&gt;十字型控制分配&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:5px;&quot;&gt;ControlAllocator&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;输入总推力 T_d（N）和三轴力矩 τ_d（N·m）&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;c = T_d/4，r = τ_x/(2L_r)，p = τ_y/(2L_p)&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;y = τ_z/(4κ)，L_r、L_p 和 κ 来自 model.h&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;前 / 后 / 左 / 右 = [c+p−y, c−p−y, c+r+y, c−r+y]&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;valid：同拍结果有效。feasible：四路在推力范围内&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;超界保留目标推力，输入无效时目标推力清零&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FFFFFF;strokeColor=#AEC0D3;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1858" y="207" width="511" height="226" as="geometry" />
+        </mxCell>
+        <mxCell id="motor_pwm" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#A14C13;margin-bottom:4px;&quot;&gt;单路推力换算 PWM&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:5px;&quot;&gt;MotorPwmSetpoint&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;PWM = round(√(f / k_PWM))，四路独立换算&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;零或负推力 → 0；正推力按运行范围 45–400 处理&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;总推力为零或分配无效 → 四路 0&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FFF9F1;strokeColor=#E6BB8F;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1858" y="458" width="511" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="flight_safety" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#A14C13;margin-bottom:4px;&quot;&gt;输出许可与安全门&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:5px;&quot;&gt;FlightLoop · FlightSafety_Apply&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;每次解锁后，油门首次抬过 −250 才开始输出&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;已允许输出且给定有效时下发解算的 PWM&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;上锁、急停、失联或控制输出无效时四路 0&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FFF9F1;strokeColor=#E6BB8F;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1858" y="609" width="511" height="133" as="geometry" />
+        </mxCell>
+        <mxCell id="motors" value="&lt;div style=&quot;font-size:21px;font-weight:700;color:#A14C13;margin-bottom:4px;&quot;&gt;前、后、左、右四路电机&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;硬件占空比 = PWM 计数 / 400&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FFF9F1;strokeColor=#E6BB8F;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1858" y="769" width="511" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="baro" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#106C60;margin-bottom:4px;&quot;&gt;气压传感器&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;LPC2623 温补压力&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;64 Hz，8 倍过采样&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FBFEFC;strokeColor=#9DCCBA;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="70" y="1048" width="240" height="119" as="geometry" />
+        </mxCell>
+        <mxCell id="hb" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#106C60;margin-bottom:4px;&quot;&gt;补偿与相对高度 HB&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:5px;&quot;&gt;BaroHb&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;用实际 PWM 均值修正压力&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;由修正压力生成相对高度&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FBFEFC;strokeColor=#9DCCBA;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="356" y="1048" width="259" height="119" as="geometry" />
+        </mxCell>
+        <mxCell id="height_est" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#106C60;margin-bottom:4px;&quot;&gt;高度与垂速估计&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;BaroVerticalEstimate&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;高度滤波 5 Hz，垂速 130 点拟合&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;输出 h、v_up，向上为正&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FBFEFC;strokeColor=#9DCCBA;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="664" y="1048" width="320" height="119" as="geometry" />
+        </mxCell>
+        <mxCell id="att_est" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#245C9E;margin-bottom:4px;&quot;&gt;姿态估计器 Mahony&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;AttitudeEstimate&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;陀螺积分 + 加速度纠偏，Kp = 0.5&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;输出 q̂ 与相对航向（初始化为 0）&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FCFDFF;strokeColor=#9FBDE7;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1346" y="1048" width="310" height="119" as="geometry" />
+        </mxCell>
+        <mxCell id="imu" value="&lt;div style=&quot;font-size:22px;font-weight:700;color:#245C9E;margin-bottom:4px;&quot;&gt;IMU 测量&lt;/div&gt;&lt;div style=&quot;font-size:14px;color:#475C73;margin-bottom:6px;&quot;&gt;ImuMeasure&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;T-3488，200 Hz，轴向与零偏校正&lt;/div&gt;&lt;div style=&quot;font-size:17px;line-height:1.27;color:#13263B;&quot;&gt;实测角速度 ω̂ 与加速度&lt;/div&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;align=left;verticalAlign=middle;fontFamily=Microsoft YaHei;fontSize=17;spacingLeft=15;spacingRight=9;fillColor=#FCFDFF;strokeColor=#9FBDE7;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="1970" y="1048" width="328" height="119" as="geometry" />
+        </mxCell>
+        <mxCell id="bg_note" value="定高要求垂向估计有效。当前实现切入定高后估计无效期间四路 PWM 为 0。气压路径在启用气压计的构建中运行。" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=17;fontColor=#475C73;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="69" y="1245" width="1780" height="31" as="geometry" />
+        </mxCell>
+        <mxCell id="e_rc_ms" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="rc" target="manual_setpoint" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ms_stab" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.51;exitDx=0;exitDy=0;entryX=0;entryY=0.49;entryDx=0;entryDy=0;" edge="1" source="manual_setpoint" target="stabilized" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_ms_horiz" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.82;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="manual_setpoint" target="alt_xy" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="739" y="301" />
+              <mxPoint x="739" y="447" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_ms_vert" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.49;entryY=0;entryDx=0;entryDy=0;" edge="1" source="manual_setpoint" target="alt_input" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_alt_pos" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.46;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="alt_input" target="alt_pid" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="520" y="684" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_stab_unified" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.55;exitDx=0;exitDy=0;entryX=0;entryY=0.14;entryDx=0;entryDy=0;" edge="1" source="stabilized" target="unified" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_horiz_unified" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.62;entryDx=0;entryDy=0;" edge="1" source="alt_xy" target="unified" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1108" y="447" />
+              <mxPoint x="1108" y="345" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_vert_unified" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.42;exitDx=0;exitDy=0;entryX=0;entryY=0.89;entryDx=0;entryDy=0;" edge="1" source="alt_pid" target="unified" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1124" y="673" />
+              <mxPoint x="1124" y="389" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e_unified_att" value="q_d、偏航前馈" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#245C9E;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#245C9E;labelBackgroundColor=#FFFFFF;" edge="1" source="unified" target="att" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_att_rate" value="期望角速度 ω_d" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#245C9E;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#245C9E;labelBackgroundColor=#FFFFFF;" edge="1" source="att" target="rate" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_act_motors" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#A14C13;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" source="flight_safety" target="motors" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_t_alloc" value="总推力 T_d" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#245C9E;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.26;exitDx=0;exitDy=0;entryX=0;entryY=0.347;entryDx=0;entryDy=0;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#245C9E;labelBackgroundColor=#FFFFFF;" edge="1" source="unified" target="allocator" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_tau_alloc" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#245C9E;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.42;exitDx=0;exitDy=0;entryX=0;entryY=0.73;entryDx=0;entryDy=0;" edge="1" source="rate" target="allocator" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1764" y="746" />
+              <mxPoint x="1764" y="372" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tag_tau" value="力矩 τ_d" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#245C9E;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1654" y="346" width="104" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="e_baro_hb" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="baro" target="hb" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_hb_est" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="hb" target="height_est" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_imu_est" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#245C9E;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" source="imu" target="att_est" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_h_fb" value="h、v_up" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#106C60;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.51;exitY=0;exitDx=0;exitDy=0;entryX=0.36;entryY=1;entryDx=0;entryDy=0;dashed=1;dashPattern=7 4;jumpStyle=gap;jumpSize=10;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#106C60;labelBackgroundColor=#FFFFFF;" edge="1" source="height_est" target="alt_pid" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_q_fb" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#245C9E;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.66;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.52;entryDx=0;entryDy=0;dashed=1;dashPattern=7 4;jumpStyle=gap;jumpSize=10;" edge="1" source="att_est" target="att" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1580" y="1016" />
+              <mxPoint x="1580" y="558" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="q_fb_tag" value="估计姿态 q̂" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#245C9E;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1592" y="527" width="128" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="e_w_fb" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#245C9E;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.21;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.78;entryDx=0;entryDy=0;dashed=1;dashPattern=7 4;jumpStyle=gap;jumpSize=10;" edge="1" source="imu" target="rate" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2039" y="966" />
+              <mxPoint x="1688" y="966" />
+              <mxPoint x="1688" y="797" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="w_fb_tag" value="实测机体角速度 ω̂" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#245C9E;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="1699" y="932" width="243" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pwm_readback" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#6E4691;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.98;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;dashed=1;dashPattern=7 4;jumpStyle=gap;jumpSize=10;" edge="1" source="motors" target="hb" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2360" y="1216" />
+              <mxPoint x="486" y="1216" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="tag_pwm_fb" value="实际四路 PWM 回读，用于气压补偿" style="text;html=1;whiteSpace=wrap;align=left;verticalAlign=middle;spacing=0;strokeColor=none;fillColor=none;pointerEvents=0;connectable=0;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#6E4691;fontStyle=0;" vertex="1" parent="1">
+          <mxGeometry x="1490" y="1184" width="560" height="27" as="geometry" />
+        </mxCell>
+        <mxCell id="e_alloc_pwm" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#A14C13;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" source="allocator" target="motor_pwm" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e_pwm_safety" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;arcSize=10;strokeColor=#A14C13;strokeWidth=2.5;endArrow=block;endSize=8;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" source="motor_pwm" target="flight_safety" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

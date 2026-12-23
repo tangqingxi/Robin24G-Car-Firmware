@@ -8,44 +8,48 @@
 #include "FlightTuning.h"
 #include "UserEuler.h"
 
-// 地面维护镜像开关：1=只发 0x269A 原始六轴帧，0=姿态台架。
+// 地面维护镜像开关：1=只发送 0x269A 原始六轴帧，0=姿态台架。
 // 维护镜像用 -DC_MAINT_269A_EN=1 单独构建，源码不需要改。
 #ifndef C_MAINT_269A_EN
 #define C_MAINT_269A_EN 0
 #endif
 
-// 遥控输入联调镜像开关：1=只跑 2.4G 收包 + 通道映射 + 低频串口观察。
+// 遥控输入联调镜像开关：1=只跑 2.4G 收包、通道映射和低频串口观察。
 #ifndef C_RC_BRINGUP_EN
 #define C_RC_BRINGUP_EN 0
 #endif
 
-// 标准机载飞控：200 Hz 控制拍，只做采样、估计、安全和零输出。
-// 0=台架姿态/六轴入口，不启动电机。
+// 标准机载飞控：200 Hz 控制拍，运行采样、估计、给定和姿态/角速度控制；
+// 当前基线四路电机 PWM 仍固定为 0。0=台架姿态/六轴入口，不启动电机。
 #ifndef C_FLIGHT_CONTROL_EN
 #define C_FLIGHT_CONTROL_EN 0
 #endif
 
-// 温补气压链路：1=启用 BaroMeasure、零点和 HB、垂向估计与 B6 遥测。
+// 温补气压链路：1=启用 BaroMeasure、气压零点与 HB、垂向估计和 B6 遥测。
 #ifndef C_FLIGHT_BARO_EN
 #define C_FLIGHT_BARO_EN 0
 #endif
 
-// 姿态估计 Kp 在线对比台架；只收发 ATTK 帧，电机始终为 0。
+// 姿态估计 Kp 在线对比台架：只收发 ATTK 帧，电机始终输出 0。
 #ifndef C_ATT_KP_BENCH
 #define C_ATT_KP_BENCH 0
 #endif
 
-// 飞控公共时间常量。所有时间仍以 tick 计，毫秒超时只在边界换算。
+// 飞控公共时间常量。系统 tick 频率为 CLOCK_SYS_CLOCK_HZ，即 1 s 内的
+// tick 数；内部超时统一用 tick 表示，毫秒/微秒只在边界换算：
+//   tick 数 = 时间(s) × CLOCK_SYS_CLOCK_HZ。
+// FLIGHT_PERIOD_TICKS 是 200 Hz 控制拍（5 ms）对应的 tick 数。
 #define FLIGHT_PERIOD_TICKS        (CLOCK_SYS_CLOCK_HZ / FLIGHT_LOOP_HZ)
 #define FLIGHT_PERIOD_US           (1000000u / FLIGHT_LOOP_HZ)
 #define FLIGHT_TICKS_PER_MS        (CLOCK_SYS_CLOCK_HZ / 1000)
 #define FLIGHT_TICKS_PER_100US     (CLOCK_SYS_CLOCK_HZ / 10000)
 #define FLIGHT_TICKS_PER_US        (CLOCK_SYS_CLOCK_HZ / 1000000)
 
-// 遥控超时保持原毫秒数，不随控制周期缩放。
+// 遥控超时保持原毫秒数，不随控制周期缩放；边界处乘每毫秒 tick 数换算。
 #define FLIGHT_CMD_TIMEOUT_TICKS   ((u32)FLIGHT_CMD_TIMEOUT_MS * FLIGHT_TICKS_PER_MS)
 #define FLIGHT_LINK_TIMEOUT_TICKS  ((u32)FLIGHT_LINK_TIMEOUT_MS * FLIGHT_TICKS_PER_MS)
 
+// 启动静置判定时长：C_ATT_INIT_STILL_US 以微秒填写，500000 µs = 500 ms。
 #define FLIGHT_INIT_STILL_TICKS    ((u32)C_ATT_INIT_STILL_US * FLIGHT_TICKS_PER_US)
 
 #if C_FLIGHT_CONTROL_EN && C_FLIGHT_BARO_EN \

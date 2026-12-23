@@ -2,8 +2,11 @@
  * 飞控调用顺序回归（主机侧，链接真实 FlightLoop_OnRcPacket /
  * FlightLoop_PreSampleSafety / FlightSafety / RcInput）。
  *
+ * 安全顺序要求：任何控制路径之前，急停或失联必须先清零四路 PWM，
+ * 避免在安全门之前输出上一拍推力。
+ *
  * 覆盖：
- *   1. 新 0001 事件先触发四路清零；
+ *   1. 新 0001 急停事件先触发四路清零；
  *   2. 失联/指令超时的采样前安全门确实调用 PWM 清零。
  */
 #include <stdio.h>

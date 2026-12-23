@@ -4,6 +4,13 @@
 无参数直接运行时使用 `TC_PLATFORM_SDK_122X_cmake.json` 中
 `Robin_24G_Car_Flash` 的默认配置：飞控和气压链路开启，压力 64 Hz /
 OSR8，温度 1 Hz / OSR1。需要临时对照时再用 --define 覆盖。
+
+编译前先调用 tools 下的生成器，把 FlightTuning.h 的物理参数写成四个
+整数头：BaroVerticalAlpha.h、ManualSetpointTuning.h、
+AltitudeMcPosControlTuning.h、McControlTuning.h。固件逐拍路径只读这些头，
+不执行浮点，所以必须在编译前生成。随后依次编译、链接、生成 BIN，
+并通过应用区容量检查、TL 固件校验和 ELF 64 位乘除运行库门禁。
+构建输出必须位于源码树之外的独立子目录，避免生成物污染仓库。
 """
 
 import argparse
@@ -50,14 +57,16 @@ def build(source_root, toolchain, out_dir, extra_defines=None):
         c_options.extend(extra.replace(",", " ").split())
     asm_options = options("asm_compile_options")
     libraries = [f"-l{library}" for library in target["linker_libraries"]]
-    # 垂向估计的 Q16 由 FlightTuning.h 的 Hz 构建期生成，固件无软浮点。
+    # 垂向低通系数由 FlightTuning.h 的截止频率在构建期生成；
+    # 固件无软浮点，逐拍只使用生成头里的整数。
     gen = source_root / "tools" / "gen_vertical_alpha.py"
     tuning = sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" / "FlightTuning.h"
     alpha_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
                "estimation" / "BaroVerticalAlpha.h")
     run([sys.executable, gen, "--flight-tuning", tuning, "--out", alpha_h])
 
-    # 手动给定的物理单位参数 → 整数定点常量；正式编译只读生成头。
+    # 手动给定的物理参数（度、rad/s、m/s）在构建期换算为整数常量；
+    # 正式编译只读生成头，避免主机与目标机的浮点差异。
     gen_manual = source_root / "tools" / "gen_manual_setpoint.py"
     manual_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
                 "ManualSetpointTuning.h")
@@ -66,12 +75,19 @@ def build(source_root, toolchain, out_dir, extra_defines=None):
     run([sys.executable, gen_manual, "--flight-tuning", tuning,
          "--model", model_h, "--out", manual_h])
 
-    # Altitude 垂向 P–PID 物理参数 → Q16 增益。
+    # Altitude 垂向 P–PID 的物理增益在构建期换算成整数，供定高控制逐拍读取。
     gen_alt = source_root / "tools" / "gen_altitude_control.py"
     alt_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
              "control" / "AltitudeMcPosControlTuning.h")
     run([sys.executable, gen_alt, "--flight-tuning", tuning,
          "--out", alt_h])
+
+    # 姿态 P 与角速度 PID 的物理增益在构建期换算成整数，供姿态控制逐拍读取。
+    gen_mc = source_root / "tools" / "gen_mc_control.py"
+    mc_h = (sdk / "demo" / "vendor" / "Robin_24G_Car" / "flight" /
+            "control" / "McControlTuning.h")
+    run([sys.executable, gen_mc, "--flight-tuning", tuning,
+         "--out", mc_h])
 
     objects = []
     for source in sorted(sources):
@@ -92,6 +108,7 @@ def build(source_root, toolchain, out_dir, extra_defines=None):
     if not check_bin_size(bin_file):
         raise ValueError(f"应用区容量检查失败：{bin_file}")
     # 交付门禁：ELF 不允许未经验证的 64 位乘除法运行库调用。
+    # 这些运行库在 TC32 上可能缺失或耗时过长，飞行中调用会造成控制拍超时。
     run([sys.executable, source_root / "tools" / "check_tc32_elf.py",
          "--elf", elf,
          "--nm", toolchain / "bin" / "tc32-elf-nm.exe"])
@@ -107,6 +124,7 @@ def main():
     args = parser.parse_args()
     root = args.source_root.resolve(strict=True)
     parent = args.out_dir.resolve() if args.out_dir else Path(tempfile.gettempdir()).resolve()
+    # 输出目录不能落在源码树内，否则中间文件和生成头会污染仓库。
     if parent.is_relative_to(root):
         parser.error("构建输出必须放在源码目录外")
     parent.mkdir(parents=True, exist_ok=True)

@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""TC32 ELF 门禁正反例回归。"""
+"""TC32 ELF 门禁正反例回归。
+
+门禁扫描 ELF 符号，防止未经验证的 64 位乘除法运行库被链接进固件：
+这些调用在 TC32 上可能缺失或耗时过长，飞行中会拖垮控制拍。
+覆盖旧归档 ELF 必须被拒、当前正式 ELF 必须通过，以及 make 在门禁
+失败后不得留下可烧录 BIN。
+"""
 import subprocess
 import sys
 import tempfile
@@ -17,13 +23,15 @@ def run_gate(elf):
 
 
 def run_gate_default_nm(elf):
-    # 与 IoT Studio 普通构建相同的调用方式：不显式指定 nm，走默认路径/PATH。
+    # 与 IoT Studio 普通构建相同的调用方式：不显式指定 nm，
+    # 让门禁走默认路径或 PATH，验证实际构建环境可用。
     return subprocess.run([sys.executable, str(GATE), "--elf", str(elf)],
                           capture_output=True, text=True, errors="replace")
 
 
 def main():
-    # 旧 3987bb9 的正式 ELF 必须被抓住；用普通构建的默认 nm 路径验证。
+    # 旧 3987bb9 的正式 ELF 含 64 位乘除运行库，必须被门禁抓住；
+    # 用普通构建的默认 nm 路径验证，确保不是靠额外参数才失败。
     with tempfile.TemporaryDirectory() as td:
         old = Path(td) / "old.elf"
         data = subprocess.run(
@@ -50,7 +58,8 @@ def main():
         raise SystemExit("IoT Studio makefile.targets 未在 BIN 前接入 ELF 门禁")
     print("PASS elf gate: IoT Studio BIN dependency hook present")
 
-    # 行为验证：门禁失败时 make 停止，且不生成可烧录 BIN。
+    # 行为验证：门禁作为 BIN 前置依赖，失败时 make 必须停止，
+    # 且不生成可烧录 BIN。
     make = Path(r"E:\Tools\TelinkIoTStudio\bin\make.exe")
     if not make.is_file():
         print("SKIP make no-bin test: make.exe not found")
@@ -81,7 +90,7 @@ def main():
             raise SystemExit("门禁失败后仍生成了可烧录 BIN")
         print("PASS elf gate: failed gate produces no burnable BIN")
 
-    # 新正式 ELF 必须通过。
+    # 当前正式 ELF 不依赖 64 位乘除运行库，必须通过门禁。
     new = (ROOT / "firmware_delivery" / "versions" / "flight_baseline"
            / "Robin_24G_Car_Flash.elf")
     r = run_gate(new)

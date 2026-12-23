@@ -18,11 +18,19 @@ T-3488 陀螺仪静止零偏标定工具（单向 UART，只收不发）
 
 取数
 ----
-- 用 0x269A 帧里未扣偏的 gx/gy/gz（s16，2000 dps 量程，16.4 LSB/dps）；
+- 用 0x269A 帧里未扣偏的 gx/gy/gz（s16 原始计数，±2000 °/s 量程）；
 - 旧固件上报的 bx/by/bz 不参与求解；
 - flags 的 ARMED(0x08) 或 BIAS_APPLIED(0x02) 置位时整段作废；
 - 先做 gyro_frd_lsb = R × gyro_sensor_lsb，再对 FRD 三轴分别求均值；
 - 序号/时间戳回绕由 uart_proto 的解析器处理，连续性判断按序号步进 (u8) 与时间差。
+
+单位说明（集中在这里解释）：
+  角速度灵敏度为 16.4 计数 = 1 °/s，即 1 计数 ≈ 0.06098 °/s；
+  换成 SI 时 1 °/s = π/180 rad/s ≈ 0.017453 rad/s，
+  因此 1 计数 ≈ 0.001064 rad/s，16.4 计数 ≈ 0.017453 rad/s。
+  例如 bias 100 计数 = 6.098 °/s = 0.1064 rad/s。
+  JSON 里的 bias_frd_lsb 是 FRD 三轴计数，bias_frd_dps 是同一值的 °/s 表示。
+  静止判定的加速度阈值另行用 2048 计数 = 1 g = 9.80665 m/s² 换算。
 
 用法
 ----
@@ -47,27 +55,27 @@ from calib_common import (SerialSource, list_ports, pick_port, unique_path,
 # 参数集中定义（阈值、时长都在这里；README 有说明）
 # ----------------------------------------------------------------------------
 CONFIG = {
-    "gyro_lsb_per_dps": 16.4,      # ±2000 dps 量程下的灵敏度
-    "gyro_range_dps": 2000,        # 固件当前档位
-    "acc_lsb_per_g": 2048.0,       # 只用于晃动辅助判断
+    "gyro_lsb_per_dps": 16.4,      # 角速度灵敏度：16.4 计数 = 1 °/s ≈ 0.017453 rad/s
+    "gyro_range_dps": 2000,        # 固件当前量程档位（±2000 °/s）
+    "acc_lsb_per_g": 2048.0,       # 加速度灵敏度：2048 计数 = 1 g（只用于晃动辅助判断）
 
-    "stable_sec": 3.0,             # 先确认连续静止的时长
-    "fit_sec": 15.0,               # 拟合段时长（求零偏）
-    "review_sec": 10.0,            # 复核段时长
+    "stable_sec": 3.0,             # 先确认连续静止的时长（s）
+    "fit_sec": 15.0,               # 拟合段时长（s，求零偏）
+    "review_sec": 10.0,            # 复核段时长（s）
     "min_frames_ratio": 0.8,       # 段内有效帧 / 理论帧数 的下限
 
-    # 静止判定（bench_A 实测：陀螺标准差 0.05 dps、峰峰 0.6 dps、加速度标准差 ~0.001g）
-    "gyro_std_max_dps": 0.5,       # 段内三轴标准差上限
-    "gyro_jump_max_dps": 1.5,      # 相邻帧变化上限（抓突然抖动）
-    "gyro_abs_max_dps": 10.0,      # 单轴绝对值上限（要允许正常的待测零偏）
-    "acc_std_max_g": 0.03,         # 加速度标准差上限（辅助判断晃动）
-    "acc_norm_min_g": 0.80,        # 加速度模长合理范围
-    "acc_norm_max_g": 1.20,
-    "max_gap_s": 0.10,             # 相邻帧最大时间间隔，超过算明显间断
+    # 静止判定（bench_A 实测：陀螺标准差 0.05 °/s、峰峰 0.6 °/s、加速度标准差 ~0.001 g）
+    "gyro_std_max_dps": 0.5,       # 段内三轴标准差上限（°/s，≈0.0087 rad/s）
+    "gyro_jump_max_dps": 1.5,      # 相邻帧变化上限（°/s，≈0.0262 rad/s，抓突然抖动）
+    "gyro_abs_max_dps": 10.0,      # 单轴绝对值上限（°/s，≈0.1745 rad/s，需容纳待测零偏）
+    "acc_std_max_g": 0.03,         # 加速度标准差上限（g，≈0.294 m/s²，辅助判断晃动）
+    "acc_norm_min_g": 0.80,        # 加速度模长合理范围（g，≈7.85 m/s²）
+    "acc_norm_max_g": 1.20,        # （g，≈11.77 m/s²）
+    "max_gap_s": 0.10,             # 相邻帧最大时间间隔（s），超过算明显间断
 
     # 复核判据（扣偏后的残余）
-    "review_mean_max_dps": 0.30,   # 残余均值上限（≈5 LSB）
-    "review_std_max_dps": 0.20,    # 残余标准差上限
+    "review_mean_max_dps": 0.30,   # 残余均值上限（°/s，≈0.005236 rad/s，约 5 计数）
+    "review_std_max_dps": 0.20,    # 残余标准差上限（°/s，≈0.003491 rad/s）
 }
 
 FLAG_BIAS_APPLIED = 0x02           # 帧内陀螺已扣零偏（本版固件恒为 0）
@@ -89,6 +97,9 @@ class Session:
     """
     状态机：stable（判稳） → fit（拟合） → review（复核） → done。
     每帧进来都做状态与连续性检查，不合格就作废"当前段"并给出中文原因。
+
+    段内保存的是映射到 FRD 后的三轴角速度计数与传感器三轴加速度计数；
+    求均值和标准差时保持计数，只在输出与判据比较时除以灵敏度换成 °/s。
     """
 
     def __init__(self, cfg, matrix):
@@ -141,7 +152,8 @@ class Session:
                 self.rejects["seq"] += 1
                 return self._restart(f"帧序不连续（跳了 {step-1} 帧）")
 
-        # 3) 映射到 FRD
+        # 3) 映射到 FRD：矩阵只换轴/变号，不改变计数标度；
+        #    角速度计数后续除以 16.4 得 °/s，加速度计数除以 2048 得 g
         g_sensor = [fr["gx"], fr["gy"], fr["gz"]]
         g_frd = apply_matrix(self.matrix, g_sensor)
         a_lsb = [fr["ax"], fr["ay"], fr["az"]]
@@ -229,7 +241,7 @@ class Session:
         return True, ""
 
     def _check_ratio(self, seg, need_sec):
-        """有效帧比例：100Hz 下应有 need_sec*100 帧"""
+        """有效帧比例：按 100 Hz 估算应有 need_sec*100 帧，低于 80% 判为丢帧过多。"""
         expect = need_sec * 100.0
         return len(seg) >= expect * self.cfg["min_frames_ratio"]
 

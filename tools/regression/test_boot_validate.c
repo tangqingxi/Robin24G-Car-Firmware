@@ -1,5 +1,8 @@
 /*
- * 无 OTA bootloader 启动校验：合法、坏 CRC、越界长度、坏启动标记。
+ * 无 OTA bootloader 启动校验。
+ * 镜像长度单位字节，应用区上限为 BOOT_APP_MAX_SIZE。
+ * 合法镜像必须通过；坏 CRC、超过应用区、启动标记不符和长度过小
+ * 都必须拒绝，防止跳转到不完整或未写入的应用。
  */
 #include <stdio.h>
 #include "boot_validate.h"

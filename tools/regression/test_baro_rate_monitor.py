@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""气压采样率/时序诊断 CSV 解析回归。"""
+"""气压采样率/时序诊断 CSV 解析回归。
+
+帧内速率单位 Hz，耗时/剩余预算单位 µs，采样间隔和抖动单位 ms，
+高度单位 mm，垂速单位 mm/s。覆盖 BR/BE/BC/BF/B6 五类帧的字段解析
+和统一 CSV 输出。
+"""
 import csv
 import os
 import sys

@@ -1,4 +1,9 @@
-/* 验证气压测量预算、逐拍读取、样本时效和无传感器时的飞控启动。 */
+/*
+ * 验证气压测量预算、逐拍读取、样本时效和无传感器时的飞控启动。
+ * 压力单位 0.1 Pa，温度为零点偏移后的原始计数；时间为系统 tick。
+ * 重点覆盖：预算不足时延后、压力读失败保留上一样本、温度超时后
+ * 不再发布新样本，以及无传感器时服务函数安全返回。
+ */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -67,7 +72,8 @@ int main(void)
 	assert(sample.pressure_01pa == 1000000 && sample.sequence == 1 && sample.tick == now - period);
 	assert(!BaroMeasure_Service(now + period, now + 2 * period));
 
-	// 最新压力读取失败时保留上一条有效样本，温度超时后不发布新样本。
+	// 最新压力读取失败时保留上一条有效样本；温度超时后不发布新样本，
+	// 防止用过期温度继续做压力补偿。
 	ready = LPC2623_PRESSURE_READY;
 	pressure_failure = 1;
 	now += CLOCK_SYS_CLOCK_HZ;

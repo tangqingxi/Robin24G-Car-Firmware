@@ -37,6 +37,17 @@
 
 ## 台架诊断固件
 
+### 控制周期和气压采样
+
+| 用途 | 镜像 | 说明 |
+|---|---|---|
+| D9 电机分配、PWM 反解及 IMU 分段计时 | [Robin_24G_Car_loop_timing_D9_fast2.bin](versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D9_fast2.bin) | [对比方法](versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md) |
+| D8 Fast 姿态及角速度定点运算对比 | [Robin_24G_Car_loop_timing_D8_fast.bin](versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8_fast.bin) | [对比方法](versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md) |
+| D8 飞控时序与气压预算诊断 | [Robin_24G_Car_loop_timing_D8.bin](versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8.bin) | [采集与字段说明](versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md) |
+| D7 气压采样状态诊断 | [Robin_24G_Car_D7_3B96B20F.bin](versions/allocator_perf_bench/Robin_24G_Car_D7_3B96B20F.bin) | [采集与字段说明](versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md) |
+
+旧版滚转积分试验镜像已移至 [archive](archive/Robin_24G_Car_RollI3_Reset_F6238CF4.bin)。
+
 ### 偏航零偏测量
 
 | 项目 | 值 |

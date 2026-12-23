@@ -5,9 +5,9 @@
  * 不要手工修改。所有值均为整数定点，正式 TC32 逐拍路径只读这些常量。
  *
  * 源参数：
- *   最大倾角 30 度
- *   满杆偏航角速度 3 rad/s
- *   上升/下降垂速 0.5/0.25 m/s
+ *   最大倾角 35 度
+ *   满杆偏航角速度 1 rad/s
+ *   上升/下降垂速 0.75/0.5 m/s
  *   重力 9.80698 m/s²
  */
 #ifndef MANUAL_SETPOINT_TUNING_H
@@ -15,19 +15,19 @@
 
 /* 允许主机回归用 -D 覆盖以验证边界；正式构建由生成器写入。 */
 #ifndef MS_TILT_DEG100
-#define MS_TILT_DEG100                  3000
+#define MS_TILT_DEG100                  3500
 #endif
 #ifndef MS_YAW_RATE_Q10
-#define MS_YAW_RATE_Q10                 3072
+#define MS_YAW_RATE_Q10                 1024
 #endif
 #ifndef MS_ALT_VZ_UP_Q16
-#define MS_ALT_VZ_UP_Q16                32768
+#define MS_ALT_VZ_UP_Q16                49152
 #endif
 #ifndef MS_ALT_VZ_DOWN_Q16
-#define MS_ALT_VZ_DOWN_Q16              16384
+#define MS_ALT_VZ_DOWN_Q16              32768
 #endif
 #ifndef MS_ALT_ACC_Q10
-#define MS_ALT_ACC_Q10                  5798
+#define MS_ALT_ACC_Q10                  7032
 #endif
 
 /* 生成后的整数范围检查；这里不使用浮点宏做 #if 比较。 */

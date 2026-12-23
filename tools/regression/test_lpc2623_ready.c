@@ -1,4 +1,8 @@
-/* 真实 PressSen 驱动 + 模拟 I2C：MEAS_CFG bit4/bit5 分别表示压力/温度就绪。 */
+/*
+ * 真实 PressSen 驱动 + 模拟 I2C。
+ * MEAS_CFG 的 bit4/bit5 分别表示压力/温度就绪：0x10 -> 压力，0x20 -> 温度，
+ * 0x30 -> 两者。覆盖两位独立判断和 I2C 读失败时两者都报未就绪。
+ */
 #include <stdio.h>
 #include <string.h>
 

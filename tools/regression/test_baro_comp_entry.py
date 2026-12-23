@@ -2,6 +2,9 @@
 # -*- coding: utf-8 -*-
 """COM14 `--baro-comp` 入口回归：混合 B6/K6、离中标志和 CSV 保存。
 
+帧内高度单位 mm、垂速 mm/s、PWM 为原始占空比计数；离中标志
+0x40/0x4C 表示 K3 闭环高度/垂速通道的超限状态。
+
 用主机模拟串口调用 `uart_sensor_monitor.py --baro-comp` 的实际实现，
 不打开真实 COM14。实际串口和板测由用户完成。
 """
@@ -37,7 +40,7 @@ def _k6_line(tick, seq, mode, limit, h_mm, vz_mm_s, target_vz=0):
 
 
 class FakeSource:
-    """按块返回混合 B6/K6 文本，之后保持空读。"""
+    """按块返回混合 B6/K6 文本，之后保持空读，模拟串口持续无数据。"""
 
     def __init__(self):
         self.chunks = [

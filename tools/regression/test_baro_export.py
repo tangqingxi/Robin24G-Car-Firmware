@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""气压 BDT 端到端导出回归：固件写出的 Read.bin、32 位基准+16 位差值。"""
+"""气压 BDT 端到端导出回归：固件写出的 Read.bin、32 位基准+16 位差值。
+
+压力基准和差值的单位均为 0.1 Pa；样本时间单位为 ms，记录头给出采样间隔。
+覆盖固件记录解析、截断/坏 CRC 拒绝、v3 温度样本、缺温度槽位和 CSV 行数。
+"""
 import struct
 import subprocess
 import sys
@@ -12,6 +16,8 @@ sys.path.insert(0, str(TOOLS))
 import baro_bdt_export as ex
 
 
+# 构造一条 v1 记录：300 个 16 位差值，压力基准 40000（0.1 Pa），
+# 逐样本温度无效；corrupt=True 时翻转 CRC。
 def make_record(count=300, base=40000, corrupt=False):
     raw = bytearray(600)
     bits = bytearray(38)
@@ -41,6 +47,7 @@ def main():
     assert base == 40000, base
     assert samples[0] == (0, 40000, None) and samples[-1] == (29900, 40299, None), samples[:2]
 
+    # 截断记录必须报错，不能返回部分样本。
     for bad in (data[:100], data[:650]):
         try:
             ex.parse_record(bad)

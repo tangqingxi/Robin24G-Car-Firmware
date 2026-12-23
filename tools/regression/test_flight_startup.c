@@ -2,8 +2,9 @@
  * FlightLoop 真实启动路径回归（主机侧）。
  *
  * 输入静置加速度 -10 / 0 / -1010 mg（由校准逆算的原始计数送入
- * t3488_read_6axis），连续满足 500ms 后姿态应就绪；再送合法低油门
- * 0002 包，验证 FlightSafety 能解锁。
+ * t3488_read_6axis），连续满足 500 ms 后姿态应就绪；再送合法低油门
+ * 0002 包，验证 FlightSafety 能解锁。加速度单位 mg，1000 表示 1g；
+ * 姿态四元数 1.0 编码为 32768；时间为系统 tick。
  *
  * 这个用例专门防止 still_sum 被写成无符号后，负加速度求平均导致
  * Euler_InitFromAccel 失败、永远不就绪。
@@ -109,6 +110,7 @@ u8 t3488_read_6axis(short *a, short *g)
 
 unsigned char FlightLoop_StartupTestReady(void);
 unsigned char FlightLoop_StartupTestArmed(void);
+unsigned char FlightLoop_StartupTestAttUpdated(void);
 unsigned int FlightLoop_StartupTestStillN(void);
 unsigned int FlightLoop_StartupTestStillTicks(void);
 int FlightLoop_StartupTestLpf(int i);
@@ -130,7 +132,8 @@ int main(void)
 	g_start_tick = g_now;
 	FlightLoop_Init();
 
-	// K3 模式切换：锁桨、姿态未就绪时也能切换；重复包不重复切换。
+	// K3 模式切换：锁桨、姿态未就绪时也能切换；同一按键脉冲的重复包
+	// 不能反复切换（按事件沿而非电平处理）。
 	if (FlightLoop_GetMode() != FLIGHT_MODE_STABILIZED) {
 		printf("FAIL boot mode not Stabilized\n");
 		return 1;
@@ -231,25 +234,127 @@ int main(void)
 	}
 	printf("PASS valid 0002 unlocks after startup\n");
 
-	// 正式路径没有闭环控制器：中高油门和 K3 按键都不得驱动电机。
-	// fb=0x1BFE 对应 +307 满油门；0x176C 对应约 +190 中高油门。
-	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x1BFE, 0x1000, 0x0004);
+	// 解锁后仍保持零输出，直到油门第一次高于解锁低油门阈值。
 	g_now += FLIGHT_PERIOD_TICKS;
 	FlightLoop_Process();
 	if (!pwm_all_zero()) {
-		printf("FAIL high throttle armed pwm nonzero\n");
+		printf("FAIL pwm nonzero before throttle raise\n");
 		return 1;
 	}
-	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x176C, 0x1000, 0x0004);
-	g_now += FLIGHT_PERIOD_TICKS;
-	FlightLoop_Process();
-	if (!pwm_all_zero()) {
-		printf("FAIL mid-high throttle + K3 pwm nonzero\n");
-		return 1;
-	}
-	printf("PASS armed high/mid throttle + K3 keep pwm zero\n");
+	printf("PASS unlock keeps pwm zero until throttle raise\n");
 
-	// 回到低油门，后续仍检查 ATT 节奏。
+	// 无气压启动桩下 Altitude 垂向估计无效：即使抬油门也不能输出 PWM。
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x1BFE, 0x1000, 0);
+	for (int step = 0; step < 8; ++step) {
+		g_now += FLIGHT_PERIOD_TICKS;
+		FlightLoop_Process();
+	}
+	if (!pwm_all_zero()) {
+		printf("FAIL Altitude without vertical estimate output pwm\n");
+		return 1;
+	}
+	printf("PASS Altitude invalid vertical keeps pwm zero\n");
+
+	// 通过正常 K3 流程切回 Stabilized，再验证输出。
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x1000, 0x1000, 0x0004);
+	if (FlightLoop_GetMode() != FLIGHT_MODE_STABILIZED) {
+		printf("FAIL K3 did not switch to Stabilized for output test\n");
+		return 1;
+	}
+
+	// fb=0x1BFE 对应 +307 满油门；0x176C 对应约 +190 中高油门。
+	// 新 IMU 样本可能不在同一拍到达，允许几个控制拍后开始输出。
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x1BFE, 0x1000, 0);
+	{
+		int got = 0;
+
+		for (int step = 0; step < 8; ++step) {
+			g_now += FLIGHT_PERIOD_TICKS;
+			FlightLoop_Process();
+			if (!pwm_all_zero()) {
+				got = 1;
+				break;
+			}
+		}
+		if (!got) {
+			const AttitudeThrustSetpointOutput *sp =
+				FlightLoop_GetAttitudeThrustSetpoint();
+			const ControlAllocatorOutput *al =
+				FlightLoop_GetControlAllocator();
+			const McRateControlOutput *rc =
+				FlightLoop_GetMcRateControl();
+			const ManualSetpointOutput *msp =
+				FlightLoop_GetManualSetpoint();
+
+			printf("FAIL high throttle did not start pwm armed=%u "
+				   "att=%u msp=%u av=%u mode=%u sp=%u T=%d "
+				   "rate=%u alloc=%u f=%d/%d/%d/%d\n",
+				   FlightLoop_StartupTestArmed(),
+				   FlightLoop_StartupTestAttUpdated(), msp->valid,
+				   msp->attitude_valid, FlightLoop_GetMode(), sp->valid,
+				   sp->T_d_q16, rc->valid, al->valid,
+				   al->thrust_q16[0], al->thrust_q16[1],
+				   al->thrust_q16[2], al->thrust_q16[3]);
+			return 1;
+		}
+	}
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x176C, 0x1000, 0);
+	{
+		int got = 0;
+
+		for (int step = 0; step < 8; ++step) {
+			g_now += FLIGHT_PERIOD_TICKS;
+			FlightLoop_Process();
+			if (!pwm_all_zero()) {
+				got = 1;
+				break;
+			}
+		}
+		if (!got) {
+			printf("FAIL mid-high throttle pwm lost\n");
+			return 1;
+		}
+	}
+	printf("PASS high/mid throttle starts pwm output\n");
+
+	// 同一控制拍间隔内先急停、再以 -260 杆量重新解锁，中间不调用 Process。
+	// 急停必须立即清零；重新解锁后的下一拍仍保持零，直到再次抬油门。
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x176C, 0x1000, 0x0001);
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x05D8, 0x1000, 0x0002);
+	if (!FlightLoop_StartupTestArmed() || !pwm_all_zero()) {
+		printf("FAIL estop/rearm immediate state armed=%u\n",
+			   FlightLoop_StartupTestArmed());
+		return 1;
+	}
+	g_now += FLIGHT_PERIOD_TICKS;
+	FlightLoop_Process();
+	if (!pwm_all_zero()) {
+		printf("FAIL rearm low throttle reused old output\n");
+		return 1;
+	}
+	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x1BFE, 0x1000, 0);
+	{
+		int got = 0;
+
+		for (int step = 0; step < 8; ++step) {
+			g_now += FLIGHT_PERIOD_TICKS;
+			FlightLoop_Process();
+			if (!pwm_all_zero()) {
+				got = 1;
+				break;
+			}
+		}
+		if (!got) {
+			printf("FAIL rearm throttle raise did not start pwm\n");
+			return 1;
+		}
+	}
+	printf("PASS estop clears pwm, rearm stays zero until throttle raise\n");
+
+	// 回到低油门，重置遥测计数，单独检查 100 拍 ATT 节奏。
+	g_att_frames = 0;
+	g_bad_att = 0;
+	g_last_att_ms = 0;
 	FlightLoop_OnRcPacket(0x1000, 0x1000, 0x0400, 0x1000, 0);
 	for (int step = 0; step < 100; ++step) {
 		g_now += FLIGHT_PERIOD_TICKS;
@@ -265,6 +370,7 @@ int main(void)
 		return 1;
 	}
 	printf("PASS flight ATT tick wrap, 100 ms cadence\n");
+
 	printf("RESULT OK\n");
 	return 0;
 }

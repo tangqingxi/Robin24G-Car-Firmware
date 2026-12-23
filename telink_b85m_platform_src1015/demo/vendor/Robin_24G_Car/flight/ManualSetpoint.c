@@ -1,21 +1,19 @@
 /*
- * 手动给定模块。输入是遥控杆量和估计状态，输出由后续控制器使用。
+ * 手动给定模块：输入遥控杆量和估计状态，输出供后续控制器读取的给定。
  *
- * 机体系 FRD 的 X/Y/Z 分别向前、向右、向下。NED 的 N/E/D 分别向北、
- * 向东、向下。气压估计输出高度 h 和垂速 v_up，均向上为正，
- * 因此转换为 NED 时 z = -h，v_D = -v_up。
+ * 机体系 FRD：X 向前、Y 向右、Z 向下；局部水平系 NED：N 向北、E 向东、D 向下。
+ * 气压估计给出高度 h 和垂速 v_up，均向上为正，因此内部换算为
+ * z = -h、v_D = -v_up，统一按 NED 向下为正参与高度控制。
  *
- * cmd[0..3] 依次是油门、偏航、俯仰、横滚。前推俯仰杆对应低头。
- * 横滚、俯仰显式换成 Q15 单位杆量。油门和偏航直接用整数杆量比例，
- * 等价于把杆量除以满杆值后再乘给定量程，可少一次定点取整。
+ * cmd[0..3] 依次是油门、偏航、俯仰、横滚；满行程 ±307、中位 0。
+ * 右滚、前推、右偏航、上推油门为正。前推俯仰杆对应低头。
+ * 横滚与俯仰会归一化成单位杆量，再按倾角上限生成倾斜；油门和偏航直接
+ * 用杆量占满行程的比例映射到推力和偏航角速度，避免多一次定点取整。
  *
- * Stabilized 根据倾斜和航向生成期望四元数 q_d，油门生成总推力 T_d。
- * Altitude 输出 NED 水平加速度、垂速给定和可选的高度参考。
- * 两种模式都输出用于构造姿态的航向和绕 NED 竖直轴的偏航角速度。
- * 打偏航杆时使用当前估计航向，回中时锁存当拍估计航向。
- *
- * Qn 表示实数缩放 2^n 后存为整数。四元数按 [w, x, y, z] 排列，
- * Q15 的 1.0 编码为 32768。本模块计算给定，不执行闭环或驱动电机。
+ * Stabilized：根据倾斜和航向构造期望四元数 q_d，油门分段线性给出总推力 T_d。
+ * Altitude：输出 NED 水平加速度、垂速给定和可选的高度参考。
+ * 两种模式都输出用于构造姿态的航向，以及绕 NED 向下轴的偏航角速度。
+ * 打偏航杆时航向跟随当前估计值；回中后锁存当拍估计航向并保持。
  */
 #include "ManualSetpoint.h"
 #include "FlightConfig.h"
@@ -25,8 +23,10 @@
 
 #define MS_Q15_ONE       32768
 #define MS_HALF_DEG100   9000
-/* 分母 d > 0 时，round(n / d) = sign(n) × floor((|n| + floor(d/2)) / d)。
- * 正负半值都向远离零的方向舍入。调用前须保证 |n| + floor(d/2) 落在 s32 内。 */
+#define MS_S32_MIN       (-2147483647 - 1)
+/* 对称舍入除法：结果四舍五入到最近整数，正负半值都向远离零的方向舍入。
+ * 调用前须保证 |分子| + floor(分母/2) 仍在 s32 范围内，避免加舍入项时溢出；
+ * 分母不大于 0 时直接返回 0。 */
 static s32 ms_round_div_s32(s32 num, s32 den)
 {
 	if (den <= 0) return 0;
@@ -39,8 +39,9 @@ static u32 ms_abs_u32(s32 v)
 	return (v < 0) ? ((u32)(-(v + 1)) + 1u) : (u32)v;
 }
 
-/* 逐位求 floor(sqrt(x))。输入是两个 Q15 分量的整数平方和。
- * x 的比例为 2^30，开方结果仍是 Q15 模长。输入上限为 2 × 32768² = 2^31。 */
+/* 逐位求 floor(sqrt(x))，只返回整数部分。
+ * 输入是两个归一化分量的整数平方和，输入上限为双满杆 2 × 32768² = 2^31，
+ * 因此入参用 u32；开方结果与输入分量保持同一缩放，可直接当二维模长使用。 */
 static u32 ms_isqrt(u32 x)
 {
 	u32 res = 0;
@@ -59,8 +60,9 @@ static u32 ms_isqrt(u32 x)
 	return res;
 }
 
-/* Q15 对称舍入乘法：|a|、|b|≤32768。
- * 平方后最大 2^30，加 2^14 舍入仍小于 u32；负数只取绝对值后还原符号。 */
+/* 两个归一化量相乘，结果保持同一缩放并对称舍入到最近值。
+ * 两个分量绝对值都不超过 32768，平方最大 2^30，加舍入项后仍在 u32 内；
+ * 计算全程用绝对值，最后再还原符号，避免负数右移实现差异。 */
 static s32 ms_mul_q15(s32 a, s32 b)
 {
 	u8 neg = ((a < 0) != (b < 0)) ? 1u : 0u;
@@ -71,11 +73,11 @@ static s32 ms_mul_q15(s32 a, s32 b)
 }
 
 /*
- * Q16 数值乘 Q15 系数，结果按乘积除以 2^15 后向零截断，仍为 Q16。
- * 把 |a| 写成 a_hi × 2^16 + a_lo，其中 a_lo 是低 16 位，则
- *   floor(|a × b| / 2^15) = 2 × (a_hi × |b|) + floor(a_lo × |b| / 2^15)。
- * 分开计算可避免完整乘积超出 32 位。这里用于水平坐标旋转及初始化 g × tan(α_max)。
- * 45° 时定点三角函数近似得到的 tan 可能略大于 1，|b| 仍小于 33000。
+ * 物理量（按 65536=1 的定点）乘归一化系数（32768=1），结果向零截断并
+ * 保持物理量原来的缩放。把被乘数拆成高 16 位和低 16 位分别相乘再累加，
+ * 避免完整乘积超出 32 位。这里用于按航向旋转水平加速度，以及初始化
+ * g × tan(最大倾角)。
+ * 45° 时定点三角函数近似得到的正切可能略大于 1，系数绝对值仍小于 33000；
  * 因此低位乘积小于 65536 × 33000，可用 u32 保存。
  */
 static s32 ms_mul_q15_s32(s32 a, s32 b)
@@ -91,22 +93,24 @@ static s32 ms_mul_q15_s32(s32 a, s32 b)
 }
 
 /*
- * Q10 加速度系数 × Q15 杆量 → Q25，再对称舍入右移 9 位得到 Q16。
- * 最大配置按 45° 时 Q10 约 10042、Q15 杆量 32768：
- *   10042 × 32768 = 3.29e8，仍在 s32 内；
- * 若直接用 Q16 系数（约 6.4e5）乘 Q15 满杆会超过 s32。
+ * 满杆水平加速度系数 × 归一化杆量 → 水平加速度，结果对称舍入。
+ * 30° 倾角时满杆约 5.66 m/s²，45° 上限约 9.8 m/s²。
+ * 系数按 1024=1 m/s² 保存，杆量按 32768=1 保存；最大配置 45° 时系数
+ * 约 10042、满杆 32768，乘积约 3.29e8，仍在 s32 内。若先把系数展开成
+ * 65536=1 m/s²，约 6.4e5 乘满杆会超出 s32，所以保留这次中间缩放。
  */
 static s32 ms_mul_q25_to_q16(s32 a_q10, s32 b_q15)
 {
 	s32 p = a_q10 * b_q15;
 
-	return ms_round_div_s32(p, 512);  // Q25 >> 9 = Q16
+	return ms_round_div_s32(p, 512);  // 右移 9 位（除以 512），还原到输出的定点缩放
 }
 
-/* 哈密顿积。把 a、b 写成标量 w 与向量 v，则
+/* 四元数哈密顿积。把 a、b 写成标量 w 与向量 v，则
  *   (a ⊗ b).w = a.w × b.w - a.v · b.v
  *   (a ⊗ b).v = a.w × b.v + b.w × a.v + a.v × b.v。
- * 分量乘积各自从 Q30 舍入回 Q15 后再加减，避免累加未缩放的乘积。 */
+ * 每个分量乘积先舍入还原到输入缩放，再参与加减，避免累加未缩放的乘积
+ * 造成溢出或末位偏差。 */
 static void ms_qmul(s32 out[4], const s32 a[4], const s32 b[4])
 {
 	s32 w = ms_mul_q15(a[0], b[0]) - ms_mul_q15(a[1], b[1])
@@ -124,9 +128,9 @@ static void ms_qmul(s32 out[4], const s32 a[4], const s32 b[4])
 	out[3] = z;
 }
 
-/* 把 0.01° 单位的 ang 换成 Q15 弧度 r。
- * 5857 / 1024 近似等于 2^15 × π / 18000。调用时 0 ≤ ang ≤ 4500。
- * sin(r) ≈ r - r³/6 + r⁵/120；每次乘幂都缩回 Q15。 */
+/* 把以 0.01° 存储的角度换成定点弧度并求正弦。
+ * 5857 / 1024 近似 2^15 × π / 18000；调用时角度已限在 0°..45°。
+ * sin(r) ≈ r - r³/6 + r⁵/120；每次乘幂后都缩回原尺度，防止中间量越界。 */
 static int ms_sin_poly(int ang)
 {
 	int r = (ang * 5857) >> 10;
@@ -137,7 +141,8 @@ static int ms_sin_poly(int ang)
 	return r - r3 / 6 + r5 / 120;
 }
 
-/* 与正弦使用同一弧度换算。cos(r) ≈ 1 - r²/2 + r⁴/24 - r⁶/720。 */
+/* 与正弦使用同一弧度换算，并用同一组乘幂项求余弦：
+ * cos(r) ≈ 1 - r²/2 + r⁴/24 - r⁶/720，结果保留“1.0”的定点表示。 */
 static int ms_cos_poly(int ang)
 {
 	int r = (ang * 5857) >> 10;
@@ -212,10 +217,11 @@ static void ms_q_yaw(s32 q[4], int yaw_deg100)
 }
 
 /*
- * 每轴先取 s = clip(cmd, -满杆, 满杆) / 满杆。再用共同分母限制二维模长
+ * 把横滚/俯仰杆量限制到单位圆内。
+ * 每轴先按满杆 ±307 线性归一化，再用共同分母限制二维模长：
  *   [s_roll, s_pitch] ← [s_roll, s_pitch] / max(1, sqrt(s_roll² + s_pitch²))。
- * 因此斜打双满杆时，两轴各约为 ±0.707，方向保持，合成模长约为 1。
- * 输出为 Q15，右滚和前推为正。整数开方和舍入会引入末位误差。
+ * 斜打双满杆时两轴各约 ±0.707，方向保持，合成模长约为 1；单轴满杆不变。
+ * 输出右滚和前推为正。整数开方与舍入会引入末位误差。
  */
 static void ms_limit_stick(const int cmd[4], s32 *s_roll, s32 *s_pitch)
 {
@@ -229,10 +235,11 @@ static void ms_limit_stick(const int cmd[4], s32 *s_roll, s32 *s_pitch)
 	if (pitch > MOTOR_STICK_MAX) pitch = MOTOR_STICK_MAX;
 	else if (pitch < -MOTOR_STICK_MAX) pitch = -MOTOR_STICK_MAX;
 
-	// 先限原始杆量到 ±307，再乘 32768 除以 307；Q15 分量必须用 s32。
+	// 先把原始杆量限到满杆 ±307，再线性换算成归一化杆量：满杆 32768，
+	// 中位 0。满杆值超出 s16，分量必须用 s32 保存。
 	*s_roll = ms_round_div_s32(roll * MS_Q15_ONE, MOTOR_STICK_MAX);
 	*s_pitch = ms_round_div_s32(pitch * MS_Q15_ONE, MOTOR_STICK_MAX);
-	// 双满杆时每轴 32768，平方和正好 2^31，必须用 u32 承载。
+	// 双满杆时每轴 32768，平方和正好 2^31，必须用 u32 承载，不能用 s32。
 	{
 		u32 ar = ms_abs_u32(*s_roll);
 		u32 ap = ms_abs_u32(*s_pitch);
@@ -250,11 +257,12 @@ static void ms_limit_stick(const int cmd[4], s32 *s_roll, s32 *s_pitch)
 }
 
 /*
- * 将二维杆量变成轴角旋转。令 s = [s_roll, -s_pitch, 0]，则
+ * 将二维杆量变成绕水平轴的倾斜旋转（轴角表示）。令 s = [s_roll, -s_pitch, 0]，
  *   θ = α_max × ||s||，n = s / ||s||，
  *   q_tilt = [cos(θ/2), n_x × sin(θ/2), n_y × sin(θ/2), 0]。
- * 前推为正，绕 FRD 的 +Y 正转则对应抬头，因此俯仰杆在旋转向量中取负。
- * 杆量为零时直接输出单位四元数，避开归一化时的除零。
+ * 前推为正；绕 FRD 的 +Y 正转对应抬头，因此俯仰杆在旋转向量里取负号。
+ * 杆量为零时直接输出单位四元数，避开归一化除零；模长超过 1 时先限到 1，
+ * 保证倾斜角不超过 α_max。
  */
 static void ms_tilt_quat(s32 q[4], s32 s_roll, s32 s_pitch)
 {
@@ -275,8 +283,8 @@ static void ms_tilt_quat(s32 q[4], s32 s_roll, s32 s_pitch)
 	if (mag > (u32)MS_Q15_ONE) mag = MS_Q15_ONE;
 	axis_x = ms_round_div_s32(s_roll * MS_Q15_ONE, (s32)mag);
 	axis_y = ms_round_div_s32(-s_pitch * MS_Q15_ONE, (s32)mag);
-	// 倾斜角 = alpha_max × 二维杆量模长。
-	// mag≤32768，最大配置 45° 时乘积约 1.47e8，仍在 s32 内。
+	// 倾斜角 = 最大倾角 × 二维杆量模长，单位为 0.01°。
+	// 模长最大 32768，最大配置 45° 时乘积约 1.47e8，仍在 s32 内。
 	theta = (MS_TILT_DEG100 * (s32)mag) / MS_Q15_ONE;
 	half = theta / 2;
 	ms_sincos_q15(half, &sh, &ch);
@@ -319,9 +327,10 @@ void ManualSetpoint_Init(ManualSetpointState *s)
 	s->alt_entry_protect = 0;
 	s->yaw_deg100 = 0;
 	s->z_ref_q16 = 0;
-	// 高度不变时竖直推力抵消重力，水平/竖直分量之比为 tan(α_max)，
-	// 故满杆水平加速度上限为 g×tan(α_max)。该 Q10 系数由构建工具从
-	// FlightTuning.h 的唯一最大倾角派生，逐拍路径只读整数。
+	// 高度不变时竖直推力抵消重力，水平与竖直分量之比为 tan(α_max)，
+	// 所以满杆水平加速度上限为 g×tan(α_max)：30° 时约 5.66 m/s²，
+	// 45° 时约 9.81 m/s²。该系数由构建工具从 FlightTuning.h 的唯一
+	// 最大倾角派生，逐拍路径只读整数，不在板上调用三角函数。
 	s->alt_acc_q10 = MS_ALT_ACC_Q10;
 }
 
@@ -340,7 +349,8 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 	if (!out) return;
 	ms_output_zero(out, mode);
 	if (!s) return;
-	// 限幅只在杆量输入端：油门/偏航先限到 ±307；横滚/俯仰后面做单位圆。
+	// 杆量限幅只做在输入端：油门/偏航先限到满杆 ±307；横滚/俯仰后面
+	// 还要按二维单位圆共同缩放，避免斜打双满杆时倾斜角超过上限。
 	thr_cmd = cmd[0];
 	if (thr_cmd > MOTOR_STICK_MAX) thr_cmd = MOTOR_STICK_MAX;
 	else if (thr_cmd < -MOTOR_STICK_MAX) thr_cmd = -MOTOR_STICK_MAX;
@@ -350,7 +360,9 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 	center = (thr_cmd >= -FLIGHT_ALT_STICK_DEADBAND
 			  && thr_cmd <= FLIGHT_ALT_STICK_DEADBAND) ? 1u : 0u;
 
-	// 模式切换：旧航向/锁高参考全部作废，下一有效拍从估计重建立。
+	// 模式切换：旧航向参考、锁存航向和锁高全部作废，下一有效拍从估计重建。
+	// 切入 Altitude 时还要标记"等待首个有效垂向估计"，并根据切入瞬间油门
+	// 是否离中设置入口保护，防止刚切入就被杆量垂速打断锁高。
 	if (s->last_mode != mode) {
 		s->last_mode = mode;
 		s->yaw_ref_valid = 0;
@@ -368,7 +380,9 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 	}
 
 	if (!rc_valid || !att_valid || !att || !att->ready) {
-		// 失联、遥控无效或姿态无效：输出无效，旧参考和入口状态失效。
+		// 失联、遥控无效或姿态无效：输出 valid=0，作废旧航向、锁高和入口状态。
+		// Altitude 下重新置“等待首个有效垂向估计”，恢复后按新一轮切入锁高，
+		// 不复用失效前的参考；油门若仍离中，继续保持入口保护。
 		s->yaw_ref_valid = 0;
 		s->yaw_lock_valid = 0;
 		s->alt_hold_valid = 0;
@@ -379,9 +393,10 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 		return;
 	}
 
-	// ψ_d 是用于构造给定的航向。打杆时每拍取 ψ_est，回中后保持锁存的 ψ。
-	// 同时输出绕 NED 竖直轴的偏航速率 ν_d = ν_max × cmd_yaw / 满杆值。
-	// 这里不积分 ν_d，回中后不会追赶打杆期间少转的角度。
+	// ψ_d 是用于构造姿态给定的航向。打杆时每拍取当前估计航向 ψ_est，
+	// 回中后保持锁存值。同时输出绕 NED 向下轴的偏航角速度给定
+	// ν_d = ν_max × 偏航杆量 / 满杆量；ν_max 为满杆角速度，当前配置 3 rad/s。
+	// 这里只给角速度、不积分航向，所以回中后不会追赶打杆期间少转的角度。
 	yaw_est = Euler_GetYawDeg100(att);
 	yaw_rate = (yaw_cmd * MS_YAW_RATE_Q10) / MOTOR_STICK_MAX;
 
@@ -423,14 +438,15 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 		return;
 	}
 
-	/* Altitude 留待后续控制器由加速度和航向解出 q_d、T_d。
-	 * 先在航向对齐的水平系中得到前向/右向给定
-	 *   a_f = a_xy,max × s_pitch，a_r = a_xy,max × s_roll。
-	 * 再用上面选定的给定航向 ψ_d 转到 NED
+	/* Altitude 的 q_d、T_d 留待后续统一姿态/推力模块由加速度和航向解算，
+	 * 这里只输出水平加速度。先在航向对齐的水平系中得到前向/右向给定
+	 *   a_f = a_xy,max × s_pitch，a_r = a_xy,max × s_roll；
+	 * 再用上面选定的航向 ψ_d 转到 NED：
 	 *   a_N = a_f × cos(ψ_d) - a_r × sin(ψ_d)
 	 *   a_E = a_f × sin(ψ_d) + a_r × cos(ψ_d)。
-	 * 例如 ψ_d = 90° 时，前推主要给东向加速度。这里两项均为遥控前馈。
-	 * 45° 配置下，加速度系数约为 1.0e4（Q10），与 Q15 杆量的乘积约 3.3e8。
+	 * 例如 ψ_d = 90°（机头朝东）时，前推主要产生东向加速度。
+	 * 两项都是遥控前馈。最大 45° 配置下满杆加速度约 9.8 m/s²，
+	 * 加速度系数与归一化杆量的乘积约 3.3e8，仍在 s32 内。
 	 */
 	{
 		s32 a_f = ms_mul_q25_to_q16(s->alt_acc_q10, s_pitch);
@@ -444,23 +460,31 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 						 + ms_mul_q15_s32(a_r, cy);
 	}
 
-	/* Altitude 垂向给定：
-	 *   1) K3 切入后的首个有效垂向估计拍立即锁存 z_ref=-h，不看当前升降速度；
-	 *   2) 离中切入时首次回中只解除入口保护，继续保留 K3 锁存高度；
-	 *   3) 正常杆量控垂速时，回中当拍立即锁存当拍有效高度；
-	 *   4) 再次离中才清除锁高，改由杆量给 v_D,d。
+	/* Altitude 垂向给定按锁高状态分四种情况：
+	 *   1) K3 切入后的首个有效垂向估计拍立即锁存 z_ref=-h，不等待升降速度归零；
+	 *   2) 离中切入时，首次回中前保持入口保护，只维持切入时的锁高；
+	 *   3) 正常杆量控垂速后回中，当拍立即锁存当拍有效高度；
+	 *   4) 正常离中才清除锁高，改由油门杆给出目标垂速 v_D,d。
 	 * 锁高时 v_D,d=0 是前馈，后续高度环用 z_ref-z 生成目标垂速。
 	 */
 	if (s->alt_entry_wait) {
+		// 等待锁高期间目标垂速先给 0，相当于要求保持当前高度；
+		// 高度参考一旦有效，高度环会自行生成修正量。
 		out->vz_d_q16 = 0;
 		out->vz_valid = 1;
 		if (vert_valid) {
-			// 首个有效高度：立即锁存，上升/下降状态都不等待。
-			s->z_ref_q16 = -h_q16;
-			s->alt_hold_valid = 1;
-			s->alt_entry_wait = 0;
-			out->z_ref_q16 = s->z_ref_q16;
-			out->z_ref_valid = 1;
+			// 首个有效高度：立即锁存，正在上升还是下降都不等待。
+			// 高度为最小有符号值时不能取反，本拍保持等待，下一拍重试。
+			if (h_q16 == MS_S32_MIN) {
+				s->alt_hold_valid = 0;
+				s->z_ref_q16 = 0;
+			} else {
+				s->z_ref_q16 = -h_q16;
+				s->alt_hold_valid = 1;
+				s->alt_entry_wait = 0;
+				out->z_ref_q16 = s->z_ref_q16;
+				out->z_ref_valid = 1;
+			}
 		}
 		if (center) {
 			// 第一次回中只解除入口保护，高度参考不变。
@@ -470,9 +494,10 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 	}
 
 	if (s->alt_entry_protect) {
-		// 离中切入后保持高度；首次回中前不进入杆量控垂速。
+		// 离中切入后优先保持高度；首次回中前不进入杆量控垂速，
+		// 避免刚切入 Altitude 就被仍离中的油门杆拉走。
 		if (!vert_valid) {
-			// 垂向估计失效：旧锁高作废，等恢复后重新锁存。
+			// 垂向估计失效：旧锁高作废，回到等待状态，恢复后重新锁存。
 			s->alt_hold_valid = 0;
 			s->z_ref_q16 = 0;
 			s->alt_entry_wait = 1;
@@ -489,15 +514,22 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 
 	if (center) {
 		// 正常回中：若此前离中已清除参考，当拍有效高度立即锁存；
-		// 若已有参考（含 K3 切入后的第一次回中），保持原锁存高度。
+		// 若已有参考（例如 K3 切入后尚未离中），保持原锁存高度，
+		// 避免回中动作把高度参考改成当前高度。
 		out->vz_d_q16 = 0;
 		out->vz_valid = 1;
 		if (!vert_valid) {
 			s->alt_hold_valid = 0;
 			s->z_ref_q16 = 0;
 		} else if (!s->alt_hold_valid) {
-			s->z_ref_q16 = -h_q16;
-			s->alt_hold_valid = 1;
+			// 最小有符号高度不能取反；保持无锁高，恢复可表示高度后重锁。
+			if (h_q16 == MS_S32_MIN) {
+				s->z_ref_q16 = 0;
+				s->alt_hold_valid = 0;
+			} else {
+				s->z_ref_q16 = -h_q16;
+				s->alt_hold_valid = 1;
+			}
 		}
 		if (s->alt_hold_valid) {
 			out->z_ref_q16 = s->z_ref_q16;
@@ -507,10 +539,11 @@ void ManualSetpoint_Update(ManualSetpointState *s, u8 mode,
 		s32 dead = FLIGHT_ALT_STICK_DEADBAND;
 		s32 span = MOTOR_STICK_MAX - dead;
 
-		// 离中清除锁高。令 u = 油门杆量，d = 死区，S = 满杆量。
-		// u > d 时，v_D,d = -v_up,max × (u - d) / (S - d)。
+		// 离中立即清除锁高。令 u = 油门杆量，d = 死区（30），S = 满杆量（307）。
+		// u > d 时，v_D,d = -v_up,max × (u - d) / (S - d)；
 		// u < -d 时，v_D,d = v_down,max × (-u - d) / (S - d)。
-		// 两侧从死区边缘的零连续增大，正、负号分别对应下降、上升。
+		// 两侧都从死区边缘的 0 连续增大。NED 下 v_D 正为下降：
+		// 上推油门得到负值（上升），下拉得到正值（下降），与摇杆方向一致。
 		s->alt_hold_valid = 0;
 		s->z_ref_q16 = 0;
 		if (span <= 0) span = 1;

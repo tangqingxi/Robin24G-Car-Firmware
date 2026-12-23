@@ -4,6 +4,15 @@
  * 主机侧用 double 计算参考结果，对比 Stabilized 倾斜四元数和 Altitude
  * 水平加速度；正式固件路径仍只使用有界 32 位定点。
  *
+ * 输入单位与编码：
+ *   - 油门/横滚/俯仰/偏航杆量：原始计数，范围 ±MOTOR_STICK_MAX（±307）；
+ *   - 俯仰杆正向对应机头向下，横滚杆正向对应右倾；
+ *   - 航向 yaw_deg100：0.01° 计数，40.00° -> 4000；
+ *   - 高度 h、垂速 v：1 m 或 1 m/s 编码为 65536；
+ *   - 目标推力 T_d：1 N 编码为 65536；
+ *   - 水平加速度 a_N/a_E：1 m/s² 编码为 65536；
+ *   - 四元数 q_d：1.0 编码为 32768。
+ *
  * 覆盖：零杆、四路正负满杆、横滚俯仰双满杆、航向 ±180°、油门三点、
  * 升降符号、回中制动锁高、偏航锁定、模式切换和输入失效。
  */
@@ -47,7 +56,7 @@ static void run(ManualSetpointState *s, u8 mode, const int cmd[4],
 						  h_q16, v_up_q16, vert_valid, out);
 }
 
-/* 与定点实现独立：double 参考的杆量归一化。 */
+/* 与定点实现独立：把横滚/俯仰杆量按圆盘限幅，返回归一化后的方向和幅值。 */
 static double limit_stick(int roll, int pitch, double *sr, double *sp)
 {
 	double r = roll / (double)MOTOR_STICK_MAX;
@@ -164,7 +173,8 @@ int main(void)
 	if (out.a_n_d_q16 != 0 || out.a_e_d_q16 != 0 || out.vz_d_q16 != 0)
 		fail("zero stick altitude");
 
-	// 2. 四路正负满杆与横滚俯仰双满杆，和 double 参考比较。
+	// 2. 横滚/俯仰单轴正负满杆与双满杆，和 double 参考比较；
+	//    双满杆需先按圆盘限幅，防止合成倾角超过最大倾角。
 	{
 		int cases[5][2] = {
 			{ MOTOR_STICK_MAX, 0 }, { -MOTOR_STICK_MAX, 0 },
@@ -207,7 +217,8 @@ int main(void)
 		if (out.T_d_q16 != want) fail("stabilized throttle");
 	}
 
-	// 4. 偏航打杆跟估计航向，回中锁存，扰动不覆盖，再打杆解除。
+	// 4. 偏航打杆跟随估计航向并给满偏航角速度；回中后锁存当前航向，
+	//    估计航向漂移不覆盖锁存值，再打杆才解除。
 	cmd[0] = 0; cmd[1] = MOTOR_STICK_MAX;
 	run(&s, FLIGHT_MODE_STABILIZED, cmd, 1, &yaw40, 1, 0, 0, 0, &out);
 	if (out.yaw_lock_valid || abs(out.yaw_deg100 - 4000) > 30
@@ -227,6 +238,7 @@ int main(void)
 	cmd[1] = 0;
 
 	// 5. Altitude 水平加速度：零、前推、右滚、双满杆、航向 ±180°。
+	//    期望方向按杆量在机体系分解，再旋转到 NED 北/东。
 	{
 		int cases[5][2] = {
 			{ 0, 0 }, { MOTOR_STICK_MAX, 0 }, { 0, MOTOR_STICK_MAX },
@@ -257,6 +269,7 @@ int main(void)
 	}
 
 	// 6. Altitude 正常杆量：先回中完成 K3 入口锁高，再测试升降符号。
+	//    上升杆给负垂速（NED 向上），下降杆给正垂速；死区内给零。
 	ManualSetpoint_Init(&s);
 	cmd[0] = 0; cmd[2] = 0; cmd[3] = 0;
 	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 0, 0, 1, &out);
@@ -287,6 +300,44 @@ int main(void)
 		if (!out.z_ref_valid || out.z_ref_q16 != -65536
 			|| out.vz_d_q16 != 0)
 			fail("K3 immediate hold");
+	}
+
+	// 最小有符号高度不能取反：首次切入不锁存，恢复可表示高度后重锁。
+	{
+		ManualSetpointState sn;
+
+		ManualSetpoint_Init(&sn);
+		cmd[0] = 0;
+		run(&sn, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			(s32)0x80000000, 0, 1, &out);
+		if (!out.valid || out.z_ref_valid)
+			fail("min height entry should not lock");
+		run(&sn, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			65536, 0, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -65536)
+			fail("min height entry recovery");
+	}
+
+	// 正常回中重锁时也要检查最小有符号高度。
+	{
+		ManualSetpointState sr;
+
+		ManualSetpoint_Init(&sr);
+		cmd[0] = 0;
+		run(&sr, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			65536, 0, 1, &out);
+		cmd[0] = 100;
+		run(&sr, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			65536, 0, 1, &out);
+		if (out.z_ref_valid) fail("min height preclear hold");
+		cmd[0] = 0;
+		run(&sr, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			(s32)0x80000000, 0, 1, &out);
+		if (out.z_ref_valid) fail("min height re-center should not lock");
+		run(&sr, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
+			131072, 0, 1, &out);
+		if (!out.z_ref_valid || out.z_ref_q16 != -131072)
+			fail("min height re-center recovery");
 	}
 
 	// 离中切入：立即锁高；第一次回中只清保护，不重锁；再次离中后
@@ -330,7 +381,8 @@ int main(void)
 			fail("normal re-center did not lock new height");
 	}
 
-	// 9. 垂向估计无效时 K3 仍可切到 Altitude；首个有效样本才锁高。
+	// 9. 垂向估计无效时 K3 仍可切到 Altitude，但不能伪造高度锁存；
+	//    首个有效垂直样本到来后才锁高。
 	{
 		ManualSetpointState sv;
 
@@ -346,7 +398,8 @@ int main(void)
 			fail("vertical recovery did not lock");
 	}
 
-	// 8. 退出 Altitude 清除旧锁高，再进入时重新锁存。
+	// 8. 退出 Altitude 清除旧锁高，防止下次进入沿用过期高度；
+	//    再进入时按当前高度重新锁存。
 	{
 		ManualSetpointState se;
 

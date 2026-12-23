@@ -20,11 +20,14 @@ Robin_24G_Car 六轴传感器串口监视器（配合固件 0x26 0x9A 波形帧�
    1     1    0x9A 帧头2
    2     1    seq        帧序号
    3     4    上电毫秒   u32
-   7     6    ax ay az   s16，16g 量程 → 2048 LSB/g
-  13     6    gx gy gz   s16，2000dps 量程 → 16.4 LSB/dps
-  19     6    bx by bz   s16，陀螺零偏（原始 LSB）
+   7     6    ax ay az   s16，加速度原始计数（2048 计数 = 1 g = 9.80665 m/s²）
+  13     6    gx gy gz   s16，角速度原始计数（16.4 计数 = 1 °/s ≈ 939.6 计数/(rad/s)）
+  19     6    bx by bz   s16，陀螺零偏，标度同角速度（原始计数）
   25     1    flags      位0=已中值滤波 位1=已扣零偏 位2=零偏已标定 位3=已解锁
   26     1    校验和 = sum(byte[2..25]) & 0xFF
+
+0x269B 性能帧约 1Hz 输出，窗口长度以 ms 计，各耗时以 µs 计，
+字段含义见 uart_proto.py 与固件 PerfMeas.c。
 
 快捷键：F 切换"跟随最新数据"，Q 关闭窗口并结束采集。
 
@@ -48,7 +51,7 @@ Robin_24G_Car 六轴传感器串口监视器（配合固件 0x26 0x9A 波形帧�
   python uart_sensor_monitor.py --port COM12 --l400
   python uart_sensor_monitor.py --port COM12 --l400 --duration 120 --csv l400.csv
   * 解析 10Hz 的 L400 行和 1Hz 的 L400S 行；
-  * g/c 是 Q10 rad/s，界面换算成 °/s 显示，它们不是欧拉角；
+  * g/c 是角速度（g 为实测、c 为内环纠偏），不是欧拉角；界面统一按 °/s 显示；
   * 观察数据写 --csv，统计写 --stats-csv（默认在观察文件名后加 _stats）。
 """
 
@@ -93,7 +96,10 @@ from baro_comp_monitor import (BARO_COMP_CSV_FIELDS, BARO_RAW_CSV_FIELDS,
                                parse_baro_status_line, parse_baro_timing_line,
                                parse_baro_vz_line, parse_baro_z_line)
 
-# 传感器量程（与固件 my_t3488.c 的配置一致：±16g / ±2000dps）
+# 传感器灵敏度（与固件 my_t3488.c 的配置一致：±16g / ±2000dps）
+# 加速度：2048 计数 = 1 g = 9.80665 m/s²，即 1 计数 ≈ 0.004788 m/s²；
+# 角速度：16.4 计数 = 1 °/s = π/180 rad/s ≈ 0.017453 rad/s，
+#         即 1 计数 ≈ 0.001064 rad/s ≈ 0.06098 °/s。
 DEFAULT_ACC_LSB_PER_G = 2048.0
 DEFAULT_GYRO_LSB_PER_DPS = 16.4
 
@@ -211,6 +217,9 @@ class SimSource:
     """
     无硬件模拟源：按 100Hz 生成六轴帧（正弦 + 噪声 + 固定零偏），
     用于验证界面响应、退出流程和 CSV 完整性。
+
+    正弦幅值直接按物理量给出再乘标度：加速度用 g（如 0.05 g），
+    角速度用 °/s（如 3 °/s），零偏固定为 12/-7/3 计数。
     """
 
     def __init__(self, hz=100.0, silent=False):
@@ -283,7 +292,7 @@ class SimSource:
 #   ATT init fail st=N lpf_rb=M
 #   ATT wait still 0.32/0.50s
 #   ATT ready: r=+0.00 p=+0.00 (still 500ms)
-#   ATT t=12345 rdy=1 q=32768/0/0/0                  ← 新：Q15 四元数 w/x/y/z
+#   ATT t=12345 rdy=1 q=32768/0/0/0                  ← 新：四元数 w/x/y/z（32768=1.0）
 #   ATT t=12345 rdy=1 r=+12.34 p=-45.67 y=+120.15    ← 旧：姿态样本，字段已是度
 #   STA n=0012C0 f=0000 ... z=FFFFFDF0/00000000/0190   ← 新：定宽十六进制原始值
 #   STA n=1200 f=0 g=0 dt=4999/5001 rd=210/260 up=35/48   ← 旧：十进制（含均值）
@@ -315,22 +324,26 @@ ATT_STAT_FIELDS = ["recv_s", "recv_epoch", "valid", "fail", "gap",
 #   L400 init ok lpf_rb=3
 #   L400 init fail st=N lpf_rb=M
 # 说明：
-#   * g 是扣偏后的三轴角速度，c 是内环 PID 纠偏量，二者都是 Q10 rad/s；
-#     上位机按 °/s 画图，不能当欧拉角。
-#   * ta 是外环目标横滚/俯仰（0.01°）；tw 是外环/偏航目标角速度（Q10 rad/s）；
+#   * g 是扣偏后的三轴角速度，c 是内环 PID 纠偏量，二者都是角速度，
+#     不是欧拉角；整数按 1/1024 rad/s 编码，上位机统一按 °/s 显示。
+#   * ta 是外环目标横滚/俯仰，单位为 0.01°（如 3000 表示 30.00°），
+#     符号与姿态角一致；tw 是外环/偏航目标角速度，编码与 g/c 相同；
 #     on=1 表示控制输出使能。旧固件没有这三个字段，仍可解析。
 #   * L400 没有设备时间戳，观察 CSV 与曲线的时间轴用上位机接收时刻。
 #   * L400S 是累计统计，1Hz 一行；miss 是含串口报告的整拍超期，
 #     cmiss 是控制计算完成超期；ctl 是控制完成时延（本周期最大/上电峰值），us。
 # ----------------------------------------------------------------------------
-# Q10 rad/s → °/s：1 rad/s = 180/π °/s，Q10 的 1024 对应 1 rad/s
+# 角速度整数系数：编码为“每 1024 个计数 = 1 rad/s”，
+# 1 rad/s = 180/π °/s ≈ 57.2958 °/s，因此 1024 计数 ≈ 57.30 °/s，
+# 例如 512 表示 0.5 rad/s ≈ 28.65 °/s，-2048 表示 -2 rad/s ≈ -114.59 °/s。
+# 这是本文件中角速度整数与 SI/常用单位之间唯一的换算系数。
 Q10_RAD_S_TO_DPS = 180.0 / math.pi / 1024.0
 
 # 超过这么久没有新的 L400 观察帧，就把 lk/vld 标为已过期。
 # 用主机单调时间（time.monotonic），不受系统改时间影响。
 L400_STALE_S = 1.0
 
-# 短的定宽姿态观测：Q15 q + Q10 原始角速度/纠偏 + 状态位/包龄
+# 短的定宽姿态观测：四元数 q + 角速度/纠偏原始整数 + 状态位/包龄（ms）
 #   L400Q f=F a=0023 v=0012 k=001F q=7FFF/0000/0000/0000
 #         r=00000/00000/00000 c=0000/0000/0000
 _L400_SHORT_RE = re.compile(
@@ -397,7 +410,7 @@ _STA_LINE_RE = re.compile(
 
 def quat_q15_to_euler_deg(qw, qx, qy, qz):
     """
-    Q15 四元数（w/x/y/z，32768 = 1.0）→ 欧拉角（度）。
+    四元数（w/x/y/z，32768 = 1.0）→ 欧拉角（度）。
     约定与固件一致：右侧下沉横滚为正、抬头俯仰为正、俯视顺时针偏航为正。
     先归一化；全零（或过短）四元数返回 None，由调用方按无效帧丢弃。
     """
@@ -564,7 +577,8 @@ def parse_attitude_line(line):
     return None
 
 
-# L400 观察行：rdy/lk/vld、两种包龄、最大包间隔、g/c 三轴 Q10 rad/s
+# L400 观察行：rdy/lk/vld、两种包龄（ms）、最大包间隔（ms）、g/c 三轴角速度
+# （整数按 1/1024 rad/s 编码，换算见 q10_rad_s_to_dps）
 _L400_LINE_RE = re.compile(
     r"^L400\s+rdy=([01])\s+lk=([01])\s+vld=([01])\s+"
     r"alk=(\d+)\s+avld=(\d+)\s+gpk=(\d+)\s+"
@@ -616,31 +630,33 @@ _L400_STAT_HEX_RE = re.compile(
 
 
 def q10_rad_s_to_dps(value):
-    """Q10 rad/s → °/s（1024 = 1 rad/s，1 rad/s = 180/π °/s）"""
+    """角速度整数 → °/s：1024 计数 = 1 rad/s，换算系数见 Q10_RAD_S_TO_DPS。"""
     return value * Q10_RAD_S_TO_DPS
 
 
 def _hex_s16(text):
-    """4 位十六进制 → 有符号 16 位（Q15/Q10 分量的两补码表示）"""
+    """4 位十六进制 → 有符号 16 位整数（四元数分量或纠偏量的两补码）。"""
     value = int(text, 16)
     return value - 65536 if value >= 32768 else value
 
 
 def _hex_s20(text):
-    """5 位十六进制 → 有符号 20 位（Q10 角速度的两补码表示）"""
+    """5 位十六进制 → 有符号 20 位整数（角速度的 20 位两补码，符号扩展到 Python int）。"""
     value = int(text, 16)
     return value - 0x100000 if value >= 0x80000 else value
 
 
 def q15_to_euler_deg(q):
     """
-    Q15 四元数 [w,x,y,z] → 欧拉角 (横滚, 俯仰, 相对偏航)，单位度。
+    四元数 [w,x,y,z] → 欧拉角 (横滚, 俯仰, 相对偏航)，单位度。
 
+    编码：每个分量以 32768 表示 1.0（如 32768/0/0/0 为单位四元数），
+    这里先除以 32768 再按模长归一化，因此对轻微缩放不敏感。
     与固件 UserEuler 的机体 FRD→水平系约定一致（ZYX 顺序）：
       roll  = atan2(2(wx+yz), 1-2(x²+y²))
       pitch = asin(2(wy-zx))
       yaw   = atan2(2(wz+xy), 1-2(y²+z²))
-    四元数无效或模长过小时返回 None。
+    横滚右倾为正、俯仰抬头为正、偏航右转为正；四元数无效或模长过小时返回 None。
     """
     if not q or len(q) != 4:
         return None
@@ -682,7 +698,8 @@ def parse_l400_line(line):
     """
     解析一行 L400 文本：
       返回 ("l400", 观察数据) / ("l400s", 统计数据) / ("status", 原文) / None
-    观察数据同时保留 Q10 原值和换算后的 °/s，CSV 两种都写，方便复核。
+    角速度同时保留原始整数和换算后的 °/s，CSV 两种都写，便于复核换算；
+    时间字段（alk/avld/gpk）为包龄或包间隔，单位 ms。
     """
     m = _L400_LINE_RE.match(line)
     if m:
@@ -867,14 +884,14 @@ def _hex(v, digits):
 
 
 def _q15_hex(v):
-    """浮点 Q15 分量 → 4 位有符号十六进制（+32768 夹到 +32767）"""
+    """四元数分量（1.0 对应 32768）→ 4 位有符号十六进制（+1.0 夹到 +32767）。"""
     raw = int(round(v * 32768.0))
     raw = max(-32768, min(32767, raw))
     return _hex(raw & 0xFFFF, 4)
 
 
 def euler_deg_to_quat_q15(roll_deg, pitch_deg, yaw_deg):
-    """欧拉角（度，ZYX 顺序）→ Q15 四元数 w/x/y/z，与固件约定一致"""
+    """欧拉角（度，ZYX 顺序，横滚/俯仰/偏航）→ 四元数 w/x/y/z（1.0 对应 32768）。"""
     hr = math.radians(roll_deg) * 0.5
     hp = math.radians(pitch_deg) * 0.5
     hy = math.radians(yaw_deg) * 0.5
@@ -973,8 +990,8 @@ class SimL400Source:
     """
     模拟 7d01167 联调固件的文本输出（无硬件自测）：
       init ok → 0.5s 内 rdy=0 → rdy=1；10Hz L400 + 1Hz L400S。
-      g/c 用 Q10 rad/s 的正弦量，c 约为 -g/4；读取时故意把行切碎，
-      验证串口分块到达时的粘包处理。
+      g/c 用角速度整数（1/1024 rad/s）的正弦量，c 约为 -g/4；
+      读取时故意把行切碎，验证串口分块到达时的粘包处理。
     """
 
     def __init__(self, hz=10.0):
@@ -1036,7 +1053,7 @@ class SimL400Source:
             if ctl > self.ctrl_peak:
                 self.ctrl_peak = ctl
             on = 1 if rdy else 0
-            # 模拟实测姿态：用缓慢变化的横滚/俯仰构造 Q15 四元数
+            # 模拟实测姿态：用缓慢变化的横滚/俯仰构造四元数（1.0 对应 32768）
             rr = math.radians(10.0 * math.sin(2 * math.pi * 0.18 * el))
             pp = math.radians(6.0 * math.sin(2 * math.pi * 0.13 * el + 0.4))
             qw = math.cos(pp / 2) * math.cos(rr / 2)
@@ -1489,7 +1506,12 @@ def flags_text(flags):
 
 
 def frame_to_row(fr, acc_scale, gyro_scale):
-    """帧 → CSV 行（同时给出原始 LSB 与换算后的物理量）"""
+    """帧 → CSV 行（同时给出原始计数与换算后的物理量）。
+
+    换算：加速度 计数 / acc_scale 得到 g（1 g = 9.80665 m/s²）；
+    角速度 计数 / gyro_scale 得到 °/s，符号保持传感器轴向正方向。
+    “扣零偏”列再做一次 原值-零偏 后再除以同一标度。
+    """
     ax = fr["ax"] / acc_scale
     ay = fr["ay"] / acc_scale
     az = fr["az"] / acc_scale
@@ -1663,15 +1685,15 @@ class SensorMonitor:
         self._text_ts = 0.0         # 状态栏上次刷新的时间
         self._dirty = False         # 有新数据待绘制
 
-        # 绘图用的环形缓冲（按窗口时长和 100Hz 估算容量）
+        # 绘图用的环形缓冲（按窗口时长和 100Hz 估算容量；每帧追加、超窗即丢最旧）
         self.cap = int(max(200, window * 150))
-        self.hist_t = deque(maxlen=self.cap)
-        self.hist = [deque(maxlen=self.cap) for _ in range(3)]   # 加速度 g
-        self.hist_gyro = [deque(maxlen=self.cap) for _ in range(3)]  # 陀螺原始 dps
-        self.hist_gyro_c = [deque(maxlen=self.cap) for _ in range(3)]  # 陀螺扣零偏 dps
-        self.hist_g = [deque(maxlen=self.cap) for _ in range(3)]     # L400 实测角速度 dps
-        self.hist_c = [deque(maxlen=self.cap) for _ in range(3)]     # L400 内环纠偏 dps
-        self.hist_att = [deque(maxlen=self.cap) for _ in range(3)]   # L400 四元数换算的欧拉角
+        self.hist_t = deque(maxlen=self.cap)                          # 相对首帧的秒数
+        self.hist = [deque(maxlen=self.cap) for _ in range(3)]        # 加速度（g，1 g=9.80665 m/s²）
+        self.hist_gyro = [deque(maxlen=self.cap) for _ in range(3)]   # 陀螺原始角速度（°/s）
+        self.hist_gyro_c = [deque(maxlen=self.cap) for _ in range(3)] # 陀螺扣零偏角速度（°/s）
+        self.hist_g = [deque(maxlen=self.cap) for _ in range(3)]      # L400 实测角速度（°/s）
+        self.hist_c = [deque(maxlen=self.cap) for _ in range(3)]      # L400 内环纠偏角速度（°/s）
+        self.hist_att = [deque(maxlen=self.cap) for _ in range(3)]    # L400 四元数换算的欧拉角（°）
         self.last_l400 = None
         self.bias = (0, 0, 0)
         self.flags = 0
@@ -1704,8 +1726,8 @@ class SensorMonitor:
             self.lines.append(lines)
         elif self.mode == "l400":
             # 200Hz 联调模式：三张图。前两张是实测角速度 g 与内环纠偏 c
-            # （Q10 rad/s 换算的 °/s）；第三张是低频观测里的 Q15 四元数
-            # 在上位机换算出的实测欧拉角，固件控制路径不参与欧拉角计算。
+            # （由原始整数换算成 °/s）；第三张是低频观测里的四元数
+            # 在上位机换算出的实测欧拉角（°），固件控制路径不参与欧拉角计算。
             self.fig, axes = plt.subplots(3, 1, sharex=True, figsize=(11, 7.8))
             self.fig.canvas.manager.set_window_title(
                 "Robin_24G_Car 200Hz 联调监视器（g/c 角速度 + 实测姿态）")
@@ -1905,6 +1927,7 @@ class SensorMonitor:
         if not self.hist_t:
             return (f"等待数据…（六轴 {self.worker.frames} 帧 / 性能 {self.worker.perf_frames} 帧，"
                     f"校验错 {self.worker.bad}）")
+        # 用最近约 1 秒（100Hz 下约 101 个点）的实际时间跨度推算接收速率
         span = self.hist_t[-1] - self.hist_t[max(0, len(self.hist_t) - 101)]
         rate = 100.0 / span if span > 0.01 else 0.0
         state = "跟随开" if self.follow else "跟随关"

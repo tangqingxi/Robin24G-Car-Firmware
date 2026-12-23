@@ -1,9 +1,10 @@
 /*
  * flight/model.h 机型参数与派生量回归。
  *
+ * 质量单位 mg，力臂单位 mm，惯量单位 kg·m²，反扭矩系数 κ 无量纲。
  * 覆盖：
  *   1. 默认质量、力臂、悬停 PWM、三轴惯量和 κ；
- *   2. 由质量/悬停 PWM 派生的 k_pwm 与反扭矩系数；
+ *   2. 由质量/悬停 PWM 派生的 PWM² 推力系数与反扭矩系数；
  *   3. 修改质量或悬停 PWM 后派生量随之变化；
  *   4. MotorMixer 的 pitch 系数由力臂比派生，仍为 2400。
  * 同一源码用 -DMODEL_MASS_MG/-DMODEL_HOVER_PWM 覆盖后作为第二组用例。
@@ -65,8 +66,8 @@ int main(void)
 		return fail("k_tau Q40", MODEL_K_TAU_Q40, EXPECT_K_TAU_Q40);
 	}
 
-	/* 一致性检查：k_tau_Q40 应与 κ × k_pwm 在少量舍入误差内一致。
-	 * k_pwm_Q30 × κ_Q16 / 65536 得到 Q30 的 k_tau，再乘 1024 换成 Q40。 */
+	/* 一致性检查：反扭矩系数应等于 κ × PWM² 推力系数，允许少量舍入。
+	 * 两者内部比例不同，先在中间精度对齐，再转换到输出精度比较。 */
 	k_tau_from_k_pwm = ((long long)MODEL_K_PWM_Q30 * MODEL_KAPPA_Q16 * 1024LL)
 					   / 65536LL;
 	if (k_tau_from_k_pwm - MODEL_K_TAU_Q40 > 16

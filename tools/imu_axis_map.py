@@ -21,6 +21,11 @@ T-3488 传感器轴 → 机体系 FRD 的安装映射确认工具（单向 UART�
 且符号相反；三行三列各只有一个非零元素，元素只能是 0/±1，行列式必须为 +1（右手系）。
 任何一项不通过都会提示复核对应摆法，且不输出映射文件。
 
+单位说明：加速度原始计数按 2048 计数 = 1 g = 9.80665 m/s² 换算，
+本工具里的均值/标准差/阈值均以 g 表示；例如均值 -1.002 g 即 -9.826 m/s²。
+矩阵只做轴交换与变号，不缩放幅值，对加速度（m/s²）、角速度（rad/s）
+等三维矢量同样适用。
+
 本工具只做轴映射，不读取 accel_cal.json，也不计算零偏/比例系数
 （那些由 accel_six_face_cal.py 负责）；加速度计与陀螺仪在各自校准完成后
 共用同一份安装映射。
@@ -49,15 +54,15 @@ from calib_common import (MAP_FORMAT, SerialSource, list_ports, pick_port,
 # 参数集中定义
 # ----------------------------------------------------------------------------
 CONFIG = {
-    "lsb_per_g": 2048.0,        # ±16g 量程：1g = 2048 LSB
-    "window_sec": 1.2,          # 每个姿态的采样时长（设备时间戳，秒）
+    "lsb_per_g": 2048.0,        # ±16 g 量程：2048 计数 = 1 g = 9.80665 m/s²
+    "window_sec": 1.2,          # 每个姿态的采样时长（设备时间戳，s）
     "min_samples": 60,          # 采样点数下限
-    "main_min_g": 0.50,         # 主轴分量下限（允许轻微倾斜，但要能认出主轴）
-    "dominance_ratio": 1.5,     # 主轴 / 次大轴 的最小比值
-    "std_max_g": 0.04,          # 静止判定：三轴标准差上限（g）
-    "max_gap_s": 0.20,          # 相邻帧最大间隔，超过算数据间断
-    "first_frame_timeout_s": 3.0,   # 按 Enter 后等第一帧的超时
-    "frame_stall_s": 0.6,       # 采样中超过该时长没有新帧 = 数据中断
+    "main_min_g": 0.50,         # 主轴分量下限（g，≈4.90 m/s²；允许轻微倾斜但要能认出主轴）
+    "dominance_ratio": 1.5,     # 主轴 / 次大轴 的最小比值（无量纲）
+    "std_max_g": 0.04,          # 静止判定：三轴标准差上限（g，≈0.392 m/s²）
+    "max_gap_s": 0.20,          # 相邻帧最大间隔（s），超过算数据间断
+    "first_frame_timeout_s": 3.0,   # 按 Enter 后等第一帧的超时（s）
+    "frame_stall_s": 0.6,       # 采样中超过该时长没有新帧 = 数据中断（s）
 }
 
 FLAG_ARMED = 0x08               # 固件 0x269A 的 flags bit3：已解锁
@@ -140,6 +145,8 @@ def analyze_window(frames, cfg):
     """
     对一段静止数据求均值并识别主轴。
     返回 (是否通过, 原因, 统计字典)；统计字典包含 mean_g/axis/sign/samples/duration_s。
+    三轴原始计数在这里统一除以 2048 换算成 g，后续均以 g 比较；
+    主轴取均值绝对值最大的轴，符号即该轴读数方向（朝上 +1 g、朝下 -1 g）。
     """
     if len(frames) < cfg["min_samples"]:
         return False, f"采样点太少（{len(frames)} < {cfg['min_samples']}）", None
@@ -210,9 +217,9 @@ def analyze_window(frames, cfg):
 # ----------------------------------------------------------------------------
 def build_mapping(records):
     """
-    records: {pose_id: stats}，stats 含 body/down/axis/sign/mean_g。
+    records: {pose_id: stats}，stats 含 body/down/axis/sign/mean_g（均值单位 g）。
     返回 (matrix, mapping, det, problems)：
-      matrix  3×3，v_frd = matrix × v_sensor
+      matrix  3×3，v_frd = matrix × v_sensor（元素 0/±1，只换轴与符号）
       mapping {'X_frd': '+Y_sensor', ...}
       det     行列式（整数）
       problems 列表，元素为 (说明, 需要重采的 pose_id 列表)

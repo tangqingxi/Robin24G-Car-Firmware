@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""验证 Altitude P–PID 物理参数正确换算为 Q16，且 I/D 非零配置可生成。"""
+"""验证 Altitude 垂向 P–PID 物理参数正确换算，且 I/D 非零配置可生成。
+
+生成器统一按 1/65536 的整数计数：例如比例增益 0.15 1/s 对应 9830，
+垂速 P 3.0 1/s 对应 196608，I 0.2 1/s² 对应 13107。
+"""
 import re
 import subprocess
 import sys
@@ -13,6 +17,7 @@ TUNING = (ROOT / "telink_b85m_platform_src1015" / "demo" / "vendor" /
 GEN = ROOT / "tools" / "gen_altitude_control.py"
 
 
+# 从生成头读取单个增益宏，返回其整数计数。
 def parse(path, name):
     text = Path(path).read_text(encoding="utf-8")
     m = re.search(rf"^\s*#define\s+{name}\s+(-?\d+)", text, re.M)
@@ -21,6 +26,7 @@ def parse(path, name):
     return int(m.group(1))
 
 
+# 在临时目录调用生成器并读出四项增益；不写入仓库。
 def generate(text):
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "FlightTuning.h"
@@ -35,6 +41,7 @@ def generate(text):
                 ("ALT_KZ_Q16", "ALT_KVP_Q16", "ALT_KVI_Q16", "ALT_KVD_Q16")}
 
 
+# 非法输入必须让生成器非零退出、错误信息带宏名，且不留下半成品头。
 def expect_reject(text, needle):
     with tempfile.TemporaryDirectory() as td:
         src = Path(td) / "FlightTuning.h"
@@ -54,10 +61,12 @@ def expect_reject(text, needle):
 def main():
     text = TUNING.read_text(encoding="utf-8")
     base = generate(text)
+    # 默认物理增益：高度 P 0.15 1/s、垂速 P 3.0 1/s，I/D 为 0。
     if base != {"ALT_KZ_Q16": 9830, "ALT_KVP_Q16": 196608,
                 "ALT_KVI_Q16": 0, "ALT_KVD_Q16": 0}:
         raise SystemExit(f"默认 P–PID 换算错误：{base}")
 
+    # 把 I 改为 0.2 1/s²、D 改为 0.1，验证非零值换算。
     changed, n1 = re.subn(r"(#define\s+FLIGHT_ALT_VZ_I\s+)0\.0f",
                           r"\g<1>0.2f", text, count=1)
     changed, n2 = re.subn(r"(#define\s+FLIGHT_ALT_VZ_D\s+)0\.0f",
@@ -68,7 +77,8 @@ def main():
     if got["ALT_KVI_Q16"] != 13107 or got["ALT_KVD_Q16"] != 6554:
         raise SystemExit(f"非零 I/D 换算错误：{got}")
 
-    # 非法值必须先拒绝，且不写出半成品头文件。
+    # 32768.0 1/s 放大后超出 s32 正数范围；nan/inf/负增益也必须拒绝，
+    # 且不写出半成品头文件。
     for name, val, needle in (
             ("FLIGHT_ALT_POS_P", "32768.0f", "FLIGHT_ALT_POS_P"),
             ("FLIGHT_ALT_VZ_P", "nan", "FLIGHT_ALT_VZ_P"),
@@ -80,7 +90,7 @@ def main():
             raise SystemExit(f"无法替换 {name}")
         expect_reject(bad, needle)
 
-    # s32 合法上界附近仍可生成。
+    # 32767.0 1/s 仍在 s32 合法范围内，必须能生成且不舍入溢出。
     edge, n = re.subn(r"(#define\s+FLIGHT_ALT_POS_P\s+)0\.15f",
                       r"\g<1>32767.0f", text, count=1)
     if n != 1:

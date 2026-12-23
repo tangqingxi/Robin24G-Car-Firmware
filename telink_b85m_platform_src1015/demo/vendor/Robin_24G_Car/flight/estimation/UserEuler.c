@@ -4,23 +4,27 @@
  *
  *  定点四元数姿态估计（Mahony 互补滤波）
  *    - 陀螺仪相邻角速度梯形积分推进四元数；
- *    - 加速度计只做比例纠偏，模长明显偏离 1g 时降低/暂停，模长过小时只跳过纠偏；
+ *    - 加速度计只做比例纠偏，模长明显偏离 1g 时降低/暂停；
  *    - 上电由一段静止样本的平均加速度定横滚/俯仰（允许斜放、倒放），偏航置 0；
  *    - 每次更新后归一化。
  *
  *  数据流：
- *    校准后的陀螺 Q10 rad/s + 加速度 mg
+ *    校准后的陀螺角速度（rad/s）与加速度（mg）
  *      → 陀螺梯形积分推进 q
  *      → 加速度预测方向与实际方向叉积，得到比例纠偏
  *      → 归一化 q
- *      → 控制层用 q 算目标角速度，日志同时保存原始 q。
+ *      → 控制层用 q 算目标角速度，日志同时保存原始 q 整数。
  *
- *  单位与约定：
- *    - q = [w,x,y,z]，Q15；表示机体 FRD → 水平系 H 的旋转；
- *    - 陀螺 Q10 rad/s，加速度 mg；dt 单位 0.1ms；
- *    - 横滚/俯仰由重力方向唯一确定，偏航上电置 0，靠陀螺积分维持；
- *    - 没有磁力计，所以偏航角会随时间缓慢漂移，这是硬件限制，不是滤波器
+ *  坐标与符号：
+ *    - q 表示机体 FRD（前-右-下）到水平系 H（Z 向下、X 取上电时机头方向）
+ *      的旋转；静止正放时加速度计三轴约为 (0,0,-1g)；
+ *    - 横滚/俯仰由比力方向唯一确定，偏航上电置 0，靠陀螺积分维持；
+ *    - 没有磁力计，偏航会随时间缓慢漂移，这是硬件限制，不是滤波器
  *      可以把绝对偏航“修回来”的。
+ *
+ *  数值编码：
+ *    - 四元数 32768 表示 1.0；角速度 1024 表示 1 rad/s；
+ *      加速度 1000 表示 1g；dt_100us 每 10000 个计数为 1s。
  *
  *  失败策略：
  *    - 加速度模长不可信时只降低/暂停加速度纠偏，陀螺仍积分；
@@ -41,7 +45,7 @@
 #define C_EULER_DIV_OPT 1
 #endif
 
-// 32 位无符号整数平方根（向下取整）
+// 32 位无符号整数平方根，结果向下取整；用于模长和归一化，避免链接浮点库。
 static att_u32 euler_isqrt(att_u32 x)
 {
 	att_u32 res = 0;
@@ -62,7 +66,8 @@ static att_u32 euler_isqrt(att_u32 x)
 	return res;
 }
 
-// atan2 近似：输入 Q15 的 y、x，输出 0.01 度，范围 (-18000, 18000]
+// atan2 近似：输入同一比例的 y、x（32768 表示 1.0），输出 0.01 度，
+// 范围 (-18000, 18000]；z 为小值与大值的比值。
 //   atan(z) ≈ 45°·z + z(1-z)(14.02° + 3.80°·z)，z ∈ [0,1]，误差 < 0.15°
 static att_i32 euler_atan2_deg100(att_i32 y, att_i32 x)
 {
@@ -81,10 +86,10 @@ static att_i32 euler_atan2_deg100(att_i32 y, att_i32 x)
 		swap = 1;
 	}
 
-	z = (att_i32)(((att_u32)ay << 15) / (att_u32)ax);       // Q15
+	z = (att_i32)(((att_u32)ay << 15) / (att_u32)ax);       // 小值/大值，32768 表示 1.0
 
 	deg = (45000 * z) >> 15;                                // 45°·z（0.001°）
-	t1  = (z * (ATT_Q15_ONE - z)) >> 15;                    // z(1-z)，Q15
+	t1  = (z * (ATT_Q15_ONE - z)) >> 15;                    // z(1-z)，32768 表示 1.0
 	t2  = 14020 + ((3800 * z) >> 15);                       // 14.02° + 3.80°·z（0.001°）
 	corr = (t1 * t2) >> 15;
 	deg += corr;
@@ -114,13 +119,14 @@ static att_i32 euler_round_shift(att_i32 v, att_u8 shift)
 
 #if C_ATT_KP_BENCH
 /*
- * 32 位有界纠偏乘法：kp 为有效 Q15 增益（2.0/6.0/10.0 对应
- * 65536/196608/327680），ex 为 Q15 叉积误差（|ex|≤32768）。
- * 直接相乘会超过 32 位，因此把 kp 拆成高 15 位和低 15 位，
- * 分别做有界 32 位无符号乘法和对称舍入，不调用 64 位乘法。
+ * 32 位有界纠偏乘法：kp 是比例增益（32768 表示 1.0，三组为
+ * 2.0/6.0/10.0，即 65536/196608/327680），ex 是叉积误差
+ * （32768 表示 1.0 的正弦误差）。
+ * 直接相乘会超过 32 位，因此把 kp 拆成高位和低位分别相乘，
+ * 再做对称舍入，不调用 64 位乘法。
  *
- * 结果 (kp×ex)>>20 的最大值约 10240 Q10；2.0/6.0/10.0 的纠偏量
- * 按 1:3:5 增长，不会在 TC32 上被截断到同一个值。
+ * 结果 (kp×ex)>>20 已换算回角速度计数（1024 表示 1 rad/s），
+ * 三组增益的纠偏量按 1:3:5 增长，不会在 TC32 上被截断成同一个值。
  */
 static att_i32 euler_corr_q10(att_i32 kp_q15, att_i32 ex)
 {
@@ -133,13 +139,13 @@ static att_i32 euler_corr_q10(att_i32 kp_q15, att_i32 ex)
 	neg = (ex < 0) ? 1u : 0u;
 	abs_ex = (att_u32)(neg ? -ex : ex);
 
-	hi = (att_u32)kp_q15 >> 15;          // ≤10
-	lo = (att_u32)kp_q15 & 0x7FFFu;      // <32768
-	a = hi * abs_ex;                     // ≤327680
-	b = lo * abs_ex;                     // ≤2^30
-	q = a >> 5;                          // 高 15 位贡献的整数部分
-	rem = ((a & 31u) << 15) + b;         // 剩余低位，<2^31
-	q += (rem + (1u << 19)) >> 20;       // 对称舍入的剩余部分
+	hi = (att_u32)kp_q15 >> 15;          // 增益高位，最大 10
+	lo = (att_u32)kp_q15 & 0x7FFFu;      // 增益低位，最大 32767
+	a = hi * abs_ex;                     // 高位乘积，最大约 327680
+	b = lo * abs_ex;                     // 低位乘积，小于 2^30
+	q = a >> 5;                          // 高位部分先右移，得到结果整数段
+	rem = ((a & 31u) << 15) + b;         // 合并剩余低位，小于 2^31
+	q += (rem + (1u << 19)) >> 20;       // 剩余部分四舍五入后并入
 	return neg ? -(att_i32)q : (att_i32)q;
 }
 #endif /* C_ATT_KP_BENCH */
@@ -159,7 +165,8 @@ static att_i32 euler_avg2(att_i32 *rem, att_i32 sum)
 	return avg;
 }
 
-// 正常更新前的四元数分量不应超过 2×Q15；超限说明状态已损坏
+// 正常四元数分量绝对值不应超过约 1.22（40000/32768）；
+// 超限说明状态已损坏，不能再用于积分和归一化。
 static att_u8 euler_q_sane(const att_i32 q[4])
 {
 	att_u8 i;
@@ -187,9 +194,10 @@ static void euler_abort_step(euler_q_t *m, att_u32 t_ms)
 	m->t_ms = t_ms;
 }
 
-// 四元数归一化
+// 四元数归一化：把 q 拉回单位模长，只消除数值漂移。
 // 先检查分量和平方和是否溢出，再统一写回；任何异常返回 0 且不改 q。
-// 长间隔/单步旋转过大时 q 可能远超 Q15，旧实现用 u32 直接累加平方和会回绕。
+// 长间隔/单步旋转过大时 q 可能远超正常范围，旧实现用 32 位无符号数
+// 直接累加平方和会回绕。正常分量的绝对值上限取 65535（约 2.0）。
 static att_u8 euler_normalize(att_i32 q[4])
 {
 	att_u32 n2 = 0;
@@ -200,15 +208,15 @@ static att_u8 euler_normalize(att_i32 q[4])
 	for (i = 0; i < 4; i++) {
 		att_i32 v = q[i];
 
-		if (v == (att_i32)0x80000000) {     // 取绝对值会溢出：状态已损坏
+		if (v == (att_i32)0x80000000) {     // 最小值取绝对值仍溢出，状态已损坏
 			return 0;
 		}
 		a = (v < 0) ? (att_u32)(-v) : (att_u32)v;
-		if (a > 0xFFFFu) {                  // 超过 2×Q15：不可能是正常姿态
+		if (a > 0xFFFFu) {                  // 超过 1.0 的两倍，不可能是正常姿态
 			return 0;
 		}
 		term = a * a;
-		if (n2 > 0xFFFFFFFFu - term) {      // 平方和 u32 回绕：拒绝归一化
+		if (n2 > 0xFFFFFFFFu - term) {      // 平方和会溢出 32 位，拒绝归一化
 			return 0;
 		}
 		n2 += term;
@@ -232,18 +240,21 @@ static att_u8 euler_normalize(att_i32 q[4])
 //********************************************************************
 att_i32 Euler_GyroToQ10(att_i32 raw_lsb, att_i32 bias_q6, att_i32 *rem)
 {
-	// 原始计数先放大到 1/64 LSB，与实测零偏同单位相减，精度不会被整数 LSB 截掉
+	// 原始计数先放大到 1/64 LSB，与实测零偏同单位相减，精度不会被整数 LSB 截掉。
+	// 零偏例如 -74 表示 -74/64 = -1.15625 LSB。
 	att_i32 delta_q6 = (raw_lsb << 6) - bias_q6;
 	att_i32 total;
 	att_i32 q10;
 
-	// 1 LSB = 1024/16.4 × π/180 ≈ 1.08966 (Q10)；
-	// 换到 1/64 LSB 就是 1.08966/64 ≈ 278.95/16384，取 279/16384（误差 0.02%）
+	// 陀螺灵敏度为 16.384 LSB/(°/s)，1 LSB ≈ 0.001064 rad/s；
+	// 换到 1/64 LSB 后，每个计数约为 0.001064/64 rad/s。用 279/16384
+	// 近似该比值（误差约 0.02%），结果以 1024 表示 1 rad/s。
 	total = delta_q6 * 279 + *rem;
 
-	// 余数补偿：只取整数部分，小数留到下一拍，零速噪声不会被"总是朝零"的
-	// 移位吃掉，静置偏航因此不会缓慢累积
-	q10 = total / 16384;              // 朝零截断
+	// 余数补偿：total 的单位是 1/16384 rad/s 的中间计数，只取整数部分，
+	// 小数留到下一拍。这样零速噪声不会被“总是朝零”的截断吃掉，
+	// 静置偏航因此不会缓慢累积。
+	q10 = total / 16384;              // 朝零截断，得到 1/1024 rad/s 计数
 	*rem = total - q10 * 16384;       // 余数在 (-16384, 16384)
 
 	return q10;
@@ -253,7 +264,7 @@ att_i32 Euler_GyroToQ10(att_i32 raw_lsb, att_i32 bias_q6, att_i32 *rem)
 // 上电、初始化失败或状态损坏时调用；复位后 ready=0，需要重新完成静止初始化。
 void Euler_Reset(euler_q_t *m)
 {
-	m->q[0] = ATT_Q15_ONE;          // 单位四元数
+	m->q[0] = ATT_Q15_ONE;          // 单位四元数：姿态水平、偏航为 0
 	m->q[1] = 0;
 	m->q[2] = 0;
 	m->q[3] = 0;
@@ -274,15 +285,17 @@ void Euler_Reset(euler_q_t *m)
 
 // 用静止平均加速度初始化横滚/俯仰，偏航固定为 0。
 //
-// 重力方向在机体 FRD 中为 a=(sinθ, -sinφcosθ, -cosφcosθ)：
-//   - θ 俯仰：sinθ=ax；
-//   - φ 横滚：sinφ=-ay/cosθ，cosφ=-az/cosθ；
-//   - 用半角公式构造四元数 q=qy(θ)⊗qx(φ)，避免直接算欧拉角再转回去
-//     的奇点和大角度误差。
+// 静止时加速度计测得的是竖直向上的支撑比力，在机体 FRD 中可写为
+// a=(sinθ, -sinφcosθ, -cosφcosθ)：
+//   - θ 为绕 +Y（右翼）的俯仰角，抬头为正，sinθ=ax；
+//   - φ 为绕 +X（机头）的横滚角，右侧下沉为正，
+//     sinφ=-ay/cosθ，cosφ=-az/cosθ；
+//   - 直接用半角公式构造四元数 q=qy(θ)⊗qx(φ)，避免先算欧拉角再转回
+//     四元数时的奇点和大角度误差。
 //
 // 允许斜放/倒放启动：cosφ≈0（倒扣）时不用 sinφ/cosφ，而用
 // sqrt((1-cosφ)/2) 求半角正弦，避免除零。
-// 模长 <0.3g 或归一化失败时返回 0，由调用者继续积累静止样本。
+// 合加速度小于 0.3g（300mg）或归一化失败时返回 0，由调用者继续积累静止样本。
 att_u8 Euler_InitFromAccel(euler_q_t *m, const att_i32 acc_mg[3], att_u32 t_ms)
 {
 	att_i32 ax, ay, az, n2, n;
@@ -295,7 +308,7 @@ att_u8 Euler_InitFromAccel(euler_q_t *m, const att_i32 acc_mg[3], att_u32 t_ms)
 		return 0;
 	}
 
-	// 单位化（Q15）
+	// 归一化为方向余弦，32768 表示 1.0
 	ax = (att_i32)(((att_i32)acc_mg[0] * ATT_Q15_ONE) / n);
 	ay = (att_i32)(((att_i32)acc_mg[1] * ATT_Q15_ONE) / n);
 	az = (att_i32)(((att_i32)acc_mg[2] * ATT_Q15_ONE) / n);
@@ -361,10 +374,10 @@ att_u8 Euler_InitFromAccel(euler_q_t *m, const att_i32 acc_mg[3], att_u32 t_ms)
 //
 // 执行顺序（与代码块一一对应）：
 //   1) 输入合法性/长间隔检查；
-//   2) 用当前 q 预测“重力向上方向”；
-//   3) 由加速度模长算 trust，决定本拍是否做加速度纠偏；
+//   2) 用当前 q 预测加速度计应测到的“竖直向上”比力方向；
+//   3) 由加速度模长算信任权重 trust，决定本拍是否做加速度纠偏；
 //   4) 陀螺梯形积分（相邻两拍平均），叠加比例纠偏；
-//   5) q̇=0.5·q⊗ω，乘 dt 得到 Δq；
+//   5) 由 q̇=0.5·q⊗ω 乘 dt 得到 Δq；
 //   6) 归一化；失败则恢复上一拍 q 并丢弃本拍端点。
 //
 // 为什么先积分再归一化：四元数对旋转是齐次的，归一化只去掉数值漂移；
@@ -377,11 +390,11 @@ att_u8 Euler_Update(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q1
                     att_i32 dt_100us, att_u32 t_ms)
 {
 	att_i32 q0, q1, q2, q3;
-	att_i32 vx, vy, vz;             // 预测的"上"方向（机体 FRD，Q15）
-	att_i32 ex = 0, ey = 0, ez = 0; // 叉积误差（Q15）
+	att_i32 vx, vy, vz;             // 预测的向上比力方向（机体 FRD，32768 表示 1.0）
+	att_i32 ex = 0, ey = 0, ez = 0; // 叉积误差（32768 表示 1.0）
 	att_i32 trust, kp = 0;
-	att_i32 wx, wy, wz;             // 合成角速度（Q10 rad/s）
-	att_i32 t0, t1, t2, t3;         // q⊗ω（Q24）
+	att_i32 wx, wy, wz;             // 合成角速度，单位 rad/s（1024 表示 1 rad/s）
+	att_i32 t0, t1, t2, t3;         // q⊗ω 中间量（放大 2^24 倍）
 	att_u32 n2;
 	att_i32 n;
 
@@ -405,15 +418,16 @@ att_u8 Euler_Update(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q1
 	q2 = m->q[2];
 	q3 = m->q[3];
 
-	// 预测静止比力方向：v = R^T × (0,0,-1)，Q15。
-	// 物理含义：如果当前姿态正确，加速度计测到的“向上”应当等于 v；
-	// 它与实测单位加速度的叉积就是姿态误差。
+	// 预测静止时加速度计测到的竖直向上比力方向：v = R^T × (0,0,-1)，
+	// 分量用 32768 表示 1.0。如果当前姿态正确，实测单位比力应等于 v；
+	// 它与实测方向的叉积就是姿态误差。
 	// 每项先移位再相减，避免 q 略大时中间和溢出。
 	vx = ((q0 * q2) >> 14) - ((q1 * q3) >> 14);
 	vy = -(((q0 * q1) >> 14) + ((q2 * q3) >> 14));
 	vz = (((q1 * q1) >> 14) + ((q2 * q2) >> 14)) - ATT_Q15_ONE;
 
-	// 加速度模长；太小（自由落体/剧烈运动）时只跳过纠偏，陀螺继续积分
+	// 加速度合模长；太小（自由落体）或太大（剧烈机动）时降低/跳过纠偏，
+	// 但陀螺仍然继续积分。
 	n2 = (att_u32)(acc_mg[0] * acc_mg[0] + acc_mg[1] * acc_mg[1] + acc_mg[2] * acc_mg[2]);
 	n = (att_i32)euler_isqrt(n2);
 
@@ -461,7 +475,7 @@ att_u8 Euler_Update(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q1
 	}
 
 	// 单步旋转过大：|ω|×dt 超过 1rad 时线性化四元数增量不可信，
-	// 也容易把 q 推出 Q15 范围导致归一化平方和溢出；本拍直接失败。
+	// 也容易把 q 推出正常范围（32768 表示 1.0）导致归一化平方和溢出；本拍直接失败。
 	{
 		att_i32 wmax = wx < 0 ? -wx : wx;
 		att_i32 wa = wy < 0 ? -wy : wy;
@@ -479,21 +493,23 @@ att_u8 Euler_Update(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q1
 	m->gyro_prev[1] = gyro_q10[1];
 	m->gyro_prev[2] = gyro_q10[2];
 
-	// 叠加比例纠正（Q15·Q15 → Q30 → Q10）。
-	// kp 已经是“Kp×trust”的 Q15 值；ex/ey/ez 是 Q15 叉积误差。
-	// 右移 20 位把 Q30 压回 Q10，再与陀螺角速度相加。
+	// 叠加比例纠正：kp 已是“增益×信任权重”的比例值（32768 表示 1.0），
+	// ex/ey/ez 是叉积误差（32768 表示 1.0 的正弦误差）。
+	// 乘积右移 20 位后换算成角速度计数（1024 表示 1 rad/s），
+	// 再与陀螺角速度相加。
 	wx += euler_round_shift(kp * ex, 20);
 	wy += euler_round_shift(kp * ey, 20);
 	wz += euler_round_shift(kp * ez, 20);
 
-	// q̇ = 0.5 × q ⊗ ω（Q24），用更新前的 q。
+	// q̇ = 0.5 × q ⊗ ω，用更新前的 q。
 	// 展开式：
 	//   t0 = -q1·wx - q2·wy - q3·wz
 	//   t1 =  q0·wx + q2·wz - q3·wy
 	//   t2 =  q0·wy - q1·wz + q3·wx
 	//   t3 =  q0·wz + q1·wy - q2·wx
-	// 每项先乘 0.5；用对称舍入，否则负角速度一侧会多积一点，
-	// 方波/往复输入 60 秒后会累积成可见的偏航漂移。
+	// 每项乘积右移一位，相当于乘 0.5 并降低一位定标；用对称舍入，
+	// 否则负角速度一侧会多积一点，方波/往复输入 60 秒后会累积成
+	// 可见的偏航漂移。
 	t0 = -euler_round_shift((att_i32)q1 * wx, 1) - euler_round_shift((att_i32)q2 * wy, 1)
 	     - euler_round_shift((att_i32)q3 * wz, 1);
 	t1 =  euler_round_shift((att_i32)q0 * wx, 1) + euler_round_shift((att_i32)q2 * wz, 1)
@@ -503,8 +519,9 @@ att_u8 Euler_Update(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q1
 	t3 =  euler_round_shift((att_i32)q0 * wz, 1) + euler_round_shift((att_i32)q1 * wy, 1)
 	     - euler_round_shift((att_i32)q2 * wx, 1);
 
-	// Δq = t × dt / 1.024e7（dt 单位 0.1ms）
-	// 整数除法会截断，余数累计到下一拍，避免缓慢旋转系统性偏慢
+	// Δq = t × dt / 1.024e7。t 把 q⊗ω 放大 2^24 倍，dt 以 100µs 计数；
+	// 1.024e7 = 10000 × 1024，同时完成 0.1ms→s 的换算和降到四元数增量定标。
+	// 整数除法会截断，余数累计到下一拍，避免缓慢旋转系统性偏慢。
 	{
 		att_i32 t[4];
 		att_i32 qn[4];
@@ -513,7 +530,8 @@ att_u8 Euler_Update(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q1
 		t[0] = t0; t[1] = t1; t[2] = t2; t[3] = t3;
 		qn[0] = q0; qn[1] = q1; qn[2] = q2; qn[3] = q3;
 		for (k = 0; k < 4; k++) {
-			// t 是 Q24，先对称舍入到 Q14 再乘 dt（余数由 dq_rem 补偿）
+			// t 放大 2^24 倍，先对称舍入到 2^14 定标再乘 dt；
+			// 被截掉的整数部分由 dq_rem 带到下一拍补偿。
 			att_i32 num = euler_round_shift(t[k], 10) * dt_100us;
 			att_i32 dq = num / 10000;
 #if C_EULER_DIV_OPT
@@ -552,17 +570,18 @@ att_u8 Euler_Update(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q1
 }
 
 #if C_ATT_KP_BENCH
-// 带显式 Kp 的同款更新：三组在线对比固件用。Kp 用 Q15，
-// 0.5/1.0/2.0 分别为 16384/32768/65536；65536 必须用 32 位参数保存。
+// 带显式 Kp 的同款更新：台架在线对比固件用。增益 2.0/6.0/10.0
+// 分别存为 65536/196608/327680（32768 表示 1.0）；
+// 最大增益超过 16 位有符号范围，必须用 32 位参数保存。
 att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_q10[3],
                       att_i32 dt_100us, att_u32 t_ms, att_i32 kp_q15)
 {
 	att_i32 q0, q1, q2, q3;
-	att_i32 vx, vy, vz;             // 预测的"上"方向（机体 FRD，Q15）
-	att_i32 ex = 0, ey = 0, ez = 0; // 叉积误差（Q15）
+	att_i32 vx, vy, vz;             // 预测的向上比力方向（机体 FRD，32768 表示 1.0）
+	att_i32 ex = 0, ey = 0, ez = 0; // 叉积误差（32768 表示 1.0）
 	att_i32 trust, kp = 0;
-	att_i32 wx, wy, wz;             // 合成角速度（Q10 rad/s）
-	att_i32 t0, t1, t2, t3;         // q⊗ω（Q24）
+	att_i32 wx, wy, wz;             // 合成角速度，单位 rad/s（1024 表示 1 rad/s）
+	att_i32 t0, t1, t2, t3;         // q⊗ω 中间量（放大 2^24 倍）
 	att_u32 n2;
 	att_i32 n;
 
@@ -586,15 +605,16 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 	q2 = m->q[2];
 	q3 = m->q[3];
 
-	// 预测静止比力方向：v = R^T × (0,0,-1)，Q15。
-	// 物理含义：如果当前姿态正确，加速度计测到的“向上”应当等于 v；
-	// 它与实测单位加速度的叉积就是姿态误差。
+	// 预测静止时加速度计测到的竖直向上比力方向：v = R^T × (0,0,-1)，
+	// 分量用 32768 表示 1.0。如果当前姿态正确，实测单位比力应等于 v；
+	// 它与实测方向的叉积就是姿态误差。
 	// 每项先移位再相减，避免 q 略大时中间和溢出。
 	vx = ((q0 * q2) >> 14) - ((q1 * q3) >> 14);
 	vy = -(((q0 * q1) >> 14) + ((q2 * q3) >> 14));
 	vz = (((q1 * q1) >> 14) + ((q2 * q2) >> 14)) - ATT_Q15_ONE;
 
-	// 加速度模长；太小（自由落体/剧烈运动）时只跳过纠偏，陀螺继续积分
+	// 加速度合模长；太小（自由落体）或太大（剧烈机动）时降低/跳过纠偏，
+	// 但陀螺仍然继续积分。
 	n2 = (att_u32)(acc_mg[0] * acc_mg[0] + acc_mg[1] * acc_mg[1] + acc_mg[2] * acc_mg[2]);
 	n = (att_i32)euler_isqrt(n2);
 
@@ -623,8 +643,9 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 		ex = (att_i32)((((att_i32)ay * vz - (att_i32)az * vy)) >> 15);
 		ey = (att_i32)((((att_i32)az * vx - (att_i32)ax * vz)) >> 15);
 		ez = (att_i32)((((att_i32)ax * vy - (att_i32)ay * vx)) >> 15);
-		// kp_q15 最大 327680（10.0），直接乘 trust 会超过 32 位。
-		// 拆成高/低 15 位分别乘，再按 Q15 组合；结果最大 327680。
+		// 增益最大 327680（10.0），直接乘信任权重会超过 32 位。
+		// 拆成高/低 15 位分别乘，再按 32768 表示 1.0 组合；
+		// 结果仍不超过 327680。
 		{
 			att_u32 hi = (att_u32)kp_q15 >> 15;
 			att_u32 lo = (att_u32)kp_q15 & 0x7FFFu;
@@ -651,7 +672,7 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 	}
 
 	// 单步旋转过大：|ω|×dt 超过 1rad 时线性化四元数增量不可信，
-	// 也容易把 q 推出 Q15 范围导致归一化平方和溢出；本拍直接失败。
+	// 也容易把 q 推出正常范围（32768 表示 1.0）导致归一化平方和溢出；本拍直接失败。
 	{
 		att_i32 wmax = wx < 0 ? -wx : wx;
 		att_i32 wa = wy < 0 ? -wy : wy;
@@ -669,22 +690,24 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 	m->gyro_prev[1] = gyro_q10[1];
 	m->gyro_prev[2] = gyro_q10[2];
 
-	// 叠加比例纠正（Q15·Q15 → Q30 → Q10）。
-	// kp 已经是“Kp×trust”的 Q15 值；ex/ey/ez 是 Q15 叉积误差。
-	// 右移 20 位把 Q30 压回 Q10，再与陀螺角速度相加。
+	// 叠加比例纠正：kp 已是“增益×信任权重”的比例值（32768 表示 1.0），
+	// ex/ey/ez 是叉积误差（32768 表示 1.0 的正弦误差）。
+	// 乘积右移 20 位后换算成角速度计数（1024 表示 1 rad/s），
+	// 再与陀螺角速度相加。
 	// 有界 32 位无符号乘法 + 对称舍入；不再生成 64 位乘法。
 	wx += euler_corr_q10(kp, ex);
 	wy += euler_corr_q10(kp, ey);
 	wz += euler_corr_q10(kp, ez);
 
-	// q̇ = 0.5 × q ⊗ ω（Q24），用更新前的 q。
+	// q̇ = 0.5 × q ⊗ ω，用更新前的 q。
 	// 展开式：
 	//   t0 = -q1·wx - q2·wy - q3·wz
 	//   t1 =  q0·wx + q2·wz - q3·wy
 	//   t2 =  q0·wy - q1·wz + q3·wx
 	//   t3 =  q0·wz + q1·wy - q2·wx
-	// 每项先乘 0.5；用对称舍入，否则负角速度一侧会多积一点，
-	// 方波/往复输入 60 秒后会累积成可见的偏航漂移。
+	// 每项乘积右移一位，相当于乘 0.5 并降低一位定标；用对称舍入，
+	// 否则负角速度一侧会多积一点，方波/往复输入 60 秒后会累积成
+	// 可见的偏航漂移。
 	t0 = -euler_round_shift((att_i32)q1 * wx, 1) - euler_round_shift((att_i32)q2 * wy, 1)
 	     - euler_round_shift((att_i32)q3 * wz, 1);
 	t1 =  euler_round_shift((att_i32)q0 * wx, 1) + euler_round_shift((att_i32)q2 * wz, 1)
@@ -694,8 +717,9 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 	t3 =  euler_round_shift((att_i32)q0 * wz, 1) + euler_round_shift((att_i32)q1 * wy, 1)
 	     - euler_round_shift((att_i32)q2 * wx, 1);
 
-	// Δq = t × dt / 1.024e7（dt 单位 0.1ms）
-	// 整数除法会截断，余数累计到下一拍，避免缓慢旋转系统性偏慢
+	// Δq = t × dt / 1.024e7。t 把 q⊗ω 放大 2^24 倍，dt 以 100µs 计数；
+	// 1.024e7 = 10000 × 1024，同时完成 0.1ms→s 的换算和降到四元数增量定标。
+	// 整数除法会截断，余数累计到下一拍，避免缓慢旋转系统性偏慢。
 	{
 		att_i32 t[4];
 		att_i32 qn[4];
@@ -704,7 +728,8 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 		t[0] = t0; t[1] = t1; t[2] = t2; t[3] = t3;
 		qn[0] = q0; qn[1] = q1; qn[2] = q2; qn[3] = q3;
 		for (k = 0; k < 4; k++) {
-			// t 是 Q24，先对称舍入到 Q14 再乘 dt（余数由 dq_rem 补偿）
+			// t 放大 2^24 倍，先对称舍入到 2^14 定标再乘 dt；
+			// 被截掉的整数部分由 dq_rem 带到下一拍补偿。
 			att_i32 num = euler_round_shift(t[k], 10) * dt_100us;
 			att_i32 dq = num / 10000;
 #if C_EULER_DIV_OPT
@@ -745,9 +770,10 @@ att_u8 Euler_UpdateKp(euler_q_t *m, const att_i32 acc_mg[3], const att_i32 gyro_
 
 #endif /* C_ATT_KP_BENCH */
 
-// 静止判定：加速度模长在 0.70g..1.30g、三轴角速度 <0.1rad/s、
-// 相邻加速度样本变化 <60mg。只有连续满足 500ms 才允许初始化姿态。
-// 这样飞机放在桌上但有人碰、或正在缓慢转动时，不会用错误的重力方向初始化。
+// 静止判定：合加速度在 0.70g..1.30g、三轴角速度绝对值小于约 0.1rad/s、
+// 相邻加速度样本变化小于 60mg。单拍满足只说明本拍可计入静止窗口；
+// 调用者要求连续满足 500ms 才允许初始化姿态。
+// 这样飞机放在桌上但有人碰、或正在缓慢转动时，不会用错误的比力方向初始化。
 att_u8 Euler_IsStill(const att_i32 acc_mg[3], const att_i32 gyr_q10[3],
                      const att_i32 prev_acc[3], att_u8 have_prev)
 {
@@ -775,9 +801,8 @@ att_u8 Euler_IsStill(const att_i32 acc_mg[3], const att_i32 gyr_q10[3],
 	return 1;
 }
 
-// 从四元数取欧拉角，单位 0.01°；只用于显示/日志，控制内部仍用 q。
-//
-// 只取偏航角，避免每拍重复计算横滚/俯仰和开方；单位 0.01°。
+// 只取偏航角，单位 0.01°；用于显示/日志或偏航杆锁存，控制内部仍用 q。
+// 不计算横滚和俯仰，省掉每拍的开方。
 att_i32 Euler_GetYawDeg100(const euler_q_t *m)
 {
 	att_i32 q0 = m->q[0], q1 = m->q[1], q2 = m->q[2], q3 = m->q[3];
@@ -793,13 +818,14 @@ att_i32 Euler_GetYawDeg100(const euler_q_t *m)
 //   r00=1-2(q2²+q3²)，r10=2(q1q2+q0q3)，r20=2(q1q3-q0q2)
 //   r21=2(q2q3+q0q1)，r22=1-2(q1²+q2²)
 // 横滚=atan2(r21,r22)，俯仰=atan2(-r20,sqrt(1-r20²))，偏航=atan2(r10,r00)。
+// 右侧下沉横滚为正、抬头俯仰为正、俯视顺时针偏航为正，单位 0.01°。
 // 俯仰在 ±90° 附近本就奇异，显示值可能跳变，但 q 本身仍连续。
 void Euler_GetEulerDeg100(const euler_q_t *m, att_i32 *roll, att_i32 *pitch, att_i32 *yaw)
 {
 	att_i32 q0 = m->q[0], q1 = m->q[1], q2 = m->q[2], q3 = m->q[3];
 	att_i32 r00, r10, r20, r21, r22, root;
 
-	// R（机体 FRD → 水平系），Q15
+	// R（机体 FRD → 水平系），32768 表示 1.0
 	r00 = ATT_Q15_ONE - (att_i32)((((att_i32)q2 * q2 + (att_i32)q3 * q3)) >> 14);
 	r10 = (att_i32)((((att_i32)q1 * q2 + (att_i32)q0 * q3)) >> 14);
 	r20 = (att_i32)((((att_i32)q1 * q3 - (att_i32)q0 * q2)) >> 14);

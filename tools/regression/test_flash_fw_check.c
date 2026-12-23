@@ -1,6 +1,8 @@
 /*
- * 用真实 flash_fw_check 和 Flash 桩验证：
- * CRC 覆盖 fw_size-4，末尾 4 字节单独读，块<=256，所有读取在应用区内。
+ * 用真实 flash_fw_check 和 Flash 桩验证启动镜像校验：
+ * 应用区基址 0x4000、最大 0xB000 字节；CRC 覆盖 fw_size-4，
+ * 末尾 4 字节单独读取；每次读取不超过 256 字节，且不得越出应用区。
+ * 任何越界或坏 CRC 都必须拒绝，防止把损坏镜像判为可启动。
  */
 #include <stdio.h>
 #include <string.h>

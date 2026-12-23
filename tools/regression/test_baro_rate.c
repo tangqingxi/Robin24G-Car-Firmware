@@ -1,3 +1,9 @@
+/*
+ * 气压采样率与时序统计回归。
+ * 配置速率单位 Hz，过采样为倍数；服务时间的输入为系统 tick（24 MHz），
+ * 阶段耗时和剩余预算单位为 µs。覆盖压力/温度配置、重试、延后、
+ * 重试耗尽、阶段号和统计计数，防止把普通等待误计为延后。
+ */
 #include <stdio.h>
 #include "BaroMeasure.h"
 #include "BaroFixed.h"
@@ -46,13 +52,13 @@ int main(void)
 		printf("FAIL temp rate=%d over=%d start=%d\n", t_rate, t_over, start_mode);
 		return 1;
 	}
-	// 普通等待不计 defer。
+	// 未到采样时刻的普通等待不计入 defer，避免诊断统计失真。
 	(void)BaroMeasure_Service(0, 0);
 	if (BaroMeasure_GetDeferCount() != 0) {
 		printf("FAIL ordinary wait defer=%u\n", BaroMeasure_GetDeferCount());
 		return 1;
 	}
-	// 状态寄存器读取失败：只加 read_fail。
+	// 状态寄存器读取失败：只加 read_fail，不能同时误计 not_ready。
 	ready_ret = 1;
 	ready_bits = 0;
 	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ,
@@ -63,7 +69,7 @@ int main(void)
 			   BaroMeasure_GetReadFailCount(), BaroMeasure_GetNotReadyCount());
 		return 1;
 	}
-	// 读取成功但压力未就绪：只加 not_ready。
+	// 读取成功但压力未就绪：只加 not_ready，与读失败区分。
 	ready_ret = 0;
 	ready_bits = 0;
 	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ
@@ -76,7 +82,7 @@ int main(void)
 			   BaroMeasure_GetNotReadyCount(), BaroMeasure_GetReadFailCount());
 		return 1;
 	}
-	// 到期但余量不足才加 defer。
+	// 已到期但本拍剩余时间不足以完成读取时才加 defer。
 	(void)BaroMeasure_Service(5u * CLOCK_SYS_CLOCK_HZ
 							  + 2u * CLOCK_SYS_CLOCK_HZ / TEST_EXPECTED_HZ,
 							  5u * CLOCK_SYS_CLOCK_HZ

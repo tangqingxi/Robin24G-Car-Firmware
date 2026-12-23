@@ -49,6 +49,49 @@ HEIGHT_CSV_FIELDS = [
 ]
 
 GAP_S = 0.35
+# D7 使用压力样本序号，重复值表示样本没有更新。
+_D7_PAIRS = ("notready retry_exhaust status_fail pressure_fail temp_fail temp_updates "
+             "defer pressure_reads temp_expired pressure_late comp_fail retry_ok "
+             "temp_age_ms pressure_age_ms").split()
+_D7_BITS = "armed altitude vert_valid hold_available alt_valid target_valid alloc_valid pwm_on".split()
+for field in _D7_PAIRS + _D7_BITS + ["ready_reg", "phase", "step", "readfail", "retry_now"]:
+    if field not in HEIGHT_CSV_FIELDS:
+        HEIGHT_CSV_FIELDS.append(field)
+
+# D8 每帧为同一控制拍的时间戳，24 个计数为 1 微秒。各字段为相邻采样点的时间差。
+_D8_STAGES = ("rc_imu_us attitude_est_us vertical_safe_us manual_us altitude_us "
+              "thrust_us att_ctrl_us rate_ctrl_us allocator_us pwm_us baro_us telemetry_us").split()
+HEIGHT_CSV_FIELDS.extend(_D8_STAGES + [
+    "pre_i2c_us", "imu_i2c_us", "imu_post_us",
+    "loop_us", "entry_late_us", "baro_budget_us", "ctrl_hz", "missed_delta",
+])
+
+
+def parse_d8(line):
+    """按无符号差值解码计时点，保留负余量以区分超时与余量不足。"""
+    if len(line) != 123 or any(c not in "0123456789abcdefABCDEF" for c in line[3:]):
+        return None
+    w = [int(line[i:i+8], 16) for i in range(3, 123, 8)]
+    late = w[14] >> 16
+    rec = dict(kind=line[:2], tick=w[0], seq=w[13] >> 16, missed=w[13] & 65535,
+               entry_late_us=late, step=(w[14] >> 8) & 255)
+    rec.update({k: (w[14] >> i) & 1 for i, k in enumerate(_D7_BITS)})
+    if line.startswith("D9,"):
+        # 前四段为相对计数，每秒 24000000 计数，恢复原始时间戳后复用统计。
+        a, b, c, d = w[1] >> 16, w[1] & 65535, w[2] >> 16, w[2] & 65535
+        rec.update(pre_i2c_us=round(a/24, 3), imu_i2c_us=round(b/24, 3),
+                   imu_post_us=round(c/24, 3))
+        w[1] = (w[0] + a + b + c) & 0xffffffff
+        w[2] = (w[1] + d) & 0xffffffff
+    for i, field in enumerate(_D8_STAGES):
+        rec[field] = round(((w[i+1] - w[i]) & 0xffffffff) / 24, 3)
+    rec["loop_us"] = round(((w[12] - w[0]) & 0xffffffff) / 24, 3)
+    # 迟到满一拍时主循环重排下一拍，按新的截止时间计算。
+    budget = 5000 - (late if late < 5000 else 0)
+    rec["baro_budget_us"] = round(budget - ((w[10] - w[0]) & 0xffffffff) / 24, 3)
+    return rec
+
+
 CSV_KEYS = [k for k in HEIGHT_CSV_FIELDS
             if k not in ("recv_s", "recv_epoch", "rel_s", "kind", "tick",
                          "seq", "gap")]
@@ -331,6 +374,18 @@ def parse_baro_comp_line(line):
 
 
 def parse_line(line):
+    if line.startswith(("D8,", "D9,")):
+        return parse_d8(line)
+    if line.startswith("D7,"):
+        if len(line) != 91 or any(c not in "0123456789abcdefABCDEF" for c in line[3:]):
+            return None
+        w = [int(line[i:i+8], 16) for i in range(3, 91, 8)]
+        rec = dict(kind="D7", tick=w[0], seq=w[1], ready_reg=hex(w[9] >> 24),
+                   phase=(w[9] >> 16) & 255, step=(w[9] >> 8) & 255,
+                   readfail=w[10] >> 16, retry_now=w[10] & 65535)
+        rec.update(zip(_D7_PAIRS, [n for x in w[2:9] for n in (x >> 16, x & 65535)]))
+        rec.update({k: (w[9] >> i) & 1 for i, k in enumerate(_D7_BITS)})
+        return rec
     if line.startswith("BC1,"):
         rec = parse_baro_comp_line(line)
         if rec:
@@ -405,6 +460,7 @@ class HeightEstWorker(threading.Thread):
         self.last_bf = None
         self.last_mk = None
         self.last_k6 = None
+        self.last_d8 = None
         self.error = ""
         self.start_wall = time.time()
         self._buf = b""
@@ -418,7 +474,16 @@ class HeightEstWorker(threading.Thread):
         rec["recv_s"] = round(now - self.start_wall, 6)
         rec["recv_epoch"] = round(now, 3)
         rec["rel_s"] = round(self.clock.add(rec["tick"]), 6)
-        prev_seq = self.last_seq.get(kind)
+        # 两种诊断帧的序号分别来自气压采样和实际执行的控制拍，不是串口帧号。
+        if kind in ("D8", "D9"):
+            old = self.last_d8
+            if old is not None:
+                ticks = (rec["tick"] - old["tick"]) & 0xffffffff
+                if 0 < ticks < 24000000 * 5:
+                    rec["ctrl_hz"] = round(((rec["seq"] - old["seq"]) & 65535) * 24000000 / ticks, 2)
+                    rec["missed_delta"] = (rec["missed"] - old["missed"]) & 65535
+            self.last_d8 = rec
+        prev_seq = None if kind in ("D7", "D8", "D9") else self.last_seq.get(kind)
         prev_rel = self.last_rel.get(kind)
         if prev_seq is not None and rec["seq"] != prev_seq + 1:
             self.seq_gaps += 1
@@ -487,6 +552,8 @@ class HeightEstWorker(threading.Thread):
                                 self.bad += 1
                             continue
                         self._accept(rec, writer)
+                        if rec["kind"] in ("D7", "D8", "D9"):
+                            continue  # 诊断数据只写入同一张表，不影响实时曲线。
                         try:
                             self.queue.put_nowait(rec)
                         except queue.Full:
@@ -1368,7 +1435,7 @@ def run_baro_comp(args, serial_source, pick_port):
     source = serial_source(port_name, args.baud)
     q = queue.Queue(maxsize=8000)
     worker = HeightEstWorker(source, csv_path, q, args.duration)
-    print(f"数据源：{port_name}（B6 + K6；旧 PM/BH/BI/BC1 仅作兼容）")
+    print(f"数据源：{port_name}（B6 + K6 + D7 + D8 + D9；旧 PM/BH/BI/BC1 仅作兼容）")
     print(f"高度/气压 CSV：{csv_path}")
     print("提示：B6 提供温补压力和 HB，K6 提供闭环高度/垂速；"
           "上图 K6 高度、中图 B6 HB、下图 K6 垂速；打开即采集，关窗保存。")
@@ -1387,4 +1454,4 @@ def run_baro_comp(args, serial_source, pick_port):
             pass
     print(f"高度/气压 CSV：{csv_path}（{worker.records} 条，"
           f"B6 {worker.counts.get('B6', 0)}，K6 {worker.counts.get('K6', 0)}，"
-          f"无法识别 {worker.bad} 行）")
+          f"D7 {worker.counts.get('D7', 0)}，D8 {worker.counts.get('D8', 0)}，D9 {worker.counts.get('D9', 0)}，无法识别 {worker.bad} 行）")

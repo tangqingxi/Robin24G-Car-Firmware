@@ -48,11 +48,15 @@ FTA 按实际 PWM 反算总推力/力矩与分配差额；步骤与判据见 `TH
 截止频率按 Hz 填写。`FlightTuning.h` 变化后，IDE 构建会先重跑
 `gen_vertical_alpha.py`，再重编飞控对象；普通 Build 即可更新固件。
 
-## 台架诊断固件（四个独立 BIN）
+## 台架诊断固件（八个独立 BIN）
 
 | 用途 | 镜像 | 说明 |
 |---|---|---|
 | 偏航零偏测量 | [Robin_24G_Car_yaw_bias_bench.bin](versions/yaw_bias_bench/Robin_24G_Car_yaw_bias_bench.bin) | [YAW_BIAS_BENCH.md](versions/yaw_bias_bench/YAW_BIAS_BENCH.md) |
+| D9 电机分配、PWM 反解及 IMU 分段计时 | [Robin_24G_Car_loop_timing_D9_fast2.bin](versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D9_fast2.bin) | [对比方法](versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md) |
+| D8 Fast 姿态及角速度定点运算对比 | [Robin_24G_Car_loop_timing_D8_fast.bin](versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8_fast.bin) | [对比方法](versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md) |
+| D8 飞控时序与气压预算诊断 | [Robin_24G_Car_loop_timing_D8.bin](versions/allocator_perf_bench/Robin_24G_Car_loop_timing_D8.bin) | [采集与字段说明](versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md) |
+| D7 气压采样状态诊断 | [Robin_24G_Car_D7_3B96B20F.bin](versions/allocator_perf_bench/Robin_24G_Car_D7_3B96B20F.bin) | [采集与字段说明](versions/allocator_perf_bench/FLIGHT_LOOP_TIMING.md) |
 | 饱和性能测量 | [Robin_24G_Car_allocator_perf_bench.bin](versions/allocator_perf_bench/Robin_24G_Car_allocator_perf_bench.bin) | [ALLOCATOR_PERF_BENCH.md](versions/allocator_perf_bench/ALLOCATOR_PERF_BENCH.md) |
 | 姿态估计 Kp 对比（停桨） | [Robin_24G_Car_att_kp_bench.bin](versions/att_kp_bench/Robin_24G_Car_att_kp_bench.bin) | [ATT_KP_BENCH.md](versions/att_kp_bench/ATT_KP_BENCH.md) |
 | 姿态估计 Kp 对比（带桨 2.0/6.0/10.0） | [Robin_24G_Car_att_kp_bench_motor_on.bin](versions/att_kp_bench_motor_on/Robin_24G_Car_att_kp_bench_motor_on.bin) | [ATT_KP_BENCH_MOTOR_ON.md](versions/att_kp_bench_motor_on/ATT_KP_BENCH_MOTOR_ON.md) |

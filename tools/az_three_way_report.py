@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""三种 AZ 方案回放汇总：冻结尖峰、静置假垂速、HB 高度对照。"""
+"""三种 AZ 方案回放汇总：冻结尖峰、静置假垂速、HB 高度对照。
+
+对比原始值、3 点中值、自适应加权中值三种处理：
+  - 原始 AZ 与中值 AZ 的单位为 mm/s²（1000 mm/s² = 1 m/s²）；
+  - 由 AZ 对时间积分得到垂速，结果换算成 m/s；
+  - HB 为气压高度，原始单位 mm，脚本内除以 1000 换算成 m。
+输入为无桨采样块（环形缓冲）与 azhb 同步 CSV；输出每个场景的
+AZ 峰值、积分速度峰值或静置漂移，供三种方案横向比较。
+"""
 import csv
 import math
 import statistics
@@ -14,10 +22,17 @@ OUT = ROOT / r"data\archive\az_sample_20261127\replay_summary.csv"
 
 
 def median3(v):
+    """取最近 3 个点的中值；不足 3 个点时取最后一点。"""
     return sorted(v[-3:])[1] if len(v) >= 3 else v[-1]
 
 
 def scheme_values(vals, name):
+    """按方案处理 AZ 序列（单位保持输入单位，mm/s²）。
+
+    raw：原样；median：3 点中值；adaptive：在中值基础上乘权重 w。
+    偏差超过 1200 mm/s²（1.2 m/s²）视为冲击，权重快速降到 0.15~；
+    平稳时权重缓慢回升，最多到 1.0，以避免尖峰进入积分。
+    """
     out, w = [], 1.0
     for v in vals:
         med = median3(vals[:len(out) + 1])
@@ -28,9 +43,9 @@ def scheme_values(vals, name):
         else:
             x = med * w
             if abs(v - med) > 1200.0:
-                w = max(0.15, w * 0.7)
+                w = max(0.15, w * 0.7)     # 冲击：抑制尖峰
             else:
-                w = min(1.0, w * 1.05)
+                w = min(1.0, w * 1.05)     # 平稳：逐步恢复
         out.append(x)
     return out
 

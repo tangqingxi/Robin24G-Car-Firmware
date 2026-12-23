@@ -2,6 +2,23 @@
 # -*- coding: utf-8 -*-
 """姿态估计 Kp 在线对比采集：ATTK 二进制帧 → 实时窗口 + CSV。
 
+固件同时跑三组互补滤波姿态估计（Kp 不同），每帧给出三组四元数与角速度。
+帧为小端结构体，按版本长度/字段递增：
+  v1 91 B：含 tick、dt_us、valid、三轴加速度、三轴角速度、三组四元数、
+           Kp、跳帧/UART 丢包计数、整拍最大耗时、序号
+  v2 95 B：追加长间隔计数
+  v3 104 B：追加四路 PWM 与解锁标志
+
+字段单位与编码（在此集中说明）：
+  tick        板端 24 MHz 计数（u32），用于计算采样间隔
+  dt_us       相邻帧间隔（µs）
+  ax/ay/az    加速度（mg，即 1/1000 g；1000 mg = 1 g = 9.80665 m/s²）
+  gx/gy/gz    角速度（整数，1024 计数 = 1 rad/s ≈ 57.30 °/s）
+  q*_w..z     四元数（32768 表示 1.0）
+  kp*         姿态估计增益（32768 表示 1.0；本工具按 1/s 量纲标注）
+  pwm*        电机 PWM 计数
+  valid 位0/1/2 = 三组姿态有效，位3 = 本样本有效
+
 用法：
   python tools\\uart_sensor_monitor.py --att-kp --port COM14
   python tools\\uart_sensor_monitor.py --att-kp --simulate --duration 10
@@ -27,6 +44,9 @@ ATTK_HDR_V2 = "<4sIIB3h3h12i3i5H"
 ATTK_MAGIC_V3 = b"ATK\x03"
 ATTK_LEN_V3 = 104
 ATTK_HDR_V3 = "<4sIIB3h3h12i3i5H4HB"
+# 三组曲线的默认 Kp 标签、定点值和颜色；
+# 定点值 32768 表示 1.0，因此 65536/196608/327680 分别对应 Kp=2.0/6.0/10.0。
+# 收到帧后曲线标签会改用帧内实际上报的 Kp，这里的值只用于开窗时占位。
 KP_GROUPS = (
     ("2.0", 65536, "#1f77b4"),
     ("6.0", 196608, "#2ca02c"),
@@ -58,7 +78,7 @@ def default_csv_path():
 
 
 def quat_q15_to_deg(q):
-    """Q15 四元数 → (roll, pitch) °，与机载姿态约定一致。"""
+    """四元数（32768 表示 1.0）→ (roll, pitch)，单位 °，与机载姿态约定一致。"""
     w, x, y, z = (v / 32768.0 for v in q)
     roll = math.degrees(math.atan2(2.0 * (w * x + y * z),
                                    1.0 - 2.0 * (x * x + y * y)))
@@ -68,7 +88,12 @@ def quat_q15_to_deg(q):
 
 
 def parse_attk(frame):
-    """解析 ATTK v1（91）/v2（95）/v3（104）帧；不匹配返回 None。"""
+    """解析 ATTK v1（91）/v2（95）/v3（104）帧；不匹配返回 None。
+
+    加速度原始值为 mg，换算成 g 时除以 1000；
+    角速度为 1/1024 rad/s 的整数，换算成 °/s 时乘 180/(π·1024)；
+    四元数与 Kp 的定点 1.0 均为 32768，CSV 同时保留原始整数便于复核。
+    """
     if len(frame) < 4:
         return None
     if frame[:4] == ATTK_MAGIC_V1:
@@ -106,10 +131,13 @@ def parse_attk(frame):
     qs = [(q00, q01, q02, q03), (q10, q11, q12, q13),
           (q20, q21, q22, q23)]
     angles = [quat_q15_to_deg(q) for q in qs]
+    # 加速度三轴为 mg，模长除以 1000 得 g（1 g = 9.80665 m/s²）
     acc_g = math.sqrt(ax * ax + ay * ay + az * az) / 1000.0
+    # 角速度整数 1024 计数 = 1 rad/s，乘 180/π 得 °/s
     dps = [g * 180.0 / (math.pi * 1024.0) for g in (gx, gy, gz)]
     rec = {
         "tick": tick, "dt_us": dt_us, "valid_mask": valid,
+        # valid 位低三位分别对应三组姿态，位3 表示本样本整体有效
         "sample_valid": 1 if valid & 0x08 else 0,
         "group0_valid": 1 if valid & 0x01 else 0,
         "group1_valid": 1 if valid & 0x02 else 0,
@@ -174,6 +202,8 @@ class AttKpWorker:
                     continue
                 buf += data
                 while True:
+                    # 三种版本帧头可能同时存在：取缓冲区里最靠前的一个，
+                    # 帧不完整时保留在 buf 等下一块数据
                     i1 = buf.find(ATTK_MAGIC_V1)
                     i2 = buf.find(ATTK_MAGIC_V2)
                     i3 = buf.find(ATTK_MAGIC_V3)
@@ -255,7 +285,7 @@ class AttKpSampleSource:
     def _q(self, roll_deg):
         r = math.radians(roll_deg)
         cr, sr = math.cos(r / 2.0), math.sin(r / 2.0)
-        # 只有 roll，pitch=0；Q15。
+        # 只有 roll，pitch=0；四元数定点 1.0 对应 32768。
         return [int(round(cr * 32768.0)), int(round(sr * 32768.0)),
                 0, 0]
 
@@ -274,10 +304,13 @@ class AttKpSampleSource:
                 self.roll[i] += (want - self.roll[i]) * rate * self.dt
             qs = [self._q(r) for r in self.roll]
             roll_rad = math.radians(self.roll[0])
+            # 加速度以 mg 为单位（1000 mg = 1 g），静止时模长约 1 g
             ax = 0
             ay = int(1000.0 * math.sin(roll_rad))
             az = int(-1000.0 * math.cos(roll_rad))
+            # 角速度按 1024 计数 = 1 rad/s 生成
             gyro = int((want - self.roll[0]) * 1024.0)
+            # 板端 tick 为 24 MHz 计数
             tick = int(t * 24000000.0) & 0xFFFFFFFF
             long_gaps = 1 if t >= 7.5 else 0
             dt_us = 120000 if (7.5 <= t < 7.55) else 5000
@@ -344,11 +377,13 @@ class AttKpMonitor(BaseMonitor):
         self.hist_t.append(t)
         sample_ok = rec["sample_valid"]
         for i in range(3):
+            # 某组无效时填 NaN，曲线断开而不是画到 0，避免误读
             ok = sample_ok and rec[f"group{i}_valid"]
             self.hist_roll[i].append(float(rec[f"roll_{i}_deg"])
                                      if ok else float("nan"))
             self.hist_pitch[i].append(float(rec[f"pitch_{i}_deg"])
                                       if ok else float("nan"))
+        # 滚动窗口：只保留最近 window 秒的数据
         cut = t - self.window
         while self.hist_t and self.hist_t[0] < cut:
             self.hist_t.pop(0)

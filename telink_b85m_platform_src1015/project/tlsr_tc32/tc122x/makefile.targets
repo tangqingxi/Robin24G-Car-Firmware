@@ -1,4 +1,7 @@
 # IoT Studio 重新生成的 Makefile 通过 ../makefile.targets 引入本文件。
+# 仅在构建 Robin_24G_Car_Flash.bin 时追加以下规则，避免影响其它目标。
+# 生成顺序：FlightTuning.h 变化 -> 先生成整数系数头 -> 再编译读取这些头的对象；
+# 最后链接 ELF、跑 64 位乘除运行库门禁，通过后才允许生成可烧录 BIN。
 ifneq ($(filter Robin_24G_Car_Flash.bin,$(FLASH_IMAGE)),)
 FLIGHT_DIR := ../../../../demo/vendor/Robin_24G_Car/flight
 TUNING_HDR := $(FLIGHT_DIR)/FlightTuning.h
@@ -11,8 +14,16 @@ MANUAL_OBJ := ./vendor/Robin_24G_Car/flight/ManualSetpoint.o
 ALT_TUNING_HDR := $(FLIGHT_DIR)/control/AltitudeMcPosControlTuning.h
 ALT_TUNING_GEN := ../../../../../tools/gen_altitude_control.py
 ALT_CTRL_OBJ := ./vendor/Robin_24G_Car/flight/control/Altitude_mc_pos_control.o
+ATT_THRUST_OBJ := ./vendor/Robin_24G_Car/flight/control/AttitudeThrustSetpoint.o
+MC_TUNING_HDR := $(FLIGHT_DIR)/control/McControlTuning.h
+MC_TUNING_GEN := ../../../../../tools/gen_mc_control.py
+MC_ATT_OBJ := ./vendor/Robin_24G_Car/flight/control/McAttControl.o
+MC_RATE_OBJ := ./vendor/Robin_24G_Car/flight/control/McRateControl.o
+ALLOC_OBJ := ./vendor/Robin_24G_Car/flight/control/ControlAllocator.o
+PWM_SET_OBJ := ./vendor/Robin_24G_Car/flight/control/MotorPwmSetpoint.o
 
-# 修改高度截止频率时先生成 Q16 系数，再编译估计器；
+# 依赖顺序：FlightTuning.h 的截止频率 -> 垂向高度低通系数头 -> 估计器对象。
+# 修改截止频率后先生成系数再编译，避免目标文件仍用旧系数。
 # 调参宏变化后重编全部飞控对象。
 $(VERTICAL_ALPHA_HDR): $(TUNING_HDR) $(VERTICAL_ALPHA_GEN)
 	@echo 'Generating: $@'
@@ -20,7 +31,8 @@ $(VERTICAL_ALPHA_HDR): $(TUNING_HDR) $(VERTICAL_ALPHA_GEN)
 
 $(VERTICAL_EST_OBJ): $(VERTICAL_ALPHA_HDR) $(FLIGHT_DIR)/estimation/BaroFit.h
 
-# 手动给定参数用物理单位填写，构建时换算成整数定点常量。
+# 手动给定参数用物理单位填写；依赖 FlightTuning.h 和 model.h（重力），
+# 构建时换算成整数常量，再编译 ManualSetpoint。
 $(MANUAL_TUNING_HDR): $(TUNING_HDR) $(FLIGHT_DIR)/model.h $(MANUAL_TUNING_GEN)
 	@echo 'Generating: $@'
 	python "$(MANUAL_TUNING_GEN)" --flight-tuning "$(TUNING_HDR)" --model "$(FLIGHT_DIR)/model.h" --out "$@"
@@ -32,12 +44,23 @@ $(ALT_TUNING_HDR): $(TUNING_HDR) $(ALT_TUNING_GEN)
 	python "$(ALT_TUNING_GEN)" --flight-tuning "$(TUNING_HDR)" --out "$@"
 
 $(ALT_CTRL_OBJ): $(ALT_TUNING_HDR) $(FLIGHT_DIR)/ManualSetpoint.h $(FLIGHT_DIR)/control/Altitude_mc_pos_control.h
+$(ATT_THRUST_OBJ): $(FLIGHT_DIR)/control/AttitudeThrustSetpoint.h $(FLIGHT_DIR)/ManualSetpoint.h $(FLIGHT_DIR)/control/Altitude_mc_pos_control.h $(FLIGHT_DIR)/model.h
+
+$(MC_TUNING_HDR): $(TUNING_HDR) $(MC_TUNING_GEN)
+	@echo 'Generating: $@'
+	python "$(MC_TUNING_GEN)" --flight-tuning "$(TUNING_HDR)" --out "$@"
+
+$(MC_ATT_OBJ): $(MC_TUNING_HDR) $(FLIGHT_DIR)/control/AttitudeThrustSetpoint.h
+$(MC_RATE_OBJ): $(MC_TUNING_HDR) $(FLIGHT_DIR)/FlightTuning.h $(FLIGHT_DIR)/model.h
+$(ALLOC_OBJ): $(FLIGHT_DIR)/control/ControlAllocator.h $(FLIGHT_DIR)/control/MotorMixer.h $(FLIGHT_DIR)/model.h
+$(PWM_SET_OBJ): $(FLIGHT_DIR)/control/MotorPwmSetpoint.h $(FLIGHT_DIR)/control/ControlAllocator.h $(FLIGHT_DIR)/control/MotorMixer.h $(FLIGHT_DIR)/model.h
 $(OBJS): $(TUNING_HDR) $(FLIGHT_DIR)/FlightConfig.h ../.cproject
 
 TC_PLATFORM_SDK_122X.elf: ../.cproject
 
 # 用同一批对象和同一组链接参数重新链接一次，生成可追溯的 map。
-# 重新链接的 ELF 只用于取 map，不覆盖正式 ELF；构建后可对比字节。
+# 重新链接的 ELF 只用于取 map，不覆盖正式 ELF；构建后可对比字节，
+# 以免 map 与最终交付镜像不一致。
 FLIGHT_MAP := Robin_24G_Car_Flash.map
 FLIGHT_MAP_ELF := vertical_map_check.elf
 
@@ -47,7 +70,8 @@ $(FLIGHT_MAP): TC_PLATFORM_SDK_122X.elf
 	-rm -f "$(FLIGHT_MAP_ELF)"
 
 # IoT Studio 普通构建也执行 ELF 64 位乘除运行库门禁。
-# 每次 ELF 变化后扫描一次，失败时 make 直接停止，不再生成交付镜像。
+# 每次 ELF 变化后扫描一次，防止把调用 64 位乘除运行库的镜像交付出去；
+# 失败时 make 直接停止，并删除旧 BIN，不再生成可烧录镜像。
 ELF_GATE_PY := ../../../../../tools/check_tc32_elf.py
 ELF_GATE_STAMP := flight_elf_gate.stamp
 
@@ -57,7 +81,7 @@ $(ELF_GATE_STAMP): TC_PLATFORM_SDK_122X.elf $(ELF_GATE_PY)
 	python "$(ELF_GATE_PY)" --elf "TC_PLATFORM_SDK_122X.elf"
 	@touch "$(ELF_GATE_STAMP)"
 
-# 门禁放在生成 BIN 之前；失败时 make 停止，不会留下可烧录文件。
+# 门禁作为 BIN 的前置依赖；失败时 make 停止，不会留下可烧录文件。
 Robin_24G_Car_Flash.bin: $(ELF_GATE_STAMP)
 post-build: $(FLIGHT_MAP) $(ELF_GATE_STAMP)
 

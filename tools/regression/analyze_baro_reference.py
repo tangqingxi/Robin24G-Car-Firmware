@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""仅气压高度/垂速参考与 AZ/HB 融合输出对比。"""
+"""仅气压高度/垂速参考与 AZ/HB 融合输出对比。
+
+高度单位 m，垂速单位 m/s；输出每段日志的均值、标准差和峰峰值，
+用于判断融合输出是否比纯气压参考更平滑、是否引入偏差。
+读取 data/logs 下的固定日志，运行时需保证文件存在。
+"""
 import csv
 import math
 import sys
@@ -24,7 +29,8 @@ for path in FILES:
     hb = [r for r in rows if r["kind"] == "HBV"]
     vf = [r for r in rows if r["kind"] == "VF"]
     h = [(float(r["rel_s"]), float(r["hb_m"])) for r in hb]
-    # 用真实样本时间戳做相邻差分，得到仅气压垂速。
+    # 用真实样本时间戳做相邻差分，得到仅气压垂速（m/s）；
+    # dt<=0 的重复时间戳必须跳过，避免除零或假速度。
     vb = []
     for i in range(1, len(h)):
         dt = h[i][0] - h[i - 1][0]

@@ -5,7 +5,8 @@
 #define RF_DATA_MAX 0x1C00
 #define RF_DATA_MID 0x1000
 
-// 与旧 RxdDataConvert 相同的中心/比例换算，先校验再调用。
+// 通道换算：原始值 0x0400..0x1C00 以 0x1000 为中位，先减中位再除以 10，
+// 得到满行程 ±307 的杆量（±3072/10）。调用前已确保原始值在范围内。
 static int rc_convert(unsigned short raw)
 {
 	int v = (int)raw - RF_DATA_MID;
@@ -29,9 +30,11 @@ void RcInput_Init(RcInput *rc)
 }
 
 /*
- * 一包解码完成后的入口。任何包先刷新链路和 key；随后才判断
- * 全零心跳/原始值越界/有效摇杆。key 事件由 FlightSafety 在包路径消费，
- * 所以这里即使 packet_valid=0 也返回 key。
+ * 一包解码完成后的入口。先无条件刷新链路时刻和 key（任意包都证明链路存在），
+ * 再区分全零心跳、原始值越界和有效摇杆。
+ * 全零心跳只刷新链路/按键，保留上一次的摇杆 cmd，避免把心跳误当成回中。
+ * 原始值越界时丢弃本包摇杆，但不丢弃 key；key 仍由 FlightSafety 在包路径
+ * 消费，所以即使 packet_valid=0 也把 key 返回给调用方。
  */
 RcInputEvent RcInput_OnPacket(RcInput *rc, unsigned short thr,
 							  unsigned short rot, unsigned short fb,
@@ -71,7 +74,10 @@ RcInputEvent RcInput_OnPacket(RcInput *rc, unsigned short thr,
 		return ev;
 	}
 
-	// 实机确认映射：FB→油门、LR→偏航、Throttle→俯仰、Rotation→横滚(-1)
+	// 实机确认的通道映射：前后杆(FB)→油门，左右杆(LR)→偏航，
+	// 油门通道(Throttle)→俯仰，旋转通道(Rotation)→横滚。
+	// 电位器实际接线使“右转”对应原始值变小，因此横滚取反，
+	// 保证推右得到正横滚（右滚）。
 	rc->cmd[0] = rc_convert(fb);
 	rc->cmd[1] = rc_convert(lr);
 	rc->cmd[2] = rc_convert(thr);
@@ -89,7 +95,9 @@ RcInputEvent RcInput_OnPacket(RcInput *rc, unsigned short thr,
 	return ev;
 }
 
-// 两种超时保持原毫秒数：有效摇杆 200ms、链路 500ms。
+// 两种超时按物理毫秒数定义，不随控制周期缩放：有效摇杆 200 ms
+// （40 个 5 ms 控制拍）、链路失联 500 ms（100 个控制拍）。
+// 只有收到过对应包（have_pkt/have_link）才开始计时。
 void RcInput_UpdateTimeouts(RcInput *rc, unsigned int now)
 {
 	if (rc->have_link

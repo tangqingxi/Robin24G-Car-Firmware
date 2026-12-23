@@ -1,0 +1,284 @@
+--- a/telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightLoop.c
++++ b/telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/FlightLoop.c
+@@ -394,6 +394,11 @@
+ 	FlightSafety_Apply(&s_fl.safety, &mix);
+ }
+ 
++// 本拍各阶段结束时间戳。无符号相减跨越计数器回绕，24 个时钟计数为 1 微秒。
++extern u32 bd_state;
++extern u32 perf_marks[15];
++extern void PerfSend(u32 now);
++static u16 perf_count;
+ void FlightLoop_Process(void)
+ {
+ 	// 固定顺序：遥控/安全门 → IMU/姿态 → 垂向估计 → 故障判定
+@@ -422,6 +427,8 @@
+ 		return;
+ 	}
+ 
++	perf_marks[0] = now;
++	perf_count++;
+ 	planned = s_fl.next_tick;
+ 	s_fl.next_tick = planned + FLIGHT_PERIOD_TICKS;
+ 
+@@ -454,6 +461,7 @@
+ 	{
+ 		ImuSample imu;
+ 		u8 read_fail = ImuMeasure_Update(&s_fl.imu, &imu);
++	perf_marks[1] = clock_time();
+ 
+ 		if (read_fail) {
+ 			s_pwm_output_started = 0;
+@@ -483,6 +491,7 @@
+ 			}
+ 		}
+ 	}
++perf_marks[2] = clock_time();
+ #ifdef FLIGHT_STARTUP_TEST
+ 	s_replay_att_updated = att_updated;
+ #endif
+@@ -498,6 +507,7 @@
+ 	// 已就绪后突然停更记姿态故障。锁定会立即清 armed 并写四路 0。
+ 	FlightSafety_UpdateFaults(&s_fl.safety, s_fl.rc.link, s_fl.rc.cmd_ok,
+ 							  att_updated);
++	perf_marks[3] = clock_time();
+ 	if (!s_fl.safety.armed) {
+ 		s_pwm_output_started = 0;
+ 	}
+@@ -511,6 +521,7 @@
+ 							   && AttitudeEstimate_IsReady(&s_fl.attitude)),
+ 						  h_q16, v_up_q16, vert_valid,
+ 						  &s_manual_sp_out);
++	perf_marks[4] = clock_time();
+ 
+ 	/*
+ 	 * 只有 Altitude 模式运行垂向 P–PID。已经处于 Altitude 且只是短时
+@@ -548,9 +559,11 @@
+ 		}
+ 	}
+ 
++	perf_marks[5] = clock_time();
+ 	// 同拍统一姿态/推力给定：Stabilized 复制手动给定，Altitude 耦合解算。
+ 	AttitudeThrustSetpoint_Update(s_flight_mode, &s_manual_sp_out,
+ 								  &s_altitude_out, &s_att_thrust_out);
++	perf_marks[6] = clock_time();
+ 
+ 	/*
+ 	 * 姿态外环 → 角速度内环。
+@@ -570,11 +583,13 @@
+ 							&& (pwm[0] || pwm[1] || pwm[2] || pwm[3]));
+ 		McAttControl_Update(att ? att->q : NULL, att_ok,
+ 							&s_att_thrust_out, &s_mc_att_out);
++	perf_marks[7] = clock_time();
+ 		McRateControl_Update(&s_mc_rate, s_flight_mode,
+ 							 (u8)s_fl.safety.armed, integrate,
+ 							 s_mc_att_out.omega_d_q10,
+ 							 s_mc_att_out.valid, s_fl.rate,
+ 							 att_dt_ticks, att_updated, &s_mc_rate_out);
++	perf_marks[8] = clock_time();
+ 	}
+ 
+ 	// 总推力和三轴力矩必须同拍有效；任一失效时传入无效标志，四路清零。
+@@ -583,16 +598,26 @@
+ 							(u8)(s_att_thrust_out.valid
+ 								 && s_mc_rate_out.valid),
+ 							&s_alloc_out);
++	perf_marks[9] = clock_time();
+ 
+ 	// 四路目标推力 → PWM，再由 FlightSafety 统一决定是否写入硬件。
+ 	flight_output();
++	perf_marks[10] = clock_time();
+ 
+ #if C_FLIGHT_BARO_EN
+ 	flight_baro_step();
++	perf_marks[11] = clock_time();
+ 	{
+ 		u16 pwm[4];
+ 
+ 		FlightSafety_GetPwm(&s_fl.safety, pwm);
++		// 记录本拍安全门与控制有效标志。
++		extern u32 bd_state;
++		bd_state = (s_fl.safety.armed ? 1u : 0u)
++			| (s_flight_mode == FLIGHT_MODE_ALTITUDE ? 2u : 0u)
++			| (vert_valid ? 4u : 0u) | (s_alt_hold_valid ? 8u : 0u)
++			| (s_altitude_out.valid ? 16u : 0u) | (s_att_thrust_out.valid ? 32u : 0u)
++			| (s_alloc_out.valid ? 64u : 0u) | ((pwm[0]|pwm[1]|pwm[2]|pwm[3]) ? 128u : 0u);
+ 		BaroTelemetry_Service(clock_time(), pwm);
+ 	}
+ #endif
+@@ -616,6 +641,12 @@
+ 
+ 	// 排在原有遥测之后发送；UART 忙时保留事件到下一拍。
+ 	mode_echo_service();
++	perf_marks[12] = clock_time();
++	perf_marks[13] = ((u32)perf_count << 16) | s_fl.missed_ticks;
++	// 入口迟到按微秒编码，超过一拍已重新排期，按新截止时刻计算余量。
++	perf_marks[14] = ((u32)((u16)((now - planned) / FLIGHT_TICKS_PER_US)) << 16)
++		| ((u32)BaroMeasure_GetLastStep() << 8) | bd_state;
++	PerfSend(now);
+ }
+ 
+ // 供地面工具读取当前安全状态和调度统计；不改变控制行为。
+--- a/telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/measurement/BaroMeasure.c
++++ b/telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/measurement/BaroMeasure.c
+@@ -20,6 +20,10 @@
+ 	BARO_COMPENSATE
+ } BaroMeasurePhase;
+ 
++// 只读取现有状态，不增加总线事务。计数按低十六位发送。
++static u16 bd_status_fail, bd_temp_fail, bd_pressure_fail, bd_raw_ok;
++static u16 bd_no_temp, bd_late, bd_calc_fail;
++static u8 bd_ready;
+ static BaroFixedCal_t s_cal;
+ static BaroMeasureSample s_sample;
+ static u32 s_next_poll;
+@@ -156,6 +160,7 @@
+ 		if (LPC2623_ReadReady(&ready) == 0) {
+ 			t1 = baro_clock(now) - t0;
+ 			if (t1 > s_ready_max_ticks) s_ready_max_ticks = t1;
++			bd_ready = ready;
+ 			s_pressure_ready = (ready & LPC2623_PRESSURE_READY) != 0;
+ 			if (s_pressure_ready) {
+ 				if (s_retry_count) s_retry_success++;
+@@ -182,7 +187,7 @@
+ 			t1 = baro_clock(now) - t0;
+ 			if (t1 > s_ready_max_ticks) s_ready_max_ticks = t1;
+ 			// 状态寄存器读取失败：只计 read_fail，不改 not_ready。
+-			s_read_fail_count++;
++			bd_status_fail++; ++s_read_fail_count;
+ 		}
+ 		return 1;
+ 	case BARO_READ_TEMP:
+@@ -211,7 +216,7 @@
+ 		} else {
+ 			t1 = baro_clock(now) - t0;
+ 			if (t1 > s_temp_max_ticks) s_temp_max_ticks = t1;
+-			s_read_fail_count++;
++			bd_temp_fail++; ++s_read_fail_count;
+ 		}
+ 		s_phase = s_pressure_ready ? BARO_READ_PRESSURE : BARO_WAIT;
+ 		return 1;
+@@ -221,12 +226,13 @@
+ 		if (LPC2623_ReadRaw(&s_pressure) == 0) {
+ 			t1 = baro_clock(now) - t0;
+ 			if (t1 > s_pressure_max_ticks) s_pressure_max_ticks = t1;
++			bd_raw_ok++;
+ 			s_pressure_tick = now;
+ 			s_phase = BARO_COMPENSATE;
+ 		} else {
+ 			t1 = baro_clock(now) - t0;
+ 			if (t1 > s_pressure_max_ticks) s_pressure_max_ticks = t1;
+-			s_read_fail_count++;
++			bd_pressure_fail++; ++s_read_fail_count;
+ 			s_phase = BARO_WAIT;
+ 		}
+ 		return 1;
+@@ -244,6 +250,12 @@
+ 			s_sample.tick = s_pressure_tick;
+ 			s_retry_count = 0;
+ 			if (++s_sample.sequence == 0) s_sample.sequence = 1;
++		} else if (!s_have_temp || (u32)(now - s_temp_tick) > BARO_MAX_AGE_TICKS) {
++			bd_no_temp++;
++		} else if ((u32)(now - s_pressure_tick) > BARO_PERIOD_TICKS) {
++			bd_late++;
++		} else {
++			bd_calc_fail++;
+ 		}
+ 		t1 = baro_clock(now) - t0;
+ 		if (t1 > s_compensate_max_ticks) s_compensate_max_ticks = t1;
+@@ -295,3 +307,25 @@
+ 	*out = s_sample;
+ 	return 1;
+ }
++
++// 采集快照，年龄以毫秒计，未收到样本时用最大值表示。
++static u32 bd_age(u32 now, u32 stamp, u8 ok)
++{
++	u32 age = (now - stamp) / FLIGHT_TICKS_PER_MS;
++	return !ok || age > 65535u ? 65535u : age;
++}
++u32 bd_state;
++void BdSnapshot(u32 now, u32 *v)
++{
++	v[0] = now;
++	v[1] = s_sample.sequence;
++	v[2] = (s_not_ready_count << 16) | (s_retry_exhausted & 65535u);
++	v[3] = ((u32)bd_status_fail << 16) | bd_pressure_fail;
++	v[4] = ((u32)bd_temp_fail << 16) | (s_temp_update_count & 65535u);
++	v[5] = (s_defer_count << 16) | bd_raw_ok;
++	v[6] = ((u32)bd_no_temp << 16) | bd_late;
++	v[7] = ((u32)bd_calc_fail << 16) | (s_retry_success & 65535u);
++	v[8] = (bd_age(now,s_temp_tick,s_have_temp)<<16) | bd_age(now,s_sample.tick,s_sample.sequence!=0);
++	v[9] = ((u32)bd_ready<<24) | ((u32)s_phase<<16) | ((u32)s_last_step<<8) | bd_state;
++	v[10] = (s_read_fail_count<<16) | (s_retry_count & 65535u);
++}
+--- a/telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/measurement/BaroTelemetry.c
++++ b/telink_b85m_platform_src1015/demo/vendor/Robin_24G_Car/flight/measurement/BaroTelemetry.c
+@@ -18,7 +18,7 @@
+ static u32 s_emit_seq;
+ static u8 s_pending;
+ #ifdef FLIGHT_HOST_TEST
+-static char s_frame[96];
++static char s_frame[128];
+ #endif
+ 
+ static char *bt_put_str(char *p, const char *s)
+@@ -109,8 +109,35 @@
+ 	s_pending = 0;
+ }
+ 
++// 独立诊断帧，约每秒五帧。即使气压计从未发布样本也可发送。
++extern void BdSnapshot(u32 now, u32 *v);
++static u32 bd_tick;
++u32 perf_marks[15];
++static u32 perf_tick;
++static u8 perf_busy;
++static void bd_send(u32 now)
++{
++	u32 *v = perf_marks;
++	char *frame, *p;
++	u8 i;
++	if (!uart_send_end || (u32)(now - bd_tick) < 2u * BARO_TELEM_TICKS) return;
++#ifdef FLIGHT_HOST_TEST
++	frame = s_frame;
++#else
++	frame = (char *)UartIdleTxBuffer();
++	if (!frame) return;
++#endif
++	perf_busy = 1;
++	BdSnapshot(now,v);
++	p = bt_put_str(frame,"D7,");
++	for (i=0;i<11;i++) p=bt_put_hex32(p,v[i]);
++	*p++='\n';
++	if (UartTrySend((unsigned char *)frame,(unsigned char)(p-frame))) bd_tick=now;
++}
+ void BaroTelemetry_Service(u32 now, const u16 pwm[4])
+ {
++	if (!s_pending && (u32)(now - s_emit_tick) < BARO_TELEM_TICKS) bd_send(now);
++	if (!BaroHb_HasSample()) bd_send(now);
+ 	if (!BaroHb_HasSample()) return;
+ 
+ 	if ((u32)(now - s_emit_tick) >= BARO_TELEM_TICKS) {
+@@ -122,3 +149,22 @@
+ 		if (bt_send(pwm)) s_pending = 0;
+ 	}
+ }
++
++// 每次仅在串口空闲且未复用缓冲发送 D7 时发出同拍快照。最大 124 字节。
++void PerfSend(u32 now)
++{
++	char *frame, *p;
++	u8 i;
++	if (perf_busy) { perf_busy=0; return; }
++	if (!uart_send_end || (u32)(now-perf_tick) < BARO_TELEM_TICKS) return;
++#ifdef FLIGHT_HOST_TEST
++	frame=s_frame;
++#else
++	frame=(char *)UartIdleTxBuffer();
++	if (!frame) return;
++#endif
++	p=bt_put_str(frame,"D8,");
++	for(i=0;i<15;i++) p=bt_put_hex32(p,perf_marks[i]);
++	*p++='\n';
++	if (UartTrySend((unsigned char *)frame,(unsigned char)(p-frame))) perf_tick=now;
++}

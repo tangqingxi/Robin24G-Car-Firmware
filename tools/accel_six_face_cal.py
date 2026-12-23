@@ -31,6 +31,15 @@ JSON（格式见 README / 本文件 write_result）：
   修正：corrected_lsb = (raw_lsb - offset_lsb) * scale
 其中 P/N 是该轴正向/负向两面的平均计数。
 
+单位说明（全文只在这里集中解释一次）：
+  “LSB”即传感器原始计数，本机加速度灵敏度为 2048 计数 = 1 g = 9.80665 m/s²，
+  所以 1 计数 ≈ 0.000488 g ≈ 0.004788 m/s²；
+  例如 offset_lsb=100 表示零偏 0.0488 g（0.479 m/s²），
+  span_lsb=4096 表示正负两面相差 2 g（19.61 m/s²）。
+  scale 是无量纲的乘性修正系数（理想值 1.0）。
+  文件里的 mean_lsb/std_lsb 同样是计数，换算成 g 需除以 2048。
+  静止判定的角速度阈值以 °/s 给出（16.4 计数 = 1 °/s）。
+
 用法
 ----
   python accel_six_face_cal.py --list
@@ -69,24 +78,24 @@ from calib_common import (SerialSource, list_ports, pick_port, unique_path,
 # 阈值集中定义（都在这里改；README 有说明）
 # ----------------------------------------------------------------------------
 CONFIG = {
-    "lsb_per_g": 2048.0,        # ±16g 量程下的灵敏度（1g = 2048 LSB）
-    "gyro_lsb_per_dps": 16.4,   # ±2000dps 下的灵敏度（只用于静止判定）
+    "lsb_per_g": 2048.0,        # ±16 g 量程灵敏度：2048 计数 = 1 g = 9.80665 m/s²
+    "gyro_lsb_per_dps": 16.4,   # ±2000 °/s 量程灵敏度：16.4 计数 = 1 °/s（只用于静止判定）
 
-    "stable_sec": 1.5,          # 判定静止所需的连续稳定时长（设备时间戳，秒）
-    "sample_sec": 5.0,          # 每个面的采样时长（秒）
-    "min_samples": 200,         # 采样点数下限（5s@100Hz=500，留余量）
+    "stable_sec": 1.5,          # 判定静止所需的连续稳定时长（设备时间戳，s）
+    "sample_sec": 5.0,          # 每个面的采样时长（s）
+    "min_samples": 200,         # 采样点数下限（5 s @100 Hz = 500，留余量）
 
-    "main_min_g": 0.90,         # 主轴分量下限（g）
-    "main_max_g": 1.10,         # 主轴分量上限（g）
-    "cross_max_g": 0.25,        # 另外两轴分量上限（g）
-    "accel_std_max_g": 0.02,    # 静止判定：三轴加速度标准差上限（g）
-    "gyro_max_dps": 5.0,        # 静止判定：三轴角速度绝对值上限（dps）
+    "main_min_g": 0.90,         # 主轴分量下限（g，0.90 g ≈ 8.83 m/s²）
+    "main_max_g": 1.10,         # 主轴分量上限（g，1.10 g ≈ 10.79 m/s²）
+    "cross_max_g": 0.25,        # 另外两轴分量上限（g，0.25 g ≈ 2.45 m/s²）
+    "accel_std_max_g": 0.02,    # 静止判定：三轴加速度标准差上限（g，≈0.196 m/s²）
+    "gyro_max_dps": 5.0,        # 静止判定：三轴角速度绝对值上限（°/s，≈0.0873 rad/s）
 
-    "max_gap_s": 0.10,          # 相邻帧最大间隔（秒），超过即认为丢帧
+    "max_gap_s": 0.10,          # 相邻帧最大间隔（s），超过即认为丢帧
     "stable_min_samples": 20,   # 判定静止前窗口内最少帧数
 
-    "span_min_lsb": 3400.0,     # 正负面跨度合理范围（名义 2g = 4096 LSB）
-    "span_max_lsb": 4800.0,
+    "span_min_lsb": 3400.0,     # 正负面跨度合理范围：名义 2 g = 4096 计数
+    "span_max_lsb": 4800.0,     # 约 1.66~2.34 g，偏离说明某面没摆正或晃动
 }
 
 # flags 位定义（历史 0x269A 协议）：bit3 = 已解锁；
@@ -102,7 +111,8 @@ CAL_RANGE_G = 16
 FACES = ("+X", "-X", "+Y", "-Y", "+Z", "-Z")
 AXIS_INDEX = {"X": 0, "Y": 1, "Z": 2}
 
-# 补测时给用户的面提示：这里的"面"指 UART 原始读数的主轴与符号
+# 补测时给用户的面提示：这里的"面"指 UART 原始读数的主轴与符号。
+# 读数均为原始计数，±2048 对应 ±1 g（±9.80665 m/s²）。
 FACE_PROMPT = {
     "+X": "传感器 +X 读数约 +1g（ax ≈ +2048）",
     "-X": "传感器 -X 读数约 -1g（ax ≈ -2048）",
@@ -123,8 +133,11 @@ def face_axis(face):
 
 def classify(ax_g, ay_g, az_g, cfg):
     """
-    用当前读数判断处于哪个面。
+    用当前读数（单位 g）判断处于哪个面。
     返回 (面名 or None, 不合格原因)；面名形如 '+X'。
+
+    依据：静止时加速度计测的是“比力”，方向竖直向上，因此指向上的那个轴
+    读数约为 +1 g（朝下则为 -1 g），其余两轴应接近 0；主轴取绝对值最大的轴。
     """
     v = (ax_g, ay_g, az_g)
     axis = max(range(3), key=lambda k: abs(v[k]))
@@ -152,10 +165,11 @@ def cross_text(ax_g, ay_g, az_g):
 
 def solve_faces(faces, cfg):
     """
-    用六个面的均值求解三轴零偏与比例：
-        offset_lsb = (P + N) / 2
-        scale      = 2 * lsb_per_g / (P - N)
-    只取该轴在正/负面对应分量的均值；跨度超出合理范围记入 bad（需要重采该轴）。
+    用六个面的均值（原始计数）求解三轴零偏与比例：
+        offset_lsb = (P + N) / 2          # 计数，换算成物理量除以 lsb_per_g
+        scale      = 2 * lsb_per_g / (P - N)   # 无量纲，理想值 1.0
+    只取该轴在正/负面对应分量的均值；跨度约 2 g（4096 计数）时 scale≈1，
+    超出合理范围记入 bad（需要重采该轴）。
     返回 (结果 dict, 需要重采的轴列表)。六面模式与单面补测共用。
     """
     res = {}
@@ -317,6 +331,8 @@ class Calibrator:
             self._restart_face()
             return msgs
 
+        # 原始计数 → 物理量：加速度除以 2048 得 g，角速度除以 16.4 得 °/s；
+        # 后续判稳阈值都按这两个单位比较，符号保持传感器轴向正方向
         ax = fr["ax"] / cfg["lsb_per_g"]
         ay = fr["ay"] / cfg["lsb_per_g"]
         az = fr["az"] / cfg["lsb_per_g"]
@@ -456,9 +472,9 @@ class Calibrator:
         means, stds = [], []
         for k in range(3):
             vals = [s[k] for s in self.samples]
-            m, sd = mean_std(vals)
-            means.append(m * cfg["lsb_per_g"])       # 记录成 LSB
-            stds.append(sd * cfg["lsb_per_g"])
+            m, sd = mean_std(vals)                   # 此刻单位仍是 g
+            means.append(m * cfg["lsb_per_g"])       # 结果文件统一存原始计数
+            stds.append(sd * cfg["lsb_per_g"])       # 标准差同样换算成计数
         dur = t - self.sample_start
 
         # 结束前再检查整段采样的波动：判稳只看窗口，仍可能整段缓慢漂移
@@ -512,7 +528,7 @@ class Calibrator:
 
     # ---------------- 修正 ----------------
     def correct(self, raw_lsb):
-        """按解出的参数修正一组三轴原始计数"""
+        """按解出的参数修正一组三轴原始计数，返回仍是计数（除以 2048 得 g）。"""
         out = []
         for i, axis in enumerate("XYZ"):
             c = self.result[axis]

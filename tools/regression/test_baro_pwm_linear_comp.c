@@ -1,9 +1,11 @@
 /*
  * 桨风线性压力补偿主机回归。
  *
+ * 输入压力单位 0.1 Pa，PWM 为原始占空比计数（0..400），
+ * HB 高度输出单位 mm；补偿量随四路 PWM 均值线性增加。
  * 覆盖：PWM 为零、60/190/330、四路不相等、固定点公式、
  * HB 修正方向、重复样本不累加补偿、原始压力保留，以及补偿后的 HB
- * 进入高度估计。
+ * 进入 5 Hz 高度估计。
  * 所有注释使用中文。
  */
 #include <stdio.h>
@@ -69,7 +71,8 @@ int main(void)
 	if (BaroPwmLinearComp_Apply(raw, mixed) != raw - 90)
 		return fail("mixed apply");
 
-	/* 停桨取零，再用 190 PWM 看 HB 修正方向和原始压力保留。 */
+	/* 停桨时先建立零补偿基准；再用 190 PWM 检查补偿后 HB 回到约
+	 * 1000 mm，并确认原始压力未被改写。 */
 	BaroHb_Init();
 	for (int i = 0; i < 520; i++) {
 		feed(tick, ++seq, raw, zero);
@@ -84,7 +87,7 @@ int main(void)
 	if (hb_mm < 990 || hb_mm > 1015)
 		return fail("compensated hb direction");
 
-	/* 同一 seq/tick 的重复样本不能再次扣补偿。 */
+	/* 同一 seq/tick 的重复样本必须被忽略，否则补偿会被重复扣除。 */
 	feed(tick, seq, raw, pwm330);
 	BaroHb_GetQ16(&hb_q16);
 	if (BaroHb_Q16ToMM(hb_q16) != hb_mm)
@@ -94,9 +97,18 @@ int main(void)
 	BaroVerticalEstimate_Init();
 	BaroVerticalEstimate_OnSample(tick, seq, hb_q16, BaroHb_GetFlags());
 	now = tick;
-	for (int i = 0; i < 140; i++) {
-		now += FLIGHT_PERIOD_TICKS;
-		BaroVerticalEstimate_Step(now);
+	{
+		u32 vseq = seq;
+
+		for (int i = 0; i < 140; i++) {
+			now += FLIGHT_PERIOD_TICKS;
+			// 近似 64 Hz 持续采样，保持估计器新鲜度。
+			if ((i % 4) == 0) {
+				BaroVerticalEstimate_OnSample(now, ++vseq, hb_q16,
+											  BaroHb_GetFlags());
+			}
+			BaroVerticalEstimate_Step(now);
+		}
 	}
 	if (!BaroVerticalEstimate_GetControl(now, &h, &vz, NULL))
 		return fail("estimate not ready");
