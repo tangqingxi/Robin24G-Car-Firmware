@@ -20,6 +20,7 @@ extern unsigned int clock_time(void);
 #include "AttitudeEstimate.h"
 #ifdef FLIGHT_STARTUP_TEST
 static u8 s_replay_att_updated;
+static u8 s_test_outer, s_test_target;
 #endif
 #if C_FLIGHT_BARO_EN
 #include "BaroMeasure.h"
@@ -79,6 +80,11 @@ static u8 s_mode_echo_tail;
 
 // 手动给定、垂向控制、姿态/角速度控制和控制分配的状态与输出。
 // 这些给定逐级传递到四路 PWM，再由 FlightSafety_Apply 写入硬件。
+// 基准拍 5 ms。偶数拍更新姿态，奇数拍运行角度环，第 1 拍刷新慢速给定。
+static struct {
+	u32 estimate_tick, target_tick;
+	u8 phase, estimate_ok, target_ok, vert_valid;
+} s_schedule __attribute__((aligned(4)));
 static ManualSetpointState s_manual_sp;
 static ManualSetpointOutput s_manual_sp_out;
 static AltitudeMcPosControlState s_altitude_control;
@@ -204,6 +210,7 @@ static void flight_state_reset(void)
 
 	RcInput_Init(&s_fl.rc);
 	FlightSafety_Init(&s_fl.safety);
+	memset(&s_schedule, 0, sizeof(s_schedule));
 	ManualSetpoint_Init(&s_manual_sp);
 	memset(&s_manual_sp_out, 0, sizeof(s_manual_sp_out));
 	AltitudeMcPosControl_Init(&s_altitude_control);
@@ -339,6 +346,10 @@ void FlightLoop_OnRcPacket(unsigned short thr, unsigned short rot,
 		return;
 	}
 	if (!was_armed && s_fl.safety.armed) {
+		s_schedule.target_ok = 0;
+		ManualSetpoint_Init(&s_manual_sp);
+		AltitudeMcPosControl_Init(&s_altitude_control);
+		s_alt_hold_valid = 0;
 		McRateControl_Init(&s_mc_rate);
 		// 每次重新解锁都从“尚未开始输出”开始，不能沿用上一段许可。
 		s_pwm_output_started = 0;
@@ -401,7 +412,8 @@ void FlightLoop_Process(void)
 	// → 推力转 PWM → 安全门输出 → 遥测。
 	// 控制拍周期 FLIGHT_PERIOD_TICKS 对应 200 Hz，即 5 ms。
 	u32 now, planned;
-	u8 att_updated = 0;
+	u8 att_updated = 0, att_ok, refresh, phase;
+	u32 target_dt;
 	u32 att_dt_ticks = 0;
 	s32 h_q16 = 0;
 	s32 v_up_q16 = 0;
@@ -409,6 +421,7 @@ void FlightLoop_Process(void)
 	u32 vert_sample_tick = 0;
 #ifdef FLIGHT_STARTUP_TEST
 	s_replay_att_updated = 0;
+	s_test_outer = s_test_target = 0;
 #endif
 	int i;
 
@@ -422,6 +435,8 @@ void FlightLoop_Process(void)
 		return;
 	}
 
+	phase = s_schedule.phase;
+	s_schedule.phase = (phase + 1u) & 3u;
 	planned = s_fl.next_tick;
 	s_fl.next_tick = planned + FLIGHT_PERIOD_TICKS;
 
@@ -456,6 +471,7 @@ void FlightLoop_Process(void)
 		u8 read_fail = ImuMeasure_Update(&s_fl.imu, &imu);
 
 		if (read_fail) {
+			s_schedule.estimate_ok = 0;
 			s_pwm_output_started = 0;
 			FlightSafety_Lock(&s_fl.safety, FLIGHT_LOCK_ATT);
 #if C_ATT_KP_BENCH
@@ -474,8 +490,18 @@ void FlightLoop_Process(void)
 			AttitudeKpBench_AfterEstimate(&s_fl.attitude, &imu,
 										  att_updated);
 #else
-			att_updated = AttitudeEstimate_Update(&s_fl.attitude,
-				imu.acc_mg, imu.gyro_q10, imu.tick, imu.dt_ticks);
+			// 启动静置检测仍逐样本执行。进入运行态后用两次融合之间的真实时间。
+			if (!(phase & 1u) || !s_schedule.estimate_ok ||
+				imu.tick - s_schedule.estimate_tick > C_ATT_MAX_UPDATE_DT_100US * FLIGHT_TICKS_PER_100US) {
+				u32 dt = s_schedule.estimate_ok ? imu.tick - s_schedule.estimate_tick : imu.dt_ticks;
+				att_updated = AttitudeEstimate_Update(&s_fl.attitude,
+					imu.acc_mg, imu.gyro_q10, imu.tick, dt);
+				s_schedule.estimate_ok = att_updated;
+				s_schedule.estimate_tick = imu.tick;
+			}
+#endif
+#if C_ATT_KP_BENCH
+			s_schedule.estimate_ok = att_updated;
 #endif
 			att_dt_ticks = imu.dt_ticks;
 			if (att_updated) {
@@ -496,85 +522,96 @@ void FlightLoop_Process(void)
 
 	// 安全故障判定：优先报失联，其次指令超时；姿态从未就绪时记上电锁定，
 	// 已就绪后突然停更记姿态故障。锁定会立即清 armed 并写四路 0。
+	att_ok = s_schedule.estimate_ok && AttitudeEstimate_IsReady(&s_fl.attitude);
 	FlightSafety_UpdateFaults(&s_fl.safety, s_fl.rc.link, s_fl.rc.cmd_ok,
-							  att_updated);
+							  att_ok);
 	if (!s_fl.safety.armed) {
 		s_pwm_output_started = 0;
 	}
 
-	// 按当前模式生成手动给定。给定无效只把 valid 置 0 并清参考，
-	// 不回滚模式；K3 切换已经在上面的收包路径完成。
-	ManualSetpoint_Update(&s_manual_sp, s_flight_mode, s_fl.rc.cmd,
-						  (u8)(s_fl.rc.link && s_fl.rc.cmd_ok),
-						  AttitudeEstimate_GetState(&s_fl.attitude),
-						  (u8)(att_updated
-							   && AttitudeEstimate_IsReady(&s_fl.attitude)),
-						  h_q16, v_up_q16, vert_valid,
-						  &s_manual_sp_out);
+	// 急停、失联、姿态故障、切换模式和高度失效均不能等到下一慢拍。
+	refresh = !att_ok || !s_fl.rc.link || !s_fl.rc.cmd_ok ||
+		!s_schedule.target_ok || s_manual_sp_out.mode != s_flight_mode ||
+		(s_flight_mode == FLIGHT_MODE_ALTITUDE &&
+		 (vert_valid != s_schedule.vert_valid ||
+		  (s_alt_hold_valid && !vert_valid &&
+		   now - vert_sample_tick > (u32)C_BARO_MAX_AGE_MS * FLIGHT_TICKS_PER_MS)));
+	if (refresh || phase == 1u) {
+#ifdef FLIGHT_STARTUP_TEST
+		s_test_target = 1;
+#endif
+		target_dt = s_schedule.target_ok ? now - s_schedule.target_tick : 4u * FLIGHT_PERIOD_TICKS;
+		s_schedule.target_tick = now;
+		s_schedule.vert_valid = vert_valid;
+		s_schedule.target_ok = att_ok && s_fl.rc.link && s_fl.rc.cmd_ok;
+		ManualSetpoint_Update(&s_manual_sp, s_flight_mode, s_fl.rc.cmd,
+							  (u8)(s_fl.rc.link && s_fl.rc.cmd_ok),
+							  AttitudeEstimate_GetState(&s_fl.attitude),
+							  att_ok,
+							  h_q16, v_up_q16, vert_valid,
+							  &s_manual_sp_out);
 
-	/*
-	 * 只有 Altitude 模式运行垂向 P–PID。已经处于 Altitude 且只是短时
-	 * 气压缺样时，暂停垂向 PID，保留最近一次有效的垂向加速度给定，
-	 * 姿态和角速度控制继续运行；缺样超过原有 2.5 s 上限则不再保持。
-	 * Stabilized 模式、给定失效或最终超时时输出 valid=0。
-	 */
-	{
-		u32 agemax = (u32)C_BARO_MAX_AGE_MS * FLIGHT_TICKS_PER_MS;
-		u8 alt_hold = (u8)(s_flight_mode == FLIGHT_MODE_ALTITUDE
-						   && !vert_valid && s_alt_hold_valid
-						   && (u32)(now - vert_sample_tick) <= agemax);
+		/*
+		 * 只有 Altitude 模式运行垂向 P–PID。已经处于 Altitude 且只是短时
+		 * 气压缺样时，暂停垂向 PID，保留最近一次有效的垂向加速度给定，
+		 * 姿态和角速度控制继续运行；缺样超过原有 2.5 s 上限则不再保持。
+		 * Stabilized 模式、给定失效或最终超时时输出 valid=0。
+		 */
+		{
+			u32 agemax = (u32)C_BARO_MAX_AGE_MS * FLIGHT_TICKS_PER_MS;
+			u8 alt_hold = (u8)(s_flight_mode == FLIGHT_MODE_ALTITUDE
+							   && !vert_valid && s_alt_hold_valid
+							   && (u32)(now - vert_sample_tick) <= agemax);
 
-		if (s_flight_mode != FLIGHT_MODE_ALTITUDE) {
-			s_alt_hold_valid = 0;
-			AltitudeMcPosControl_Update(&s_altitude_control, 0,
-										&s_manual_sp_out, h_q16, v_up_q16,
-										vert_valid, att_dt_ticks,
-										&s_altitude_out);
-		} else if (alt_hold) {
-			// 暂停 PID 状态更新，喂给姿态/推力链的仍是最近有效加速度。
-			s_altitude_out.valid = 1;
-			s_altitude_out.a_altz_d_q16 = s_alt_hold_acc_q16;
-		} else {
-			AltitudeMcPosControl_Update(&s_altitude_control, 1,
-										&s_manual_sp_out, h_q16, v_up_q16,
-										vert_valid, att_dt_ticks,
-										&s_altitude_out);
-			if (vert_valid && s_altitude_out.valid) {
-				s_alt_hold_valid = 1;
-				s_alt_hold_acc_q16 = s_altitude_out.a_altz_d_q16;
-			} else {
+			if (s_flight_mode != FLIGHT_MODE_ALTITUDE) {
 				s_alt_hold_valid = 0;
+				AltitudeMcPosControl_Update(&s_altitude_control, 0,
+											&s_manual_sp_out, h_q16, v_up_q16,
+											vert_valid, target_dt,
+											&s_altitude_out);
+			} else if (alt_hold) {
+				// 暂停 PID 状态更新，喂给姿态/推力链的仍是最近有效加速度。
+				s_altitude_out.valid = 1;
+				s_altitude_out.a_altz_d_q16 = s_alt_hold_acc_q16;
+			} else {
+				AltitudeMcPosControl_Update(&s_altitude_control, 1,
+											&s_manual_sp_out, h_q16, v_up_q16,
+											vert_valid, target_dt,
+											&s_altitude_out);
+				if (vert_valid && s_altitude_out.valid) {
+					s_alt_hold_valid = 1;
+					s_alt_hold_acc_q16 = s_altitude_out.a_altz_d_q16;
+				} else {
+					s_alt_hold_valid = 0;
+				}
 			}
 		}
+
+		AttitudeThrustSetpoint_Update(s_flight_mode, &s_manual_sp_out,
+			&s_altitude_out, AttitudeEstimate_GetState(&s_fl.attitude), &s_att_thrust_out);
 	}
-
-	// 同拍统一姿态/推力给定：Stabilized 复制手动给定，Altitude 耦合解算。
-	AttitudeThrustSetpoint_Update(s_flight_mode, &s_manual_sp_out,
-								  &s_altitude_out, &s_att_thrust_out);
-
-	/*
-	 * 姿态外环 → 角速度内环。
-	 * 姿态只在本拍有新 IMU 样本并完成更新时才有效；否则姿态控制器输出无效，
-	 * 角速度内环也随之失效。总推力给定 T_d 与姿态是否更新无关，仍由上面的
-	 * 统一给定提供，供后续混控使用。
-	 */
+	// 姿态角与角速度使用独立时间基准。跳过融合时仍要求本拍成功读取陀螺仪。
 	{
 		const euler_q_t *att = AttitudeEstimate_GetState(&s_fl.attitude);
-		u8 att_ok = (u8)(att_updated
-						 && AttitudeEstimate_IsReady(&s_fl.attitude));
-
 		// 上一拍已有非零电机指令才允许积分，首拍仍计算比例项以启动电机。
 		u16 pwm[4];
 		FlightSafety_GetPwm(&s_fl.safety, pwm);
 		u8 integrate = (u8)(s_pwm_output_started && s_fl.safety.pwm_ready
 							&& (pwm[0] || pwm[1] || pwm[2] || pwm[3]));
-		McAttControl_Update(att ? att->q : NULL, att_ok,
-							&s_att_thrust_out, &s_mc_att_out);
+		if (refresh || (phase & 1u)) {
+			s32 angles[3];
+#ifdef FLIGHT_STARTUP_TEST
+			s_test_outer = 1;
+#endif
+			if (att_ok && s_att_thrust_out.valid)
+				Euler_GetEulerDeg100(att, &angles[0], &angles[1], &angles[2]);
+			McAttControl_Update(angles, att_ok, &s_att_thrust_out, &s_mc_att_out);
+		}
 		McRateControl_Update(&s_mc_rate, s_flight_mode,
 							 (u8)s_fl.safety.armed, integrate,
 							 s_mc_att_out.omega_d_q10,
 							 s_mc_att_out.valid, s_fl.rate,
-							 att_dt_ticks, att_updated, &s_mc_rate_out);
+							 att_dt_ticks, att_ok, &s_mc_rate_out);
 	}
 
 	// 总推力和三轴力矩必须同拍有效；任一失效时传入无效标志，四路清零。
@@ -670,6 +707,7 @@ void FlightLoop_OrderTestReset(void)
 {
 	RcInput_Init(&s_fl.rc);
 	FlightSafety_Init(&s_fl.safety);
+	memset(&s_schedule, 0, sizeof(s_schedule));
 	ManualSetpoint_Init(&s_manual_sp);
 	memset(&s_manual_sp_out, 0, sizeof(s_manual_sp_out));
 	AltitudeMcPosControl_Init(&s_altitude_control);
@@ -697,6 +735,8 @@ void FlightLoop_OrderTestSetRc(unsigned char link, unsigned char cmd_ok)
 #endif
 
 #ifdef FLIGHT_STARTUP_TEST
+unsigned char FlightLoop_TestOuter(void) { return s_test_outer; }
+unsigned char FlightLoop_TestTarget(void) { return s_test_target; }
 unsigned char FlightLoop_StartupTestAttUpdated(void) { return s_replay_att_updated; }
 unsigned char FlightLoop_StartupTestLockReason(void) { return s_fl.safety.reason; }
 void FlightLoop_StartupTestGyro(int out[3])

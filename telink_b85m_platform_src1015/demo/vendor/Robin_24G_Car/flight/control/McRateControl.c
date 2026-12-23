@@ -15,6 +15,7 @@
  * 全程不使用 64 位类型或浮点。
  */
 #include "McRateControl.h"
+#include "FastDivide.h"
 #include "FlightConfig.h"
 #include "FlightTuning.h"
 #include "model.h"
@@ -91,20 +92,24 @@ static u8 rate_div64(u32 lo, u32 hi, u32 den,
 					 u32 *qlo_out, u32 *qhi_out, u32 *rem_out)
 {
 	u32 rem = 0, qlo = 0, qhi = 0;
-	int i;
+
 
 	if (den == 0u) return 0;
-	for (i = 63; i >= 0; i--) {
-		u32 bit = (i >= 32) ? ((hi >> (i - 32)) & 1u)
-							: ((lo >> i) & 1u);
-
-		rem = (rem << 1) | bit;
-		if (rem >= den) {
-			rem -= den;
-			if (i >= 32) qhi |= 1u << (i - 32);
-			else qlo |= 1u << i;
-		}
+	// Q16 增益和 Q10 惯量换算的分母为二次幂，跨字移位并保留精确余数。
+	if (den == RATE_ONE_Q16 || den == 1024u) {
+		u32 shift = den == RATE_ONE_Q16 ? 16u : 10u;
+		*qlo_out = (lo >> shift) | (hi << (32u - shift));
+		*qhi_out = hi >> shift;
+		*rem_out = lo & (den - 1u);
+		return 1;
 	}
+	// 积分增量通常小于一个计数，此时只需保留余数。
+	if (!hi && lo < den) {
+		*qlo_out = *qhi_out = 0;
+		*rem_out = lo;
+		return 1;
+	}
+	fast_div_words(lo, hi, den, &qlo, &qhi, &rem);
 	*qlo_out = qlo;
 	*qhi_out = qhi;
 	*rem_out = rem;
@@ -118,6 +123,7 @@ static u8 rate_mul_div_round(s32 a, s32 b, s32 den, s32 *out)
 	u32 lo, hi, rem, qlo, qhi, half;
 
 	if (den <= 0) return 0;
+	if (!a || !b) { *out = 0; return 1; }
 	rate_prod_u32(rate_abs_u32(a), rate_abs_u32(b), &lo, &hi);
 	if (!rate_div64(lo, hi, (u32)den, &qlo, &qhi, &rem)) return 0;
 	half = (u32)den / 2u + ((u32)den & 1u);

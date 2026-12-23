@@ -1,4 +1,4 @@
-# 关键回归入口：feat/next 的采样、估计、遥控、安全、混控和交付校验。
+﻿# 关键回归入口：feat/next 的采样、估计、遥控、安全、混控和交付校验。
 # 运行：powershell -ExecutionPolicy Bypass -File tools\regression\run_key_regression.ps1
 #
 # 流程：
@@ -41,7 +41,14 @@ function Invoke-Case([string]$Name, [string[]]$Sources, [string[]]$Definitions, 
     $gccArgs = @('-std=c99', '-O2', '-fno-builtin') + $Definitions +
         @("-I$Common", "-I$FwCommon", "-I$Car", "-I$Flight", "-I$Measurement",
           "-I$Estimation", "-I$Control", "-I$App", "-I$Board", "-I$Boot", "-I$Drv") + $Sources + @('-o', $exe, '-lm')
-    & $Gcc @gccArgs
+    # 缩短旧版工具链收到的路径，避免多源文件链接时命令行过长。
+    Push-Location $Flight
+    try {
+        $gccArgs = @($gccArgs | ForEach-Object { $_.Replace("$Flight\", '.\').Replace("$Car\", '..\').Replace("$Root\", '..\..\..\..\..\') })
+        & $Gcc @gccArgs
+    } finally {
+        Pop-Location
+    }
     if ($LASTEXITCODE -ne 0) { throw ($Name + ' compile failed') }
     & $exe @RunArgs
     if ($LASTEXITCODE -ne 0) { throw ($Name + ' run failed') }
@@ -200,36 +207,37 @@ try {
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
         '-DC_FLIGHT_CONTROL_EN=1', '-DC_ATT_KP_BENCH=1')
 
+    # 固定测试参考增益，使零增益调试配置也能检验垂向算法。
     Invoke-Case 'altitude_mc_pos' @(
         (Join-Path $Here 'test_altitude_mc_pos.c'),
         (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-fpack-struct')
+        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KZ_Q16=9830', '-DALT_KVP_Q16=196608', '-fpack-struct')
 
     # 下面三个用例通过 -D 覆盖生成的积分/微分增益，验证非零 I/D 行为。
     Invoke-Case 'altitude_mc_pos_i' @(
         (Join-Path $Here 'test_altitude_mc_pos.c'),
         (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVI_Q16=655', '-fpack-struct')
+        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KZ_Q16=9830', '-DALT_KVP_Q16=196608', '-DALT_KVI_Q16=655', '-fpack-struct')
 
     Invoke-Case 'altitude_mc_pos_i_k1' @(
         (Join-Path $Here 'test_altitude_mc_pos.c'),
         (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVI_Q16=65536', '-fpack-struct')
+        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KZ_Q16=9830', '-DALT_KVP_Q16=196608', '-DALT_KVI_Q16=65536', '-fpack-struct')
 
     Invoke-Case 'altitude_mc_pos_d' @(
         (Join-Path $Here 'test_altitude_mc_pos.c'),
         (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVD_Q16=6554', '-fpack-struct')
+        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KZ_Q16=9830', '-DALT_KVP_Q16=196608', '-DALT_KVD_Q16=6554', '-fpack-struct')
 
     Invoke-Case 'altitude_mc_pos_i_wide' @(
         (Join-Path $Here 'test_altitude_mc_pos.c'),
         (Join-Path $Control 'Altitude_mc_pos_control.c')
     ) @('-DFLIGHT_HOST_TEST=1', '-DCLOCK_SYS_CLOCK_HZ=24000000',
-        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KVI_Q16=655360000', '-fpack-struct')
+        '-DC_FLIGHT_CONTROL_EN=1', '-DALT_KZ_Q16=9830', '-DALT_KVP_Q16=196608', '-DALT_KVI_Q16=655360000', '-fpack-struct')
 
     Invoke-Case 'attitude_thrust_setpoint' @(
         (Join-Path $Here 'test_attitude_thrust_setpoint.c'),

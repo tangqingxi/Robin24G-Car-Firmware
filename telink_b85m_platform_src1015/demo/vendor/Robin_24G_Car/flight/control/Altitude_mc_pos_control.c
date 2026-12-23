@@ -21,6 +21,7 @@
  * 状态或加速度输出做限幅，也不做输出饱和积分冻结。
  */
 #include "Altitude_mc_pos_control.h"
+#include "FastDivide.h"
 #include "FlightConfig.h"
 #include "FlightTuning.h"
 #include "AltitudeMcPosControlTuning.h"
@@ -91,20 +92,10 @@ static u8 alt_div64_u32(u32 lo, u32 hi, u32 den,
 						u32 *qlo_out, u32 *qhi_out, u32 *rem_out)
 {
 	u32 rem = 0, qlo = 0, qhi = 0;
-	int i;
+
 
 	if (den == 0u) return 0;
-	for (i = 63; i >= 0; i--) {
-		u32 bit = (i >= 32) ? ((hi >> (i - 32)) & 1u)
-							: ((lo >> i) & 1u);
-
-		rem = (rem << 1) | bit;
-		if (rem >= den) {
-			rem -= den;
-			if (i >= 32) qhi |= 1u << (i - 32);
-			else qlo |= 1u << i;
-		}
-	}
+	fast_div_words(lo, hi, den, &qlo, &qhi, &rem);
 	*qlo_out = qlo;
 	*qhi_out = qhi;
 	*rem_out = rem;

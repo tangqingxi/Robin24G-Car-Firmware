@@ -53,8 +53,20 @@ def run_generator(tuning_text):
 
 def main():
     text = TUNING.read_text(encoding="utf-8")
+    # 先检验实际配置能生成，再用固定输入验证换算，避免调参改变参考值。
+    run_generator(text)
+    reference = {
+        "FLIGHT_MAX_TILT_DEG": "30.0f",
+        "FLIGHT_YAW_RATE_MAX_RAD_S": "3.0f",
+        "FLIGHT_ALT_VZ_UP_MPS": "0.5f",
+        "FLIGHT_ALT_VZ_DOWN_MPS": "0.25f",
+    }
+    for key, value in reference.items():
+        text, count = re.subn(rf"(#define\s+{key}\s+)[^\s/]+", rf"\g<1>{value}", text)
+        if count != 1:
+            raise SystemExit(f"参数缺失或重复 {key}")
     base = run_generator(text)
-    # 默认 30° 倾角、3 rad/s 偏航、0.5/0.25 m/s 升降垂速。
+    # 参考 30° 倾角、3 rad/s 偏航、0.5/0.25 m/s 升降垂速。
     if base["tilt"] != 3000 or base["yaw"] != 3072 or \
             base["vz_up"] != 32768 or base["vz_down"] != 16384 or \
             base["acc"] != 5798:

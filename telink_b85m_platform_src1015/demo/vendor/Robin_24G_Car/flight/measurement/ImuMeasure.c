@@ -2,6 +2,9 @@
 #include "FlightConfig.h"
 #include "UserEuler.h"
 #include "my_t3488.h"
+#ifdef FLIGHT_HOST_TEST
+extern unsigned int clock_time(void);
+#endif
 
 // 沿用加速度计原有校准参数。
 static const s32 s_acc_off_lsb[3] = { -3, -8, -29 };

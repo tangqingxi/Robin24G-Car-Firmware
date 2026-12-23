@@ -54,6 +54,11 @@ u8 Euler_IsStill(const s32 a[3], const s32 g[3], const s32 prev[3], u8 ok)
 { (void)a; (void)g; (void)prev; (void)ok; return 0; }
 s32 Euler_GyroToQ10(s32 raw, s32 bias, s32 *rem)
 { (void)bias; if (rem) *rem = 0; return raw; }
+void Euler_GetEulerDeg100(const euler_q_t *m, att_i32 *r, att_i32 *p, att_i32 *y)
+{
+	(void)m;
+	*r = *p = *y = 0;
+}
 att_i32 Euler_GetYawDeg100(const euler_q_t *m) { (void)m; return 0; }
 
 unsigned int clock_time(void) { return 1000; }

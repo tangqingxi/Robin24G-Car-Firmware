@@ -60,8 +60,20 @@ def expect_reject(text, needle):
 
 def main():
     text = TUNING.read_text(encoding="utf-8")
+    # 先检验实际配置能生成，再用固定输入验证换算，避免调参改变参考值。
+    generate(text)
+    reference = {
+        "FLIGHT_ALT_POS_P": "0.15f",
+        "FLIGHT_ALT_VZ_P": "3.0f",
+        "FLIGHT_ALT_VZ_I": "0.0f",
+        "FLIGHT_ALT_VZ_D": "0.0f",
+    }
+    for key, value in reference.items():
+        text, count = re.subn(rf"(#define\s+{key}\s+)[^\s/]+", rf"\g<1>{value}", text)
+        if count != 1:
+            raise SystemExit(f"参数缺失或重复 {key}")
     base = generate(text)
-    # 默认物理增益：高度 P 0.15 1/s、垂速 P 3.0 1/s，I/D 为 0。
+    # 参考物理增益：高度 P 0.15 1/s、垂速 P 3.0 1/s，I/D 为 0。
     if base != {"ALT_KZ_Q16": 9830, "ALT_KVP_Q16": 196608,
                 "ALT_KVI_Q16": 0, "ALT_KVD_Q16": 0}:
         raise SystemExit(f"默认 P–PID 换算错误：{base}")

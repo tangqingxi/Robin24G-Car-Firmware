@@ -20,6 +20,7 @@
  * 输入无效、模型参数非法或最终结果不能表示时，四路清零。
  */
 #include "ControlAllocator.h"
+#include "FastDivide.h"
 #include "MotorMixer.h"
 #include "model.h"
 
@@ -63,24 +64,19 @@ static u8 alloc_mul_div_round(s32 a, s32 scale, s32 den, s32 *out)
 	u8 neg = ((a < 0) != (scale < 0)) ? 1u : 0u;
 	u32 lo, hi, rem = 0, qlo = 0, qhi = 0;
 	u32 den_u, half, au, su;
-	int i;
+
 
 	if (den <= 0 || scale < 0) return 0;
 	au = (a < 0) ? ((u32)(-(a + 1)) + 1u) : (u32)a;
 	su = (u32)scale;
-	alloc_prod_u32(au, su, &lo, &hi);
+	// 分配比例分别为 2 的 11 次方和 10 次方。
+	if (su == 2048u || su == 1024u) {
+		u32 shift = su == 2048u ? 11u : 10u;
+		lo = au << shift;
+		hi = au >> (32u - shift);
+	} else alloc_prod_u32(au, su, &lo, &hi);
 	den_u = (u32)den;
-	for (i = 63; i >= 0; i--) {
-		u32 bit = (i >= 32) ? ((hi >> (i - 32)) & 1u)
-							: ((lo >> i) & 1u);
-
-		rem = (rem << 1) | bit;
-		if (rem >= den_u) {
-			rem -= den_u;
-			if (i >= 32) qhi |= 1u << (i - 32);
-			else qlo |= 1u << i;
-		}
-	}
+	fast_div_words(lo, hi, den_u, &qlo, &qhi, &rem);
 	half = den_u / 2u + (den_u & 1u);
 	if (rem >= half) {
 		if (qlo == 0xFFFFFFFFu) {

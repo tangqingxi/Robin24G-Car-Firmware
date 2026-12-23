@@ -94,10 +94,13 @@ void User_pwm_init_func(void) {}
 void Update4MotPwmDuty(void) {}
 
 // 传感器桩：固定返回对应 -10/0/-1010 mg 的原始计数
-static unsigned char read_ok = 0;
+static unsigned char read_ok = 0, fail_read;
+unsigned char FlightLoop_TestOuter(void);
+unsigned char FlightLoop_TestTarget(void);
 u8 t3488_bench_init(u8 lpf, u8 *rb) { (void)lpf; if (rb) *rb = 3; return 0; }
 u8 t3488_read_6axis(short *a, short *g)
 {
+	if (fail_read) return 1;
 	a[0] = -22;
 	a[1] = 8;
 	a[2] = 2100;
@@ -351,6 +354,21 @@ int main(void)
 	}
 	printf("PASS estop clears pwm, rearm stays zero until throttle raise\n");
 
+	// 连续 40 个基准拍验证两级分频，跳过融合的拍也必须有有效角速度输出。
+	{
+		int fusion = 0, outer = 0, target = 0;
+		for (int i = 0; i < 40; i++) {
+			FlightLoop_OnRcPacket(0x1000, 0x1000, 0x176C, 0x1000, 0);
+			g_now += FLIGHT_PERIOD_TICKS;
+			FlightLoop_Process();
+			fusion += FlightLoop_StartupTestAttUpdated();
+			outer += FlightLoop_TestOuter();
+			target += FlightLoop_TestTarget();
+			if (!FlightLoop_StartupTestArmed() || pwm_all_zero()) return 1;
+		}
+		printf("schedule: 40 / %d / %d / %d\n", fusion, outer, target);
+		if (fusion != 20 || outer != 20 || target != 10) return 1;
+	}
 	// 回到低油门，重置遥测计数，单独检查 100 拍 ATT 节奏。
 	g_att_frames = 0;
 	g_bad_att = 0;
@@ -365,6 +383,18 @@ int main(void)
 		return 1;
 	}
 	printf("PASS flight ATT frames=%u, estimator quaternion and UART busy\n", g_att_frames);
+	// 融合成功的下一拍模拟读取失败，不允许用缓存姿态继续输出。
+	for (int i = 0; i < 2; i++) {
+		FlightLoop_OnRcPacket(0x1000, 0x1000, 0x176C, 0x1000, 0);
+		g_now += FLIGHT_PERIOD_TICKS;
+		FlightLoop_Process();
+		if (FlightLoop_StartupTestAttUpdated()) break;
+	}
+	fail_read = 1;
+	g_now += FLIGHT_PERIOD_TICKS;
+	FlightLoop_Process();
+	if (FlightLoop_StartupTestArmed() || !pwm_all_zero()) return 1;
+	printf("PASS IMU failure on skipped fusion tick\n");
 	if (!check_attitude_tick_wrap()) {
 		printf("FAIL flight ATT tick wrap\n");
 		return 1;

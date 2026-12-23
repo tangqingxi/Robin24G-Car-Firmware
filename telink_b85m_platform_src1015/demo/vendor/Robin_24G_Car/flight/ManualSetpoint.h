@@ -21,13 +21,10 @@ typedef enum {
  *   - 遥控杆量满行程为 ±307、中位为 0：右滚、前推、右偏航、上推油门为正；
  *   - 估计高度 h 和垂速 v_up 向上为正；进入本模块后统一换成 NED 的
  *     z = -h、v_D = -v_up，向下为正；
- *   - 水平加速度 a_N/a_E 以北/东为正；
  *   - 偏航角速度绕 NED 向下轴，正航向由北向东增加（从上方看为顺时针）。
  *
  * 整数字段与物理量的关系（在此集中说明，逐拍路径只读整数）：
- *   四元数分量除以 32768 为无量纲值，整数 32768 表示 1.0；
  *   推力除以 65536 得 N，整数 65536 表示 1 N；
- *   水平加速度除以 65536 得 m/s²；
  *   垂速除以 65536 得 m/s；
  *   高度参考除以 65536 得 m；
  *   偏航角速度除以 1024 得 rad/s，整数 1024 表示 1 rad/s；
@@ -37,17 +34,15 @@ typedef enum {
 typedef struct __attribute__((aligned(4))) {
 	u8 valid;             // 1=本拍遥控和姿态有效，模式给定可读
 	u8 mode;              // FLIGHT_MODE_STABILIZED / FLIGHT_MODE_ALTITUDE
-	u8 attitude_valid;    // 1=q_d、yaw_deg100、yaw_rate_d_q10 有效
+	u8 attitude_valid;    // 1=目标角、yaw_deg100、yaw_rate_d_q10 有效
 	u8 yaw_lock_valid;    // 1=偏航杆已回中且航向已锁存
 	u8 z_ref_valid;       // 1=Altitude 已锁高，z_ref 有效
 	u8 vz_valid;          // 1=Altitude 垂速给定 vz_d 有效
 	// 以下数值字段的定点格式固定，后续控制器按上面的换算直接解释。
-	s32 q_d[4];           // Stabilized 期望姿态 [w,x,y,z]，机体系 FRD → NED
+	s32 roll_deg100, pitch_deg100; // 角度计数乘以 π/18000 得 rad
 	s32 T_d_q16;          // Stabilized 总推力给定，沿机体向上，单位 N
 	s32 yaw_deg100;       // 共用期望/锁存航向，0.01°，范围 ±180°
 	s32 yaw_rate_d_q10;   // 绕 NED 向下轴的偏航角速度，单位 rad/s
-	s32 a_n_d_q16;        // Altitude 北向加速度，单位 m/s²，北为正
-	s32 a_e_d_q16;        // Altitude 东向加速度，单位 m/s²，东为正
 	s32 vz_d_q16;         // Altitude NED 垂速给定，单位 m/s，向下为正
 	s32 z_ref_q16;        // Altitude NED 高度参考，单位 m，z_ref=-h
 } ManualSetpointOutput;
@@ -61,13 +56,12 @@ typedef struct __attribute__((aligned(4))) {
 	u8 alt_entry_protect; // 离中切入后，首次回中前保持切入时的锁高
 	s32 yaw_deg100;       // 当前共用/锁存航向，0.01°
 	s32 z_ref_q16;        // 锁存高度参考，NED，单位 m
-	s32 alt_acc_q10;      // Altitude 满杆水平加速度上限，g·tan(最大倾角)，单位 m/s²
 } ManualSetpointState;
 
 void ManualSetpoint_Init(ManualSetpointState *s);
 
 /*
- * 每个控制拍调用一次；控制频率 200 Hz，周期 5 ms。
+ * 正常每 20 ms 调用一次，模式或有效性变化时立即刷新。
  *   mode        当前 FlightLoop 模式
  *   cmd         RcInput 解码杆量：油门/偏航/俯仰/横滚，满行程 ±307
  *   rc_valid    链路与指令有效

@@ -8,6 +8,7 @@
  * 四路 PWM 计数周期为 400，即 100% 占空比；0 由安全门直接写入。
  */
 #include "MotorMixer.h"
+#include "FastDivide.h"
 #include "MotorPwmSetpoint.h"
 
 // 对称限幅：把 v 限制在 [-lim, +lim]。
@@ -62,22 +63,12 @@ static u8 motor_mul_div_trunc(s32 a, s32 b, s32 den, s32 *out)
 	u8 neg = ((a < 0) != (b < 0)) ? 1u : 0u;
 	u32 lo, hi, rem = 0, qlo = 0, qhi = 0;
 	u32 den_u;
-	int i;
+
 
 	if (den <= 0) return 0;
 	motor_prod_u32(motor_abs_u32(a), motor_abs_u32(b), &lo, &hi);
 	den_u = (u32)den;
-	for (i = 63; i >= 0; i--) {
-		u32 bit = (i >= 32) ? ((hi >> (i - 32)) & 1u)
-							: ((lo >> i) & 1u);
-
-		rem = (rem << 1) | bit;
-		if (rem >= den_u) {
-			rem -= den_u;
-			if (i >= 32) qhi |= 1u << (i - 32);
-			else qlo |= 1u << i;
-		}
-	}
+	fast_div_words(lo, hi, den_u, &qlo, &qhi, &rem);
 	if (qhi != 0u) return 0;
 	if (!neg && qlo > 0x7FFFFFFFu) return 0;
 	if (neg && qlo > 0x80000000u) return 0;

@@ -158,15 +158,13 @@
  * 右滚、前推、右偏航、上推油门为正；内部归一化到满杆 1.0（Q15 的 32768）
  * 只存在于实现内部，调参时按物理量填写即可。 */
 
-/* 两种模式共用的最大倾角，单位度；初值 30.0°。
- * Stabilized 直接用它限制期望姿态；Altitude 的水平加速度上限
- * g×tan(倾角) 由构建工具从这唯一参数派生。
- * 允许 0° < 倾角 ≤ 45°，避免 tan 趋于无穷和定点溢出。 */
+/* 两种模式共用目标角上限，单位度，乘以 π/180 得 rad。
+ * 横滚和俯仰杆量先做单位圆限幅，允许范围为大于 0 度且不超过 45 度。 */
 #ifndef FLIGHT_MAX_TILT_DEG
 #define FLIGHT_MAX_TILT_DEG             35.0f
 #endif
 
-/* 两种模式共用：偏航满杆角速度，单位 rad/s；初值 1.0 rad/s（约 172 °/s）。 */
+/* 两种模式共用：偏航满杆角速度，单位 rad/s；初值 1.0 rad/s（约 57.3 °/s）。 */
 #define FLIGHT_YAW_RATE_MAX_RAD_S       1.0f
 
 /* Altitude：油门中位死区，单位为 RcInput 解码后的原始杆量计数
@@ -178,10 +176,10 @@
 #define FLIGHT_ALT_VZ_UP_MPS            0.75f
 #define FLIGHT_ALT_VZ_DOWN_MPS          0.50f
 /* Altitude 垂向 P–PID（物理单位，构建期换算成定点常量）：
- *   高度 P 1.00 1/s：高度误差(m) → 目标垂速(m/s)；
- *   垂速 P 2.00 1/s：垂速误差(m/s) → 垂向加速度(m/s²)；
+ *   高度 P 单位 1/s：高度误差(m) → 目标垂速(m/s)；
+ *   垂速 P 单位 1/s：垂速误差(m/s) → 垂向加速度(m/s²)；
  *   垂速 I 0.0 1/s²；垂速 D 0.0 无量纲。
- * 本版 Kz=1.00、Kvp=2.00；I/D 默认关闭。 */
+ * 当前调试配置四项增益均为零，不提供闭环高度修正。 */
 #define FLIGHT_ALT_POS_P                0.00f
 #define FLIGHT_ALT_VZ_P                 0.00f
 #define FLIGHT_ALT_VZ_I                 0.0f
@@ -192,14 +190,14 @@
 /* ------------------------------------------------------------------------- */
 /* 日常只改本区块的物理单位小数；构建工具换算成定点常量，逐拍路径只读整数。
  * 姿态 P 单位 1/s，把姿态角误差(rad)映射成目标角速度(rad/s)。
- * 本版滚转/俯仰/偏航 = 5.0 / 5.0 / 3.0。 */
+ * 本版滚转/俯仰/偏航 = 4.0 / 5.0 / 3.0。 */
 #define FLIGHT_MC_ATT_KP_ROLL           4.0f
 #define FLIGHT_MC_ATT_KP_PITCH          5.0f
 #define FLIGHT_MC_ATT_KP_YAW            3.0f
 
 /* 角速度 PID：P 单位 1/s，I 单位 1/s²，D 无量纲。
  * P 把角速度误差(rad/s)映射成目标角加速度(rad/s²)。
- * 本版滚转/俯仰/偏航 = 28.0 / 17.0 / 18.5；I、D 默认关闭。 */
+ * 本版滚转/俯仰/偏航 = 28.0 / 17.0 / 18.5；I 为 3.0 / 8.5 / 0.0，D 关闭。 */
 #define FLIGHT_MC_RATE_KP_ROLL          28.0f
 #define FLIGHT_MC_RATE_KP_PITCH         17.0f
 #define FLIGHT_MC_RATE_KP_YAW           18.5f

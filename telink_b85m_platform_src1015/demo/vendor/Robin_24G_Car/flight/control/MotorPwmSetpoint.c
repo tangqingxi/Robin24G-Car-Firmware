@@ -19,30 +19,10 @@
  * 换算失败时同样清零，不能沿用上一拍输出。
  */
 #include "MotorPwmSetpoint.h"
+#include "FastDivide.h"
 #include "model.h"
 
 #define PWM_THRUST_SHIFT    14      // 推力整数 → PWM² 的换算比例 16384
-
-static u8 pwm_prod_u32(u32 a, u32 b, u32 *lo, u32 *hi)
-{
-	u32 a0 = a & 0xFFFFu, a1 = a >> 16;
-	u32 b0 = b & 0xFFFFu, b1 = b >> 16;
-	u32 p0 = a0 * b0, p1 = a0 * b1, p2 = a1 * b0, p3 = a1 * b1;
-	u32 l = p0, h = 0, t;
-
-	t = p1 << 16;
-	l += t;
-	if (l < t) h++;
-	h += p1 >> 16;
-	t = p2 << 16;
-	l += t;
-	if (l < t) h++;
-	h += p2 >> 16;
-	h += p3;
-	*lo = l;
-	*hi = h;
-	return 1;
-}
 
 /*
  * 计算 PWM² 的整数部分 q=floor(thrust×16384/k_pwm) 和余数 r。
@@ -52,22 +32,13 @@ static u8 pwm_square_parts(s32 thrust, s32 k_pwm, s32 *q_out, s32 *r_out)
 {
 	u32 lo, hi, rem = 0, qlo = 0, qhi = 0;
 	u32 den;
-	int i;
+
 
 	if (thrust < 0 || k_pwm <= 0) return 0;
-	pwm_prod_u32((u32)thrust, 1u << PWM_THRUST_SHIFT, &lo, &hi);
+	lo = (u32)thrust << PWM_THRUST_SHIFT;
+	hi = (u32)thrust >> (32 - PWM_THRUST_SHIFT);
 	den = (u32)k_pwm;
-	for (i = 63; i >= 0; i--) {
-		u32 bit = (i >= 32) ? ((hi >> (i - 32)) & 1u)
-							: ((lo >> i) & 1u);
-
-		rem = (rem << 1) | bit;
-		if (rem >= den) {
-			rem -= den;
-			if (i >= 32) qhi |= 1u << (i - 32);
-			else qlo |= 1u << i;
-		}
-	}
+	fast_div_words(lo, hi, den, &qlo, &qhi, &rem);
 	if (qhi != 0u || qlo > 0x7FFFFFFFu) return 0;
 	*q_out = (s32)qlo;
 	*r_out = (s32)rem;

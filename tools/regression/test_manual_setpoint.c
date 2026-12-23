@@ -1,8 +1,7 @@
 /*
  * 手动给定模块回归。
  *
- * 主机侧用 double 计算参考结果，对比 Stabilized 倾斜四元数和 Altitude
- * 水平加速度；正式固件路径仍只使用有界 32 位定点。
+ * 主机侧用 double 计算参考结果，对比 两种模式的角度给定；正式固件路径仍只使用有界 32 位定点。
  *
  * 输入单位与编码：
  *   - 油门/横滚/俯仰/偏航杆量：原始计数，范围 ±MOTOR_STICK_MAX（±307）；
@@ -10,8 +9,7 @@
  *   - 航向 yaw_deg100：0.01° 计数，40.00° -> 4000；
  *   - 高度 h、垂速 v：1 m 或 1 m/s 编码为 65536；
  *   - 目标推力 T_d：1 N 编码为 65536；
- *   - 水平加速度 a_N/a_E：1 m/s² 编码为 65536；
- *   - 四元数 q_d：1.0 编码为 32768。
+ *   - 目标角度每计数为 π/18000 rad。
  *
  * 覆盖：零杆、四路正负满杆、横滚俯仰双满杆、航向 ±180°、油门三点、
  * 升降符号、回中制动锁高、偏航锁定、模式切换和输入失效。
@@ -73,83 +71,18 @@ static double limit_stick(int roll, int pitch, double *sr, double *sp)
 	return m;
 }
 
-static void expected_q(int roll, int pitch, double yaw_deg, double qe[4])
-{
-	double sr, sp, m = limit_stick(roll, pitch, &sr, &sp);
-	double alpha = FLIGHT_MAX_TILT_DEG * 3.14159265358979323846 / 180.0;
-	double theta = alpha * m;
-	double ax = 0, ay = 0;
-	double qy[4], qt[4];
-	double y = yaw_deg * 3.14159265358979323846 / 180.0;
-
-	if (m > 1e-9) {
-		ax = sr / m;
-		ay = -sp / m;
-	}
-	qt[0] = cos(theta / 2.0);
-	qt[1] = ax * sin(theta / 2.0);
-	qt[2] = ay * sin(theta / 2.0);
-	qt[3] = 0;
-	qy[0] = cos(y / 2.0); qy[1] = 0; qy[2] = 0; qy[3] = sin(y / 2.0);
-	qe[0] = qy[0]*qt[0] - qy[1]*qt[1] - qy[2]*qt[2] - qy[3]*qt[3];
-	qe[1] = qy[0]*qt[1] + qy[1]*qt[0] + qy[2]*qt[3] - qy[3]*qt[2];
-	qe[2] = qy[0]*qt[2] - qy[1]*qt[3] + qy[2]*qt[0] + qy[3]*qt[1];
-	qe[3] = qy[0]*qt[3] + qy[1]*qt[2] - qy[2]*qt[1] + qy[3]*qt[0];
-}
-
-static void expected_acc(int roll, int pitch, double yaw_deg,
-						 double *an, double *ae)
-{
-	double sr, sp;
-	double a = 9.80665 * tan(FLIGHT_MAX_TILT_DEG
-							 * 3.14159265358979323846 / 180.0);
-	double y = yaw_deg * 3.14159265358979323846 / 180.0;
-	double af, ar;
-
-	(void)limit_stick(roll, pitch, &sr, &sp);
-	af = a * sp;
-	ar = a * sr;
-	*an = (af * cos(y) - ar * sin(y)) * 65536.0;
-	*ae = (af * sin(y) + ar * cos(y)) * 65536.0;
-}
-
 static int max_err;
 
-static void check_q(const ManualSetpointOutput *out, int roll, int pitch)
+static void check_angles(const ManualSetpointOutput *out, int roll, int pitch)
 {
-	double qe[4];
-	int e;
-
-	expected_q(roll, pitch, out->yaw_deg100 / 100.0, qe);
-	for (int i = 0; i < 4; i++) {
-		e = abs(out->q_d[i] - (int)lround(qe[i] * 32768.0));
-		if (e > max_err) max_err = e;
-		if (e > 250) {
-			printf("FAIL q[%d]=%d want=%.0f\n", i, out->q_d[i],
-				   qe[i] * 32768.0);
-			exit(1);
-		}
-	}
-}
-
-static void check_acc(const ManualSetpointOutput *out, int roll, int pitch)
-{
-	double an, ae;
-	int e;
-
-	expected_acc(roll, pitch, out->yaw_deg100 / 100.0, &an, &ae);
-	e = abs(out->a_n_d_q16 - (int)lround(an));
-	if (e > max_err) max_err = e;
-	if (e > 3000) {
-		printf("FAIL a_n=%d want=%.0f\n", out->a_n_d_q16, an);
-		exit(1);
-	}
-	e = abs(out->a_e_d_q16 - (int)lround(ae));
-	if (e > max_err) max_err = e;
-	if (e > 3000) {
-		printf("FAIL a_e=%d want=%.0f\n", out->a_e_d_q16, ae);
-		exit(1);
-	}
+	double sr, sp;
+	int a, b;
+	limit_stick(roll, pitch, &sr, &sp);
+	a = abs(out->roll_deg100 - (int)lround(sr * FLIGHT_MAX_TILT_DEG * 100));
+	b = abs(out->pitch_deg100 + (int)lround(sp * FLIGHT_MAX_TILT_DEG * 100));
+	if (a > max_err) max_err = a;
+	if (b > max_err) max_err = b;
+	if (a > 1 || b > 1) fail("angle mapping");
 }
 
 int main(void)
@@ -166,11 +99,10 @@ int main(void)
 
 	// 1. 零杆：Stabilized 单位四元数、中位推力；Altitude 水平加速度为零。
 	run(&s, FLIGHT_MODE_STABILIZED, cmd, 1, &level, 1, 0, 0, 0, &out);
-	if (!out.valid || out.q_d[0] != 32768 || out.q_d[1] || out.q_d[2]
-		|| out.q_d[3] || out.T_d_q16 != MotorMixer_ManualThrustQ16(0))
+	if (!out.valid || out.roll_deg100 || out.pitch_deg100 || out.T_d_q16 != MotorMixer_ManualThrustQ16(0))
 		fail("zero stick stabilized");
 	run(&s, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1, 0, 0, 0, &out);
-	if (out.a_n_d_q16 != 0 || out.a_e_d_q16 != 0 || out.vz_d_q16 != 0)
+	if (out.roll_deg100 != 0 || out.pitch_deg100 != 0 || out.vz_d_q16 != 0)
 		fail("zero stick altitude");
 
 	// 2. 横滚/俯仰单轴正负满杆与双满杆，和 double 参考比较；
@@ -188,7 +120,7 @@ int main(void)
 			cmd[2] = cases[i][1];
 			run(&s, FLIGHT_MODE_STABILIZED, cmd, 1, &level, 1,
 				0, 0, 0, &out);
-			check_q(&out, cmd[3], cmd[2]);
+			check_angles(&out, cmd[3], cmd[2]);
 		}
 		// 航向 40° 和 ±179° 下仍按 q_yaw ⊗ q_tilt 合成。
 		for (int k = 0; k < 3; k++) {
@@ -201,7 +133,7 @@ int main(void)
 			cmd[2] = -MOTOR_STICK_MAX;
 			run(&sq, FLIGHT_MODE_STABILIZED, cmd, 1, &yq, 1,
 				0, 0, 0, &out);
-			check_q(&out, cmd[3], cmd[2]);
+			check_angles(&out, cmd[3], cmd[2]);
 		}
 	}
 
@@ -254,7 +186,7 @@ int main(void)
 			cmd[2] = cases[i][1];
 			run(&sa, FLIGHT_MODE_ALTITUDE, cmd, 1, &level, 1,
 				0, 0, 0, &out);
-			check_acc(&out, cmd[3], cmd[2]);
+			check_angles(&out, cmd[3], cmd[2]);
 		}
 		for (int k = 0; k < 2; k++) {
 			ManualSetpointState sa;
@@ -264,7 +196,7 @@ int main(void)
 			cmd[3] = 0; cmd[2] = MOTOR_STICK_MAX;
 			run(&sa, FLIGHT_MODE_ALTITUDE, cmd, 1, &yq, 1,
 				0, 0, 0, &out);
-			check_acc(&out, cmd[3], cmd[2]);
+			check_angles(&out, cmd[3], cmd[2]);
 		}
 	}
 
@@ -435,6 +367,6 @@ int main(void)
 		fail("revalid yaw ref");
 
 	printf("PASS manual setpoint: tilt/throttle/yaw/altitude/invalid, "
-		   "max_err=%d (Q15/Q16 LSB)\n", max_err);
+		   "max_err=%d (deg100)\n", max_err);
 	return 0;
 }

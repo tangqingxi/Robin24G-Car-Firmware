@@ -67,8 +67,28 @@ def expect_reject(text, needle):
 
 def main():
     text = TUNING.read_text(encoding="utf-8")
+    # 先检验实际配置能生成，再用固定输入验证换算，避免调参改变参考值。
+    generate(text)
+    reference = {
+        "FLIGHT_MC_ATT_KP_ROLL": "5.859375f",
+        "FLIGHT_MC_ATT_KP_PITCH": "5.859375f",
+        "FLIGHT_MC_ATT_KP_YAW": "2.0f",
+        "FLIGHT_MC_RATE_KP_ROLL": "30.0f",
+        "FLIGHT_MC_RATE_KP_PITCH": "18.0f",
+        "FLIGHT_MC_RATE_KP_YAW": "19.0f",
+        "FLIGHT_MC_RATE_KI_ROLL": "0.0f",
+        "FLIGHT_MC_RATE_KI_PITCH": "0.0f",
+        "FLIGHT_MC_RATE_KI_YAW": "0.0f",
+        "FLIGHT_MC_RATE_KD_ROLL": "0.0f",
+        "FLIGHT_MC_RATE_KD_PITCH": "0.0f",
+        "FLIGHT_MC_RATE_KD_YAW": "0.0f",
+    }
+    for key, value in reference.items():
+        text, count = re.subn(rf"(#define\s+{key}\s+)[^\s/]+", rf"\g<1>{value}", text)
+        if count != 1:
+            raise SystemExit(f"参数缺失或重复 {key}")
     got = generate(text)
-    # 默认物理增益：姿态 P 5.859/5.859/2.0 1/s，
+    # 参考物理增益：姿态 P 5.859/5.859/2.0 1/s，
     # 角速度 P 30/18/19 1/s；整数按 1/65536 计数。
     expect = {
         "MC_ATT_KP_ROLL_Q16": 384000,

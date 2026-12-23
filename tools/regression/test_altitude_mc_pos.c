@@ -156,6 +156,10 @@ int main(void)
 			fail("I K1 plus");
 		}
 		printf("I K1 plus output=%d Q16\n", out.a_altz_d_q16);
+		// 50 Hz 垂向环每拍 20 ms，误差 0.5 m/s，首拍加速度应为 1.51 m/s²。
+		AltitudeMcPosControl_Init(&sk);
+		AltitudeMcPosControl_Update(&sk, 1, &sp, 0, 0, 1, 4 * FLIGHT_PERIOD_TICKS, &out);
+		if (!out.valid || !near_i(out.a_altz_d_q16, 98959, 3)) fail("I 20ms");
 		AltitudeMcPosControl_Init(&sk);
 		set_sp(&sp, 0, 0, -32768, 1);
 		run(&sk, 1, &sp, 0, 0, 1, &out);
